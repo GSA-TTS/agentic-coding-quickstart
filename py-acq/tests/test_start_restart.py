@@ -833,3 +833,19 @@ def test_start_not_exec_ready_rolls_back_bindings_added_before_boot(monkeypatch,
     assert removes == ["USAI_API_KEY"]
     assert "USAI_API_KEY" not in msb.held_read("box").bindings
     assert "USAI_API_KEY" not in _stub_records(tmp_path).get("box", {})
+
+
+def test_start_readiness_rollback_preserves_bindings_that_preceded_this_start(
+    monkeypatch, tmp_path, capsys, children
+):
+    _stopped_box(monkeypatch, tmp_path, capsys)
+    _set(capsys, monkeypatch, "-g", "github", value=OWN)
+    monkeypatch.setenv("ACQ_MSB_READY_TIMEOUT", "0")
+    monkeypatch.setattr(msb, "exec_ready", lambda name: False)
+    children.clear()
+    rc, doc, _out, _err = _acq(capsys, "start", "box", "--json")
+    assert rc == 1 and doc["error"]["code"] == errors.TIMEOUT
+    removes = [argv[-1] for argv, _env in _calls(children, "modify") if "--secret-rm" in argv]
+    assert removes == ["GITHUB_TOKEN"]
+    assert set(msb.held_read("box").bindings) == {"USAI_API_KEY"}
+    assert set(_stub_records(tmp_path)["box"]) == {"USAI_API_KEY"}
