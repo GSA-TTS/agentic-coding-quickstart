@@ -87,6 +87,9 @@ _on_signal() {
   trap '' HUP INT TERM
   _signal_pids="$(jobs -p 2>/dev/null || true)"
   for _pid in $_signal_pids; do
+    # Cover the short launch window before `setsid` makes this PID the shard
+    # session leader; then cover the established session and its descendants.
+    kill -TERM "$_pid" 2>/dev/null || true
     kill -TERM -- "-$_pid" 2>/dev/null || true
   done
   # A child that ignores TERM must not survive the interrupted runner. The
@@ -99,7 +102,10 @@ _on_signal() {
     sleep 1
     _wait=$((_wait + 1))
   done
-  for _pid in $_signal_pids; do kill -KILL -- "-$_pid" 2>/dev/null || true; done
+  for _pid in $_signal_pids; do
+    kill -KILL "$_pid" 2>/dev/null || true
+    kill -KILL -- "-$_pid" 2>/dev/null || true
+  done
   for _pid in $_signal_pids; do wait "$_pid" 2>/dev/null || true; done
   trap - EXIT HUP INT TERM
   _cleanup
