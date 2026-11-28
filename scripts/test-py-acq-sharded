@@ -22,8 +22,8 @@ _root="$(cd "${_dir}/.." && pwd)"
 _python="${ACQ_PYTEST_PYTHON:-python3}"
 
 _require_ci_evidence() {
-  "$_python" -c 'import sys; raise SystemExit(sys.version_info[:2] != (3, 12))' || {
-    echo 'test-py-acq-sharded: BLOCKED: need Python 3.12 (the Python-vectors CI runtime)' >&2
+  "$_python" -c 'import sys; raise SystemExit(sys.version_info[:3] != (3, 14, 10))' || {
+    echo 'test-py-acq-sharded: BLOCKED: need Python 3.14.10 (the Python-vectors CI runtime)' >&2
     return 2
   }
   command -v setsid >/dev/null 2>&1 || {
