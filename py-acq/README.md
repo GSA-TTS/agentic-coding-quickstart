@@ -211,7 +211,17 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   session a PTY (`msb exec -t`, `sbx exec -it`) and pass the host's `TERM` and
   `COLORTERM`; without one there is no PTY. Every session (`exec` too) gets
   `HOME=/home/agent` and the host git identity (`GIT_AUTHOR_*`,
-  `GIT_COMMITTER_*`, and `EMAIL` or the global `user.email`). On msb, `attach`,
+  `GIT_COMMITTER_*`, and `EMAIL` or the global `user.email`). The host global
+  identity helper (`src/acq_py/commands/session.py`) reads Git config with
+  `--global --includes`: unconditional includes in `~/.gitconfig` or
+  `$XDG_CONFIG_HOME/git/config` are followed. Git evaluates `includeIf` conditions
+  in **acq's host current working directory**, not the sandbox's target workspace;
+  a `gitdir` condition can therefore match when acq is invoked inside that host
+  repository, but not when invoked elsewhere. Repository-local config is still
+  excluded. Clone mode separately preserves the source checkout's effective
+  repo-local identity in the scratch clone (see
+  [clone mode](../docs/BACKEND_GUIDE.md#disposable-primary---clone)); this global
+  read does not replace that behavior. On msb, `attach`,
   `shell` and `run` also get `SHELL`, with or without a PTY; sbx templates set
   their own. `SSH_AUTH_SOCK` is passed only when the sandbox records a forwarded
   ssh-agent socket, never the host's own (see "Host ssh-agent forwarding" below). A child killed by signal N gives exit

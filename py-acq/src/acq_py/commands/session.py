@@ -41,7 +41,11 @@ def _identity_value_is_safe(value: str) -> bool:
 
 
 def _host_git_config(key: str) -> str | None:
-    """Read ``git config --global --get KEY`` on the host; ``None`` if unavailable.
+    """Read ``git config --global --includes --get KEY``; ``None`` if unavailable.
+
+    Includes are opt-in with ``--global``. Conditional ``includeIf`` entries
+    are evaluated by Git in acq's host cwd, not the target guest workspace;
+    this read still excludes repository-local config.
 
     The inherited repository redirects are cleared first: an inherited
     ``GIT_CONFIG`` makes ``git config --global`` fail outright ("only one config
@@ -58,7 +62,7 @@ def _host_git_config(key: str) -> str | None:
         return None
     try:
         proc = subprocess.run(
-            [git, "config", "--global", "--get", key],
+            [git, "config", "--global", "--includes", "--get", key],
             env=gitrepos.git_env(keep_command_scope=True),
             stdin=subprocess.DEVNULL,
             capture_output=True,
