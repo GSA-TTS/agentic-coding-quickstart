@@ -107,17 +107,17 @@ teardown() {
 
   local src; src=$(sed -n '/^function Resolve-Source/,$p' "$REPO_ROOT/install.ps1")
   assert_regex "$src" 'missing the dependency wheelhouse'
-  assert_regex "$src" 'Move-Item -LiteralPath \$publish -Destination \$InstallDir'
-  [ "$(printf '%s\n' "$src" | grep -n 'missing the dependency wheelhouse' | cut -d: -f1)" -lt "$(printf '%s\n' "$src" | grep -n 'Move-Item -LiteralPath $publish' | cut -d: -f1)" ]
+  assert_regex "$src" 'Move-PreviewDirectoryNoClobber \$publish \$InstallDir'
+  [ "$(printf '%s\n' "$src" | grep -n 'missing the dependency wheelhouse' | cut -d: -f1)" -lt "$(printf '%s\n' "$src" | grep -n 'Move-PreviewDirectoryNoClobber $publish' | cut -d: -f1)" ]
 }
 
-@test "windows preview: receipt owns digests rather than legacy top-level names" {
+@test "windows preview: incoming files must match existing preview content" {
 
   local src; src=$(sed -n '/^function Resolve-Source/,$p' "$REPO_ROOT/install.ps1")
   assert_regex "$src" 'sha256 = \$actual'
   assert_regex "$src" 'provenance_sha256 = \$provActual'
   assert_regex "$src" 'files = \$manifest'
-  assert_regex "$src" 'preview archive collides with unknown file'
+  assert_regex "$src" 'non-identical existing preview file'
   assert_regex "$src" 'ConvertTo-Json -Depth 5'
 }
 
@@ -380,16 +380,16 @@ teardown() {
 
   local src; src=$(sed -n '/^function Resolve-Source/,$p' "$REPO_ROOT/install.ps1")
   assert_regex "$src" 'Set-Content -LiteralPath \(Join-Path \$publish'
-  assert_regex "$src" 'Move-Item -LiteralPath \$publish -Destination \$InstallDir'
-  assert_regex "$src" 'Move-Item -LiteralPath \$previewBackup -Destination \$InstallDir'
+  assert_regex "$src" 'Move-PreviewDirectoryNoClobber \$publish \$InstallDir'
+  assert_regex "$src" 'Move-PreviewDirectoryNoClobber \$previewBackup \$InstallDir'
 }
 
 @test "windows preview: unknown legacy leftover 1 is not swept" {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -397,8 +397,8 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -406,8 +406,8 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -415,8 +415,8 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -424,8 +424,8 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -433,8 +433,8 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }
 
@@ -442,7 +442,7 @@ teardown() {
 
   local src; src=$(sed -n '/^function Test-PreviewOwnership/,$p' "$REPO_ROOT/install.ps1")
   refute_regex "$src" 'Filter "\.acq-previous|Filter "\$ownedMarker'
-  assert_regex "$src" 'Get-FileHash -LiteralPath \$target'
-  assert_regex "$src" 'preserving modified or missing preview file'
+  assert_regex "$src" 'Test-PreviewShim'
+  assert_regex "$src" 'preserving foreign preview command'
   assert_regex "$src" 'unknown files, receipts and PATH preserved'
 }

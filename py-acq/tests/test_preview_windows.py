@@ -16,7 +16,10 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="native Windows installer filesystem required")
+pytestmark = [
+    pytest.mark.platform_windows,
+    pytest.mark.skipif(sys.platform != "win32", reason="native Windows installer filesystem required"),
+]
 
 
 def _ps(tmp_path, code):
@@ -87,52 +90,65 @@ def test_windows_preview_unknown_and_modified_files_survive_backout(tmp_path):
     code = _variables(root, release) + """
 Test-PreviewOwnership; Install-AcqZip
 Set-Content (Join-Path $InstallDir 'unknown.txt') 'keep'
-Test-PreviewOwnership; Install-AcqZip
 Set-Content (Join-Path $InstallDir 'acq-python.ps1') 'modified'
-$RemovePreview=$true; Test-PreviewOwnership
-foreach ($file in $previewFiles) {
- $target=Join-Path $InstallDir $file.path
- if ((Test-Path -LiteralPath $target -PathType Leaf) -and (Get-FileHash $target -Algorithm SHA256).Hash -ceq $file.sha256) { Remove-Item -LiteralPath $target }
-}
 """
     result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    result = _installer_entry(root, "-Channel", "python", "-RemovePreview", "-InstallDir", str(root))
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert (root / "unknown.txt").read_text().strip() == "keep"
     assert (root / "acq-python.ps1").read_text().strip() == "modified"
     assert not (root / "bin/acq-python.cmd").exists()
 
 
-def test_windows_preview_failed_owned_publication_restores_receipt(tmp_path):
+def test_windows_preview_existing_root_publishes_without_recursive_copy(tmp_path):
     release = _release(tmp_path)
     root = tmp_path / "preview"
     code = _variables(root, release) + """
 Test-PreviewOwnership; Install-AcqZip
-$before=Get-Content $previewReceiptPath -Raw
 Set-Content (Join-Path $InstallDir 'unknown.txt') 'keep'
-function Move-Item {
- param([string]$LiteralPath,[string]$Destination)
- if ((Split-Path -Leaf $LiteralPath) -like '.acq-python-preview-stage-*') { throw 'injected publish failure' }
- Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination
-}
-try { Test-PreviewOwnership; Install-AcqZip; throw 'missing expected failure' }
-catch { if ($_.Exception.Message -notlike '*injected publish failure*') { throw } }
-if ((Get-Content $previewReceiptPath -Raw) -cne $before) { throw 'receipt changed' }
-if ((Get-Content (Join-Path $InstallDir 'unknown.txt')).Trim() -ne 'keep') { throw 'unknown file changed' }
+Test-PreviewOwnership; Install-AcqZip
+if (-not (Test-Path $previewBackup)) { throw 'backup missing' }
+if ((Get-Content (Join-Path $previewBackup 'unknown.txt')).Trim() -ne 'keep') { throw 'unknown file changed' }
+if (Test-Path (Join-Path $InstallDir 'unknown.txt')) { throw 'unknown content was recursively copied' }
 """
     result = _ps(tmp_path, code)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
 
 
-def test_windows_preview_backup_only_recovery(tmp_path):
+def test_windows_preview_publish_failure_restores_prior_root(tmp_path):
+    release = _release(tmp_path)
+    root = tmp_path / "preview"
+    code = _variables(root, release) + """
+Test-PreviewOwnership; Install-AcqZip
+Set-Content (Join-Path $InstallDir 'unknown.txt') 'keep'
+${function:originalRename} = ${function:Move-PreviewDirectoryNoClobber}
+function Move-PreviewDirectoryNoClobber {
+ param([string]$SourceDirectory,[string]$DestinationDirectory)
+ if ((Split-Path -Leaf $SourceDirectory) -like '.acq-python-preview-stage-*') { throw 'injected publish failure' }
+ originalRename $SourceDirectory $DestinationDirectory
+}
+try { Test-PreviewOwnership; Install-AcqZip; throw 'missing expected failure' }
+catch { if ($_.Exception.Message -notlike '*injected publish failure*') { throw } }
+if ((Get-Content (Join-Path $InstallDir 'unknown.txt')).Trim() -cne 'keep') { throw 'prior root not restored' }
+if (Test-Path $previewBackup) { throw 'backup remains after rollback' }
+if (@(Get-ChildItem -LiteralPath (Split-Path -Parent $InstallDir) -Directory -Filter '.acq-python-preview-stage-*').Count) { throw 'staging remains after rollback' }
+"""
+    result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def test_windows_preview_backup_only_recovery_is_refused(tmp_path):
     release = _release(tmp_path)
     root = tmp_path / "preview"
     code = _variables(root, release) + """
 Test-PreviewOwnership; Install-AcqZip
 Set-Content (Join-Path $InstallDir 'unknown.txt') 'keep'
 Move-Item -LiteralPath $InstallDir -Destination $previewBackup
-Test-PreviewOwnership; Install-AcqZip
-if (Test-Path $previewBackup) { throw 'backup remains' }
-if ((Get-Content (Join-Path $InstallDir 'unknown.txt')).Trim() -ne 'keep') { throw 'unknown file lost' }
+try { Test-PreviewOwnership; throw 'missing expected refusal' }
+catch { if ($_.Exception.Message -notlike '*preview recovery backup retained*') { throw } }
+if (-not (Test-Path $previewBackup)) { throw 'backup was changed' }
+if (Test-Path $InstallDir) { throw 'backup was restored' }
 """
     result = _ps(tmp_path, code)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
@@ -154,10 +170,7 @@ def test_windows_preview_foreign_command_refused_before_install(tmp_path):
     root = tmp_path / "preview"
     code = _variables(root, release) + """
 Test-PreviewOwnership; Install-AcqZip
-$receipt=Get-Content $previewReceiptPath -Raw | ConvertFrom-Json
-$receipt.files=@($receipt.files | Where-Object { $_.path -cne 'bin\\acq-python.cmd' })
-if ($receipt.files.path -contains 'bin\\acq-python.cmd') { throw 'receipt entry was not removed' }
-$receipt | ConvertTo-Json -Depth 5 | Set-Content $previewReceiptPath
+Set-Content (Join-Path $InstallDir 'bin\\acq-python.cmd') 'foreign'
 try { Test-PreviewOwnership; throw 'missing expected refusal' }
 catch { if ($_.Exception.Message -notlike '*foreign preview command*') { throw } }
 """
@@ -189,14 +202,13 @@ $InstallDir=$InstallDir+'\\'
 Test-PreviewOwnership; Install-AcqZip
 $RemovePreview=$true; Test-PreviewOwnership
 if ($previewBackup.StartsWith($InstallDir+'\\')) { throw 'backup is a child' }
-foreach ($file in $previewFiles) {
- $target=Join-Path $InstallDir $file.path
- if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $file.sha256) { Remove-Item -LiteralPath $target }
-}
-if (Test-Path (Join-Path $InstallDir 'bin\\acq-python.cmd')) { throw 'backout did not remove command' }
 """
     result = _ps(tmp_path, code)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+    result = _installer_entry(root, "-Channel", "python", "-RemovePreview", "-InstallDir", str(root) + "\\")
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert not (root / "bin/acq-python.cmd").exists()
+    assert not (root / "bin/acq-python.ps1").exists()
 
 
 def test_windows_preview_backout_never_resolves_release_source(tmp_path):
@@ -222,3 +234,70 @@ Test-PreviewOwnership; Install-AcqZip
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert b"plaintext" not in result.stderr
     assert not (root / "bin/acq-python.cmd").exists()
+    assert not (root / "bin/acq-python.ps1").exists()
+
+
+def test_windows_preview_forged_receipt_cannot_delete_unknown_file(tmp_path):
+    release = _release(tmp_path)
+    root = tmp_path / "preview"
+    code = _variables(root, release) + """
+Test-PreviewOwnership; Install-AcqZip
+Set-Content (Join-Path $InstallDir 'user-project.txt') 'keep'
+$receipt=Get-Content $previewReceiptPath -Raw | ConvertFrom-Json
+$receipt.files += @{path='user-project.txt';sha256=(Get-FileHash (Join-Path $InstallDir 'user-project.txt') -Algorithm SHA256).Hash}
+$receipt | ConvertTo-Json -Depth 5 | Set-Content $previewReceiptPath
+"""
+    result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    result = _installer_entry(root, "-Channel", "python", "-RemovePreview", "-InstallDir", str(root))
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert (root / "user-project.txt").read_text().strip() == "keep"
+
+
+def test_windows_preview_refuses_nested_reparse_point_before_update(tmp_path):
+    release = _release(tmp_path)
+    root = tmp_path / "preview"
+    external = tmp_path / "external"
+    external.mkdir()
+    external_text = str(external).replace("'", "''")
+    code = _variables(root, release) + f"""
+Test-PreviewOwnership; Install-AcqZip
+New-Item -ItemType Junction -Path (Join-Path $InstallDir 'nested-link') -Target '{external_text}' | Out-Null
+try {{ Test-PreviewOwnership; throw 'missing expected refusal' }}
+catch {{ if ($_.Exception.Message -notlike '*preview tree contains a link*') {{ throw }} }}
+"""
+    result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def test_windows_preview_backout_removes_exact_shims_without_receipt(tmp_path):
+    release = _release(tmp_path)
+    root = tmp_path / "preview"
+    code = _variables(root, release) + """
+Test-PreviewOwnership; Install-AcqZip
+Remove-Item -LiteralPath $previewReceiptPath
+"""
+    result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    result = _installer_entry(root, "-Channel", "python", "-RemovePreview", "-InstallDir", str(root))
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert not (root / "bin/acq-python.cmd").exists()
+    assert (root / "acq-python.ps1").exists()
+
+
+@pytest.mark.parametrize("suffix", ["\r\n", "\n"])
+def test_windows_preview_backout_preserves_newline_modified_shim(tmp_path, suffix):
+    release = _release(tmp_path)
+    root = tmp_path / "preview"
+    code = _variables(root, release) + """
+Test-PreviewOwnership; Install-AcqZip
+"""
+    result = _ps(tmp_path, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    cmd = root / "bin/acq-python.cmd"
+    before = cmd.read_bytes() + suffix.encode("ascii")
+    cmd.write_bytes(before)
+    result = _installer_entry(root, "-Channel", "python", "-RemovePreview", "-InstallDir", str(root))
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert cmd.read_bytes() == before
+    assert not (root / "bin/acq-python.ps1").exists()

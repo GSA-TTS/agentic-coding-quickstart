@@ -828,7 +828,8 @@ install.ps1 - install acq (explicit Python preview)
 
 Downloads and verifies the Windows release archive, installs it under
 LOCALAPPDATA in a separate preview root. PATH is not edited. Update by re-running this
-installer against a pinned release.
+installer against a pinned release. A successful update retains the previous root
+beside the install directory; inspect and move that backup aside before another update.
 
 Usage:
   irm <release-url>/install.ps1 | iex
@@ -842,7 +843,8 @@ Options:
                        and the zip; a local offline asset set is read in place.
   -Version <ver>       Required explicit X.Y.Z-rc.N preview pin.
   -Channel <name>      bash (default stable route) or python (explicit preview).
-  -RemovePreview       Remove digest-matching owned files, preserving modifications.
+  -RemovePreview       Remove only exact generated preview shims; preserve the
+                       preview tree, receipts, foreign shims, and modifications.
   -Sha256 <digest>     Expected SHA-256 of SHA256SUMS (64 hex characters).
   -NoAttestation       Skip attestation (also ACQ_INSTALL_NO_ATTESTATION=1).
   -NoPrereqCheck       Skip the post-install sandbox prerequisite report.
@@ -1276,8 +1278,8 @@ function Install-AcqZip {
         if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $RuntimeRelative) -PathType Leaf)) {
             throw "release archive is missing the bundled runtime ($RuntimeRelative)."
         }
-        # acq.cmd starts acq.ps1, whose default (Python) branch imports acq_py
-        # from py-acq\src; its ACQ_IMPL=bash branch runs the `acq` dispatcher,
+        # acq-python.cmd explicitly starts acq.ps1 with Python selected and imports
+        # acq_py from py-acq\src; ordinary ACQ_IMPL=bash runs the `acq` dispatcher,
         # which sources acq.backends\common.sh first. Each is a fail-closed
         # gate, as in install.sh, so an incomplete zip never installs a launcher
         # that cannot start.
@@ -1295,9 +1297,8 @@ function Install-AcqZip {
         $previewBin = Join-Path $sourceDir 'bin'
         if (Get-Item -LiteralPath $previewBin -Force -ErrorAction SilentlyContinue) { throw 'preview archive must not supply bin; only preview shims may be exposed' }
         New-Item -ItemType Directory -Path $previewBin | Out-Null
-        $cmd = '@echo off' + "`r`n" + 'setlocal' + "`r`n" + 'set "ACQ_IMPL=python"' + "`r`n" + '"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -File "%~dp0..\acq.ps1" %*' + "`r`n" + 'exit /b %errorlevel%' + "`r`n"
-        Set-Content -LiteralPath (Join-Path $previewBin 'acq-python.cmd') -Value $cmd -Encoding ascii -NoNewline
-        Set-Content -LiteralPath (Join-Path $previewBin 'acq-python.ps1') -Value '& (Join-Path $PSScriptRoot "..\acq-python.ps1") @args; exit $LASTEXITCODE' -Encoding ascii
+        [IO.File]::WriteAllText((Join-Path $previewBin 'acq-python.cmd'), (Get-PreviewCmdText), [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText((Join-Path $previewBin 'acq-python.ps1'), (Get-PreviewPs1Text), [Text.Encoding]::ASCII)
         Copy-Item -LiteralPath $provenancePath -Destination (Join-Path $sourceDir $ProvenanceName)
         $files = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -Force -File)
         foreach ($file in $files) {
@@ -1305,8 +1306,12 @@ function Install-AcqZip {
             $rel = $file.FullName.Substring($sourceDir.Length + 1)
             $target = Join-Path $InstallDir $rel
             Test-PreviewPath $target
-            if (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue) {
-                if ($previewFiles.path -cnotcontains $rel) { throw "preview archive collides with unknown file: $rel" }
+            $present = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+            if ($present) {
+                if ($present.PSIsContainer -or ($present.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                    (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) {
+                    throw "non-identical existing preview file: $rel"
+                }
             }
         }
         $manifest = @($files | ForEach-Object {
@@ -1319,23 +1324,32 @@ function Install-AcqZip {
         New-Item -ItemType Directory -Path $parent -Force | Out-Null
         $publish = Join-Path $parent ('.acq-python-preview-stage-' + [guid]::NewGuid().ToString('N'))
         New-Item -ItemType Directory -Path $publish | Out-Null
+        $priorRootMoved = $false
         try {
-            if (Test-Path -LiteralPath $InstallDir) {
-                foreach ($item in @(Get-ChildItem -LiteralPath $InstallDir -Force)) {
-                    Copy-Item -LiteralPath $item.FullName -Destination $publish -Recurse
-                }
-            }
+            # A preview root is user-writable. Never recursively preserve it:
+            # a scan followed by Copy-Item -Recurse has a junction-swap race.
+            # A checked root is renamed as one directory; the retained backup is
+            # never recursively removed. This permits exact-content updates
+            # without traversing mutable prior content.
             foreach ($item in @(Get-ChildItem -LiteralPath $sourceDir -Force)) {
-                Copy-Item -LiteralPath $item.FullName -Destination $publish -Recurse -Force
+                Copy-Item -LiteralPath $item.FullName -Destination $publish -Recurse -Force -ErrorAction Stop
             }
             $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $publish '.acq-python-preview-receipt.json') -Encoding utf8
-            if (Test-Path -LiteralPath $InstallDir) { Move-Item -LiteralPath $InstallDir -Destination $previewBackup }
-            try { Move-Item -LiteralPath $publish -Destination $InstallDir }
-            catch {
-                if (Test-Path -LiteralPath $previewBackup) { Move-Item -LiteralPath $previewBackup -Destination $InstallDir }
-                throw
+            Test-PreviewTreeHasNoReparsePoints
+            if (Test-Path -LiteralPath $previewBackup) { throw 'preview recovery backup retained; inspect and move it aside before reinstalling' }
+            if (Test-Path -LiteralPath $InstallDir) {
+                Move-PreviewDirectoryNoClobber $InstallDir $previewBackup
+                $priorRootMoved = $true
             }
-            if (Test-Path -LiteralPath $previewBackup) { Remove-Item -LiteralPath $previewBackup -Recurse -Force }
+            try { Move-PreviewDirectoryNoClobber $publish $InstallDir }
+            catch {
+                $publicationFailure = $_
+                if ($priorRootMoved) {
+                    try { Move-PreviewDirectoryNoClobber $previewBackup $InstallDir }
+                    catch { throw 'preview publication and rollback failed; prior root retained in recovery backup; inspect both directories' }
+                }
+                throw $publicationFailure
+            }
         }
         finally {
             if (Test-Path -LiteralPath $publish) { Remove-Item -LiteralPath $publish -Recurse -Force }
@@ -1497,6 +1511,128 @@ function Test-PreviewPath {
     }
 }
 
+function Move-PreviewDirectoryNoClobber {
+    param([string]$SourceDirectory, [string]$DestinationDirectory)
+    # Move-Item may nest a directory beneath a concurrently created destination.
+    # Win32 MoveFileExW with flags=0 never replaces an existing destination and
+    # does not copy across volumes. This primitive moves one directory entry;
+    # it never traverses or recursively removes preserved user content.
+    if (-not (Test-AbsolutePath $SourceDirectory) -or -not (Test-AbsolutePath $DestinationDirectory)) {
+        throw 'preview rename requires absolute paths'
+    }
+    $sourceFull = [IO.Path]::GetFullPath($SourceDirectory).TrimEnd('\', '/')
+    $destinationFull = [IO.Path]::GetFullPath($DestinationDirectory).TrimEnd('\', '/')
+    if (-not [string]::Equals([IO.Path]::GetDirectoryName($sourceFull), [IO.Path]::GetDirectoryName($destinationFull), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'preview rename requires sibling directories'
+    }
+    Test-PreviewPath $sourceFull
+    Test-PreviewPath ([IO.Path]::GetDirectoryName($destinationFull))
+    $sourceItem = Get-Item -LiteralPath $sourceFull -Force -ErrorAction Stop
+    if (-not $sourceItem.PSIsContainer) { throw 'preview rename source is not a directory' }
+    if (-not ('AcqPreview.NativeRename' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace AcqPreview {
+    public static class NativeRename {
+        [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode,
+            ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool Move(string source, string destination, uint flags);
+    }
+}
+'@
+    }
+    if (-not [AcqPreview.NativeRename]::Move($sourceFull, $destinationFull, 0)) {
+        $renameError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "preview no-clobber rename failed (Win32 error $renameError); source and destination retained"
+    }
+}
+
+function Get-PreviewCmdText {
+    return '@echo off' + "`r`n" + 'setlocal' + "`r`n" + 'set "ACQ_IMPL=python"' + "`r`n" + 'if not defined SystemRoot (' + "`r`n" + '  echo acq-python: SystemRoot is not set; cannot locate Windows PowerShell 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + 'set "NoDefaultCurrentDirectoryInExePath=1"' + "`r`n" + 'set "ACQ_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"' + "`r`n" + 'if not exist "%ACQ_POWERSHELL%" (' + "`r`n" + '  echo acq-python: Windows PowerShell not found at "%ACQ_POWERSHELL%" 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + '"%ACQ_POWERSHELL%" -NoLogo -NoProfile -File "%~dp0..\acq.ps1" %*' + "`r`n" + 'exit /b %errorlevel%' + "`r`n"
+}
+
+function Get-PreviewPs1Text {
+    return '& (Join-Path $PSScriptRoot "..\acq-python.ps1") @args; exit $LASTEXITCODE'
+}
+
+function Test-PreviewShim {
+    param([string]$Path, [string]$Expected)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return $false }
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    try { return ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Path)) -ceq [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($Expected))) }
+    catch { return $false }
+}
+
+function Remove-PreviewShimByHandle {
+    param([string]$Path, [string]$Expected)
+    # The same open handle proves bytes, final path, and deletion identity.
+    # Denying write/delete sharing prevents replacement while this handle lives.
+    if (-not ('AcqPreview.ShimRemoval' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace AcqPreview {
+    public static class ShimRemoval {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,
+            StringBuilder path, uint length, uint flags);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h,
+            int kind, ref byte info, uint size);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access,
+            uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+        public static bool Remove(string path, byte[] expected) {
+            using (SafeFileHandle handle = CreateFileW(path, 0x80010000, 1,
+                IntPtr.Zero, 3, 0x00200000, IntPtr.Zero)) {
+                if (handle.IsInvalid) return false;
+                StringBuilder final = new StringBuilder(32768);
+                uint n = GetFinalPathNameByHandleW(handle, final, (uint)final.Capacity, 0);
+                if (n == 0 || n >= final.Capacity) return false;
+                string actualPath = final.ToString();
+                string full = System.IO.Path.GetFullPath(path);
+                string wanted = full.StartsWith(@"\\")
+                    ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+                if (!String.Equals(actualPath, wanted, StringComparison.OrdinalIgnoreCase)) return false;
+                using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
+                    if (stream.Length != expected.Length) return false;
+                    byte[] actual = new byte[expected.Length];
+                    int offset = 0;
+                    while (offset < actual.Length) {
+                        int count = stream.Read(actual, offset, actual.Length - offset);
+                        if (count == 0) return false;
+                        offset += count;
+                    }
+                    for (int i = 0; i < actual.Length; i++)
+                        if (actual[i] != expected[i]) return false;
+                    byte disposition = 1;
+                    if (!SetFileInformationByHandle(handle, 4, ref disposition, 1))
+                        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                    return true;
+                }
+            }
+        }
+    }
+}
+'@
+    }
+    return [AcqPreview.ShimRemoval]::Remove($Path, [Text.Encoding]::ASCII.GetBytes($Expected))
+}
+
+function Test-PreviewTreeHasNoReparsePoints {
+    if (-not (Test-Path -LiteralPath $InstallDir -PathType Container)) { return }
+    foreach ($item in @(Get-ChildItem -LiteralPath $InstallDir -Force -Recurse)) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "preview tree contains a link: $($item.FullName)" }
+    }
+}
+
 function Test-PreviewOwnership {
     if ($DryRun -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         Write-Host '  [dry-run] native Windows ownership preflight required before download'
@@ -1506,50 +1642,27 @@ function Test-PreviewOwnership {
     Test-PreviewPath $InstallDir
     $script:previewBackup = "$InstallDir.acq-python-preview-previous"
     Test-PreviewPath $previewBackup
-    if (Test-Path -LiteralPath $previewBackup) {
-        $backupReceipt = Join-Path $previewBackup '.acq-python-preview-receipt.json'
-        Test-PreviewPath $backupReceipt
-        $backupIdentity = Get-Content -LiteralPath $backupReceipt -Raw | ConvertFrom-Json
-        if ($backupIdentity.channel -cne 'python' -or $backupIdentity.root -cne $InstallDir) { throw 'unproven preview recovery backup' }
-        foreach ($file in @($backupIdentity.files)) {
-            if (-not $file.path -or $file.path -match '^[\\/]|:|(^|[\\/])\.{1,2}([\\/]|$)') { throw 'invalid preview backup path' }
-            $candidate = Join-Path $previewBackup $file.path
-            Test-PreviewPath $candidate
-            if (-not (Test-Path -LiteralPath $candidate -PathType Leaf) -or (Get-FileHash -LiteralPath $candidate -Algorithm SHA256).Hash -cne $file.sha256) { throw 'modified preview backup file' }
-        }
-        foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $previewBackup 'bin') -Force)) {
-            if ($item.Name -cnotin @('acq-python.cmd', 'acq-python.ps1') -or $backupIdentity.files.path -cnotcontains "bin\$($item.Name)") { throw 'foreign command in preview backup' }
-        }
-        if (Test-Path -LiteralPath $InstallDir) { throw 'preview recovery backup retained; inspect and move it aside before reinstalling' }
-        if (-not $DryRun) { Move-Item -LiteralPath $previewBackup -Destination $InstallDir }
+    if (-not $RemovePreview -and (Test-Path -LiteralPath $previewBackup)) {
+        throw 'preview recovery backup retained; inspect and move it aside before reinstalling'
     }
     $script:previewReceiptPath = Join-Path $InstallDir '.acq-python-preview-receipt.json'
-    $script:previewFiles = @()
-    if (Get-Item -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue) {
+    if (-not $RemovePreview -and (Get-Item -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue)) {
         if (-not (Test-Path -LiteralPath $previewReceiptPath -PathType Leaf)) { throw 'preview root has no matching receipt' }
         Test-PreviewPath $previewReceiptPath
         $receipt = Get-Content -LiteralPath $previewReceiptPath -Raw | ConvertFrom-Json
         if ($receipt.channel -cne 'python' -or $receipt.root -cne $InstallDir) { throw 'preview receipt identity mismatch' }
-        $script:previewFiles = @($receipt.files)
-        foreach ($file in $previewFiles) {
-            if (-not $file.path -or $file.path -match '^[\\/]|:|(^|[\\/])\.{1,2}([\\/]|$)') { throw 'invalid preview receipt path' }
-            $target = Join-Path $InstallDir $file.path
-            Test-PreviewPath $target
-            $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-            if (-not $RemovePreview -and (-not $item -or $item.PSIsContainer -or (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -cne $file.sha256)) {
-                throw "preview file is missing or modified: $($file.path)"
-            }
-        }
+        Test-PreviewTreeHasNoReparsePoints
     }
     foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
         $rel = "bin\$name"
         $target = Join-Path $InstallDir $rel
         Test-PreviewPath $target
+        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
         $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-        if ($item -and $previewFiles.path -cnotcontains $rel) { throw "refusing foreign preview command: $name" }
+        if (-not $RemovePreview -and $item -and -not (Test-PreviewShim $target $expected)) { throw "refusing foreign preview command: $name" }
     }
     $bin = Join-Path $InstallDir 'bin'
-    if (Test-Path -LiteralPath $bin) {
+    if (-not $RemovePreview -and (Test-Path -LiteralPath $bin)) {
         foreach ($item in @(Get-ChildItem -LiteralPath $bin -Force)) {
             if ($item.Name -cnotin @('acq-python.cmd', 'acq-python.ps1')) { throw 'preview bin contains an unexpected command' }
         }
@@ -1615,13 +1728,11 @@ else {
 Write-Step "Installing acq"
 Test-PreviewOwnership
 if ($RemovePreview) {
-    if (-not $previewFiles.Count) { throw 'no matching preview receipt for backout' }
-    foreach ($file in $previewFiles) {
-        $target = Join-Path $InstallDir $file.path
-        if ((Test-Path -LiteralPath $target -PathType Leaf) -and (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -ceq $file.sha256) {
-            if (-not $DryRun) { Remove-Item -LiteralPath $target }
-        }
-        else { Write-Warn "preserving modified or missing preview file: $($file.path)" }
+    foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
+        $target = Join-Path $InstallDir "bin\$name"
+        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
+        if (-not $DryRun -and (Remove-PreviewShimByHandle $target $expected)) { Write-Host "Removed exact preview command: $name" }
+        elseif (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue) { Write-Warn "preserving foreign preview command: $name" }
     }
     Write-Host 'Preview backout complete; unknown files, receipts and PATH preserved.'
     exit 0

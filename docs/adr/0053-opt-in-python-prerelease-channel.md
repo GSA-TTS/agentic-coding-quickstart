@@ -64,6 +64,17 @@ fails closed. Backout removes only the proven `acq-python` public command and
 preserves the preview tree, modified and unknown content, and shared
 configuration. Native acceptance remains a separate qualification requirement.
 
+Windows updates never recursively copy the mutable prior preview tree. The
+trusted staged archive is published using a sibling-directory Win32
+`MoveFileExW` rename with flags zero: no replacement and no cross-volume copy.
+An occupied destination fails rather than nesting the source underneath it.
+The prior root is retained as a backup; failed publication attempts the same
+no-clobber rename for rollback. A concurrently created public root is preserved
+and leaves the backup for manual recovery. Backups are not automatically adopted
+from mutable receipts, and another update requires inspection and moving the
+retained backup aside. These transitions do not promise a snapshot of concurrent
+same-user edits; they prevent recursive preservation or deletion of that content.
+
 1. **Release line:** use `v5.0.0-rc.N` for Python previews, published manually
    from an accepted `main` SHA. Bash's stable 4.x line and release-please
    automation remain independent; the pending Bash release stays a Bash release.
