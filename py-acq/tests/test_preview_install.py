@@ -5,7 +5,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-
 from test_install import _make_release
 from test_install import _run_raw_installer as _run_installer
 
@@ -173,32 +172,43 @@ def test_failed_owned_update_restores_old_root(tmp_path):
     assert (tmp_path / "home/.local/bin/acq-python").exists()
 
 
-def _repack_release_with_links(tmp_path, links):
+def _repack_release_with_links(tmp_path, links, files=()):
     release = _make_release(tmp_path)
-    archive = next(release.glob("acq-linux-*.tar.gz"))
-    unpacked = tmp_path / "unpacked"
+    import hashlib
     import tarfile
 
-    with tarfile.open(archive, "r:gz") as tf:
-        tf.extractall(unpacked, filter="data")
-    runtime = unpacked / "py-acq/runtime/bin"
-    (runtime / "python3").unlink()
-    (runtime / "python3.14").write_text("runtime\n")
-    (runtime / "python3").symlink_to("python3.14")
-    for path, target in links:
-        link = unpacked / path
-        link.parent.mkdir(parents=True, exist_ok=True)
-        link.symlink_to(target)
-    with tarfile.open(archive, "w:gz") as tf:
-        for item in sorted(unpacked.rglob("*")):
-            tf.add(item, item.relative_to(unpacked).as_posix(), recursive=False)
-    import hashlib
+    for archive in release.glob("acq-*.tar.gz"):
+        unpacked = tmp_path / f"unpacked-{archive.name}"
+        with tarfile.open(archive, "r:gz") as tf:
+            tf.extractall(unpacked, filter="data")
+        runtime = unpacked / "py-acq/runtime/bin"
+        (runtime / "python3").unlink()
+        (runtime / "python3.14").write_text("runtime\n")
+        (runtime / "python3").symlink_to("python3.14")
+        for path, target in links:
+            link = unpacked / path
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(target)
+        for path in set(files) | {"py-acq/runtime/bin/idle3.14", "py-acq/runtime/share/terminfo/p/prism7"}:
+            file = unpacked / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text("target\n")
+        with tarfile.open(archive, "w:gz") as tf:
+            for item in sorted(unpacked.rglob("*")):
+                tf.add(item, item.relative_to(unpacked).as_posix(), recursive=False)
+        with tarfile.open(archive, "r:gz") as tf:
+            members = {member.name: member for member in tf.getmembers()}
+            for path, target in links:
+                member = members[path]
+                assert member.issym() and member.linkname == target
 
     sums = release / "SHA256SUMS"
+    archives = {archive.name: hashlib.sha256(archive.read_bytes()).hexdigest()
+                for archive in release.glob("acq-*.tar.gz")}
     sums.write_text(
         "\n".join(
-            f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}"
-            if line.endswith(f"  {archive.name}")
+            f"{archives[line.rsplit('  ', 1)[1]]}  {line.rsplit('  ', 1)[1]}"
+            if line.rsplit('  ', 1)[-1] in archives
             else line
             for line in sums.read_text().splitlines()
         )
@@ -254,8 +264,8 @@ def test_reinstall_and_backout_validate_every_owned_runtime_link(tmp_path):
     targets = ["py-acq/runtime/bin/idle3.14"]
     release = _repack_release_with_links(tmp_path, links)
     archive = next(release.glob("acq-linux-*.tar.gz"))
-    import tarfile
     import hashlib
+    import tarfile
 
     expanded = tmp_path / "link-target"
     with tarfile.open(archive, "r:gz") as tf:
@@ -290,8 +300,8 @@ def test_unmodified_owned_runtime_link_allows_reinstall_and_backout(tmp_path):
     targets = ["py-acq/runtime/bin/idle3.14"]
     release = _repack_release_with_links(tmp_path, links)
     archive = next(release.glob("acq-linux-*.tar.gz"))
-    import tarfile
     import hashlib
+    import tarfile
 
     expanded = tmp_path / "unchanged-link"
     with tarfile.open(archive, "r:gz") as tf:
@@ -424,8 +434,8 @@ def test_malformed_runtime_link_marker_is_not_owned_for_backout(tmp_path):
     targets = ["py-acq/runtime/bin/idle3.14"]
     release = _repack_release_with_links(tmp_path, links)
     archive = next(release.glob("acq-linux-*.tar.gz"))
-    import tarfile
     import hashlib
+    import tarfile
 
     expanded = tmp_path / "forged-marker"
     with tarfile.open(archive, "r:gz") as tf:
@@ -482,7 +492,17 @@ def test_unsafe_release_symlink_fails_closed(tmp_path, links):
 ])
 def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
     stable = tmp_path / "stable.sh"
-    stable.write_bytes(subprocess.check_output(["git", "show", "origin/main:install.sh"], cwd=ROOT))
+    import hashlib
+
+    source = (ROOT / "install.sh").read_text()
+    start = "stable_bash_install() (\n"
+    end = "\n)\nacq_channel="
+    assert source.count(start) == 1 and source.count(end) == 1
+    embedded = source.split(start, 1)[1].split(end, 1)[0].encode()
+    # Independent pin of the upstream stable installer verified before embedding.
+    # A changed body fails even when the wrapper dispatches to that changed body.
+    assert hashlib.sha256(embedded).hexdigest() == "3c25a02de4a1f7c38c2b1e8975c9f0802a9073bee0fa55bd91b3ea4414251005"
+    stable.write_bytes(embedded)
     home = tmp_path / "home"
     home.mkdir()
     env = {**os.environ, "HOME": str(home)}
