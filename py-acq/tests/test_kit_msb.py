@@ -1183,6 +1183,28 @@ def test_missing_extras_record_accepts_crlf(monkeypatch, tmp_path):
     assert kit_msb.cli_kits_read("legacy") == ([], ["first", "second"])
 
 
+@pytest.mark.parametrize("backend", ["msb", "sbx"])
+def test_recorded_roles_bound_drift_warning_and_leave_provenance_unchanged(monkeypatch, tmp_path, capsys, backend):
+    _env(monkeypatch, tmp_path)
+    path = kit_msb._cli_kits_path("box", backend)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("schema=1\nkit=/recorded/cli\nextra=/recorded/extra\n", encoding="utf-8")
+    before = path.read_bytes()
+    stamp = kits._provenance_path(backend, "box")
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.write_text("unchanged provenance", encoding="utf-8")
+    monkeypatch.setenv("ACQ_EXTRA_KITS", "/recorded/cli /recorded/extra /recorded/cli")
+    assert kit_msb.cli_kits_read("box", backend) == (["/recorded/cli"], ["/recorded/extra"])
+    assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
+    monkeypatch.setenv("ACQ_EXTRA_KITS", "/private/SENTINEL /private/SENTINEL")
+    assert kit_msb.cli_kits_read("box", backend) == (["/recorded/cli"], ["/recorded/extra"])
+    err = capsys.readouterr().err
+    assert err.count("ACQ_EXTRA_KITS adds 1") == 1 and "SENTINEL" not in err
+    assert path.read_bytes() == before and stamp.read_text(encoding="utf-8") == "unchanged provenance"
+    assert kit_msb.cli_kits_read("legacy", backend) == ([], ["/private/SENTINEL", "/private/SENTINEL"])
+    assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
+
+
 def test_volume_create_emits_bash_parser_warning(tmp_path, capsys):
     kit = _kit(tmp_path, "unsafe-volume", "volumes:\n  - path: /bad path\n    size: 1G\n")
     flags, staged = kit_msb.create_flags("box", [kit], ro_mount=False)

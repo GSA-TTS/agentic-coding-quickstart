@@ -1948,10 +1948,13 @@ def _recorded_kit_refs(backend: str, name: str, cli_kits: list[str] | None) -> t
     """``(--kit refs, extra refs)`` to rebuild an existing sandbox's kit set from.
 
     The refs its create recorded, unless ``--kit`` was given again on this
-    command: those are then authoritative and the record is not read, as Bash
-    skips ``acq_cli_kits_load`` when ``ACQ_CLI_KITS`` is already set.
+    command: those are then authoritative, as Bash skips ``acq_cli_kits_load``
+    when ``ACQ_CLI_KITS`` is already set. The record is consulted only for
+    count-only drift guidance in that case, never merged into the selection.
     """
     if cli_kits:
+        from .. import legacy_bash
+        kit_msb.warn_live_extras(name, legacy_bash.read_cli_kits(backend, name, _warn))
         return cli_kits, []
     return kit_msb.cli_kits_read(name, backend=backend)
 

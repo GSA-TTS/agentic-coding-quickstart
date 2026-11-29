@@ -220,8 +220,24 @@ def cli_kits_read(name: str, backend: str = "msb") -> tuple[list[str], list[str]
     """
     recorded = legacy_bash.read_cli_kits(backend, name, _warn)
     if recorded is not None:
+        warn_live_extras(name, recorded)
         return recorded
     return ([], kitspec._ifs_split(os.environ.get("ACQ_EXTRA_KITS", "")))
+
+
+def warn_live_extras(name: str, recorded: tuple[list[str], list[str]] | None) -> None:
+    """Explain selection drift without printing refs or changing any selection/state."""
+    live = os.environ.get("ACQ_EXTRA_KITS", "")
+    if recorded is None or not live:
+        return
+    additions = set(kitspec._ifs_split(live)) - set(recorded[0]) - set(recorded[1])
+    if not additions:
+        return
+    _warn(f"ACQ_EXTRA_KITS adds {len(additions)} unrecorded kit reference(s); "
+          "the sandbox's recorded kit selection remains authoritative. "
+          "Use 'acq kit apply' only for a one-time application: it does not enroll a kit for future restart. "
+          "For persistent kit changes or create-time capabilities, recreate the sandbox "
+          "(remove it and create it again with the intended kits).")
 
 
 def cli_kits_remove(name: str, backend: str = "msb") -> None:
