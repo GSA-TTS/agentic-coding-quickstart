@@ -59,7 +59,7 @@ in each ADR; corrections and amendments are part of the record.
 | [0046m](0046m-cli-dispatch-and-command-modules.md) | CLI dispatch layer and command modules | accepted |
 | [0047m](0047m-acq-coexistence-mechanism.md) | acq coexistence mechanism (ACQ_IMPL runtime switch and --channel installer seam) | accepted |
 | [0048](0048-macos-uninstall-acceptance-workflow.md) | macOS uninstall acceptance workflow | proposed |
-| [0048m](0048m-windows-defaults-to-the-python-implementation.md) | Windows defaults to the Python implementation with acq's managed runtime | accepted |
+| [0048m](0048m-windows-defaults-to-the-python-implementation.md) | Historical Windows Python-default decision, M1-superseded | accepted |
 | [0049m](0049m-ci-only-python-quality-tools.md) | CI-only Python quality tools, pinned with hashes | accepted |
 | [0050m](0050m-release-signing-scaffolding.md) | Release signing scaffolding | accepted |
 | [0051m](0051m-sbx-base-kit-is-acq-owned.md) | acq supplies the sbx sandbox base kit instead of a built-in agent | accepted |

@@ -10,11 +10,10 @@ private cache and checked there before it is applied. ADR-0047m and ADR-0048m
 record the remaining non-CLI behavioural differences and the Tier-3
 qualification state across platforms (`msb/linux-x86_64` is currently
 Tier-3-qualified; remaining cells await host re-qualification). On macOS and
-Linux the Bash `acq` stays the default implementation (`ACQ_IMPL` unset), and
-`ACQ_IMPL=python` selects this one. On Windows, `acq.cmd` and `acq.ps1` run
-this implementation by default with the managed runtime the Windows archive
-bundles (ADR-0048m); `ACQ_IMPL=bash` selects the Bash one there, and
-`ACQ_RUNTIME` names another interpreter (see
+Linux and ordinary Windows `acq` stay Bash-default during M1 (`ACQ_IMPL` unset
+or empty). On Windows, `ACQ_IMPL=python` or the preview-named `acq-python`
+launchers select this implementation with the managed runtime the archive
+bundles; `ACQ_RUNTIME` names another interpreter (see
 [`docs/howto/acq.md`](../docs/howto/acq.md#which-implementation-runs-on-windows)).
 
 > AI-assisted; owner: Bret Mogilefsky.
@@ -814,10 +813,10 @@ line, such as `# nosec B105 # an error code`. Do not widen the skip lists in
 
 `.github/workflows/windows.yml` runs on a Windows runner when a pull request
 touches Windows-relevant paths. It runs pytest, smoke tests of `acq.cmd` and
-`acq.ps1` with `ACQ_IMPL` unset (the Python default), `python` and `bash`,
+`acq.ps1` with explicit `ACQ_IMPL=python`, and with Bash-default unset/empty behavior,
 `install.ps1 -DryRun` under PowerShell 7
 and Windows PowerShell 5.1, the release job's managed-runtime staging and
-smoke check (the staged layout run through `acq.cmd` with `ACQ_IMPL` unset), and a Git Bash run of `55-version.bats` and
+smoke check (the staged layout run through `acq-python.cmd`), and a Git Bash run of `55-version.bats` and
 `06-windows-install.bats`.
 
 ### msb tuning and tracing

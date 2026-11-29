@@ -1,10 +1,10 @@
 """Offline contracts for rewrite CI triggers and the independent macOS lane."""
 
-from pathlib import Path
 import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -134,8 +134,8 @@ def test_macos_is_independent_native_offline_and_hash_pinned():
     assert '--source "$AREA/dist"' in text
     assert 'version --json' in text and "d['impl'] == 'python'" in text
     assert "d['acq_version']" in text and "d['source_revision']" in text
-    assert '"$AREA/bin/acq" --help' in text
-    assert '"$AREA/bin/acq" backend list --json' in text
+    assert '"$AREA/bin/acq-python" --help' in text
+    assert '"$AREA/bin/acq-python" backend list --json' in text
     assert 'if: always() && steps.area.outputs.path' in text
     assert '"$RUNNER_TEMP"/acq-macos.*) rm -rf -- "$AREA"' in text
 
@@ -164,3 +164,10 @@ def test_product_test_interpreters_match_the_shipped_runtime_version():
     )
     assert coverage is not None
     assert 'python -m pytest -q --cov --cov-report=term -m "$(python ../scripts/pytest_platform_selection.py linux-neutral)"' in coverage.group(1)
+
+
+def test_windows_asset_smoke_runs_the_installed_preview_shim():
+    build = _text('build-assets')
+    assert '& ./dist/install.ps1 -Channel python -Version $fixtureVersion' in build
+    assert '& "$env:RUNNER_TEMP/acq-installed/bin/acq-python.cmd" version --json' in build
+    assert "if ($data.impl -ne 'python'" in build
