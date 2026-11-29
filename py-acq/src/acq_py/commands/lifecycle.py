@@ -355,6 +355,16 @@ def _plan_sbx_kits(
     agent: str, cli_kits: list[str], image: str, command: str, emit_json: bool, extras: list[str] | None = None
 ) -> tuple[_KitPlan | None, int | None]:
     """Select, verify and parse the kit set for an sbx create (:func:`kit_sbx.select`)."""
+    if agent not in ("shell", "opencode"):
+        return None, common._operational_failure(
+            command, errors.UNSUPPORTED,
+            f"cannot create sbx agent '{agent}': its floating built-in base kit is v3, "
+            "incompatible with acq's v2 mixins; acq has no owned base/install path for this agent",
+            "nothing was created; use 'acq --backend sbx run shell /path/to/project' or "
+            "'acq --backend sbx run opencode /path/to/project'; alternatively use '--backend msb' "
+            "with an image that supplies your agent (MSB does not install an unbundled agent)",
+            emit_json,
+        )
     try:
         resolved, selection = kit_sbx.select(agent, cli_kits, image_is_default=image == common.OPENCODE_DEVENV_IMAGE,
                                              extras=extras)
@@ -403,20 +413,19 @@ def _new_sbx_sandbox(
             command, errors.VALIDATION_FAILED, f"a kit could not be prepared, so the sandbox was not created: {exc}",
             "check that the acq state directory is acq's own and writable, or reinstall acq", emit_json,
         )
-    use_base = agent in ("shell", "opencode")
     # The launch mode follows the selected base workload: an opencode sandbox on the base kit
     # has a plain bash entrypoint and gets OpenCode from its pinned kit, so ``acq run`` must
     # prepend OpenCode even when the base image is custom. Only a create writes this record,
     # so a genuinely legacy sandbox keeps its recorded ``legacy-opencode``.
-    generic = agent == "opencode" and use_base
+    generic = agent == "opencode"
     # acq supplies its own base sandbox kit (its image + a plain bash workload) instead of
     # borrowing a built-in sbx agent kit. sbx's built-in agents are now v3 kits while acq's
     # translated mixins are v2, and sbx refuses to mix formats in one sandbox, so a create
     # that named a built-in agent failed (ADR-0051m). The agents acq owns are ``shell``
     # (the base workload itself) and ``opencode`` (its pinned kit installs it — on the
     # default image, and on top of a custom one); they use the base kit on every image so
-    # the create stays all-v2. Any other agent still uses the built-in (a follow-up).
-    base_agent = str(prepared.base_dir) if use_base else agent
+    # the create stays all-v2. The create-only kit plan refuses unowned agents first.
+    base_agent = str(prepared.base_dir)
     try:
         data = _create_sandbox("sbx", agent, workspace, name, image, plan.agent_kit,
                                sbx_create=(base_agent, prepared.flags), sbx_extra=mount,

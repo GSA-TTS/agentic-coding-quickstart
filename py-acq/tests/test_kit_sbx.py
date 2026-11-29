@@ -508,15 +508,81 @@ def test_run_opencode_creates_with_every_kit(monkeypatch, tmp_path, capsys):
     assert not kit_sbx.host_config_dir("oc").exists()
 
 
-def test_other_agents_get_the_builtin_kits(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("agent", sorted(common.KNOWN_AGENTS - {"shell", "opencode"}))
+@pytest.mark.parametrize("version", ["0.39.0", "0.50.1", "0.51.0", "0.53.0"])
+@pytest.mark.parametrize("verb", ["create", "run"])
+def test_unowned_agent_create_refuses_before_sbx_create(monkeypatch, tmp_path, capsys, agent, version, verb):
+    ws = _env(monkeypatch, tmp_path, version=version)
+    seen = _spy(monkeypatch)
+    rc, doc = _invoke(capsys, "--backend", "sbx", verb, agent, str(ws), "--name", "cl", "--json")
+    assert rc == 1, doc
+    assert doc["error"]["code"] == errors.UNSUPPORTED
+    assert agent in doc["error"]["message"]
+    assert "v3" in doc["error"]["message"] and "v2" in doc["error"]["message"]
+    assert "shell" in doc["error"]["remediation"] and "opencode" in doc["error"]["remediation"]
+    assert "--backend msb" in doc["error"]["remediation"]
+    assert not [a for a in seen if a[0] == "create"]
+    assert state.record_read("sbx", "cl") is None
+    assert not (tmp_path / "state" / kit_sbx.KIT_DIR_NAME).exists()
+
+
+@pytest.mark.parametrize("flags", [["--image", "localhost/agent-base:v1"], ["--kit", "opencode"]])
+def test_image_or_extra_agent_kit_does_not_replace_unowned_base(monkeypatch, tmp_path, capsys, flags):
     ws = _env(monkeypatch, tmp_path)
     seen = _spy(monkeypatch)
-    rc, doc = _invoke(capsys, "--backend", "sbx", "create", "claude", str(ws), "--name", "cl", "--json")
+    rc, doc = _invoke(capsys, "--backend", "sbx", "create", "claude", str(ws), *flags, "--json")
+    assert rc == 1 and doc["error"]["code"] == errors.UNSUPPORTED
+    assert not [a for a in seen if a[0] == "create"]
+
+
+@pytest.mark.parametrize("agent", ["shell", "opencode"])
+@pytest.mark.parametrize("version", ["0.39.0", "0.51.0", "0.53.0"])
+@pytest.mark.parametrize("image", [None, "localhost/agent-base:v1"])
+def test_owned_agents_keep_v2_base_on_every_image(monkeypatch, tmp_path, capsys, agent, version, image):
+    ws = _env(monkeypatch, tmp_path, version=version)
+    seen = _spy(monkeypatch)
+    flags = ["--image", image] if image else []
+    rc, doc = _invoke(capsys, "--backend", "sbx", "create", agent, str(ws), "--name", "owned", *flags, "--json")
     assert rc == 0, doc
-    assert doc["data"]["kits"] == BUILTINS and doc["data"]["kit"] is None
     argv = _create_argv(seen)
-    assert argv[1] == "claude"
-    assert _kit_names(argv) == [*BUILTINS, "acq-startup-barrier"]
+    base = Path(argv[1])
+    assert base.name.startswith("acq-base.")
+    assert argv[2] == str(ws.resolve())
+    assert argv[argv.index("-t") + 1] == (image or common.OPENCODE_DEVENV_IMAGE)
+    spec = (base / "spec.yaml").read_text(encoding="utf-8")
+    assert 'schemaVersion: "2"\nkind: sandbox\n' in spec
+    assert (image or common.OPENCODE_DEVENV_IMAGE) in spec
+    assert _kit_names(argv) == [*BUILTINS, *(["opencode"] if agent == "opencode" else []), "acq-startup-barrier"]
+
+
+@pytest.mark.parametrize("agent", ["shell", "opencode", "claude"])
+def test_unknown_sbx_version_still_refuses_before_create(monkeypatch, tmp_path, capsys, agent):
+    ws = _env(monkeypatch, tmp_path, version="unknown")
+    seen = _spy(monkeypatch)
+    rc, doc = _invoke(capsys, "--backend", "sbx", "create", agent, str(ws), "--json")
+    assert rc == 1
+    assert doc["error"]["code"] == errors.BACKEND_VERSION_UNKNOWN
+    assert not [a for a in seen if a[0] == "create"]
+
+
+@pytest.mark.parametrize("typed_path", [False, True])
+@pytest.mark.parametrize("agent", ["claude", "codex"])
+def test_existing_unowned_agent_reattaches_without_create(monkeypatch, tmp_path, capsys, typed_path, agent):
+    ws = _env(monkeypatch, tmp_path, catalog={"existing": "running"})
+    state.record_write("sbx", "existing", agent=agent, workspace=str(ws), image=common.OPENCODE_DEVENV_IMAGE)
+    _, selection = kit_sbx.select(agent, [], image_is_default=True)
+    kit_sbx.seed_records("existing", selection)
+    before = state.record_path("sbx", "existing").read_bytes()
+    seen = _spy(monkeypatch)
+    launches = []
+    monkeypatch.setattr(sbx, "_run_stream", lambda argv, **kw: launches.append(argv) or 0)
+    args = [agent, str(ws), "--name", "existing"] if typed_path else ["existing"]
+    rc, doc = _invoke(capsys, "--backend", "sbx", "run", *args, "--json")
+    assert rc == 0, doc
+    assert doc["data"]["action"] == "reattached"
+    assert not [a for a in seen if a[0] == "create"]
+    assert launches and launches[-1][-1] == agent
+    assert state.record_path("sbx", "existing").read_bytes() == before
 
 
 def test_opencode_on_a_custom_image_uses_acq_s_base_kit_and_launches_generic(monkeypatch, tmp_path, capsys):
