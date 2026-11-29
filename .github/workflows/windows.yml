@@ -1,12 +1,11 @@
 # Windows CI: the Windows-only surface that the Linux and macOS lanes never run.
 #
-#   windows           pytest on py-acq (native Python 3.12); acq.cmd and acq.ps1
-#                     smoke tests for the default (ACQ_IMPL unset: the Python
-#                     implementation, ADR-0048m), ACQ_IMPL=python and the
-#                     ACQ_IMPL=bash opt-in; install.ps1 -DryRun under
+#   windows           pytest on py-acq (native Python 3.12); ordinary acq.cmd and
+#                     acq.ps1 Bash-default smoke tests, explicit Python preview
+#                     launcher tests, and install.ps1 -DryRun under
 #                     PowerShell 7 and Windows PowerShell 5.1; and the managed
 #                     runtime staged with scripts/stage-windows-runtime, as the
-#                     release job does, then run through acq.cmd by default.
+#                     release job does, then run through acq-python.cmd.
 #   windows-git-bash  the bats files that exercise Windows behaviour, run under
 #                     Git Bash: 55-version (the Bash acq), 06-windows-install,
 #                     117-msys-path-forms (the host-form and guest-form paths
