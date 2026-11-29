@@ -58,6 +58,7 @@ AGENTS.md
 scripts/test-acq-lib.sh
 scripts/test-acq-bats
 scripts/test-acq-bash32
+scripts/test-py-acq-sharded
 scripts/bats-shard
 scripts/fetch-bash32-oci.py
 scripts/scan-heredoc-subst.py
@@ -244,6 +245,27 @@ _workflow_pathspecs() {
   if printf '%s\n' "$specs" | grep -qx 'scripts/pytest_platform_selection.py'; then
     fail 'pytest-only selector must not be a Bash relevance input'
   fi
+}
+
+@test "pre-commit: Python-target PR skips only the offline Bats hook" {
+  local workflow
+  workflow=$(cat "$REPO_ROOT/.github/workflows/pre-commit.yml")
+  [[ "$workflow" == *'PR_BASE_REF: ${{ github.event.pull_request.base.ref }}'* ]]
+  [[ "$workflow" == *'"$PR_BASE_REF" = "migration/python-cross-platform"'* ]]
+  [[ "$workflow" == *'Python-target PR: skipping only pre-commit hook test-acq.'* ]]
+  [[ "$workflow" == *"SKIP: \${{ steps.policy.outputs.skip_bats == 'true' && 'test-acq' || '' }}"* ]]
+  [[ "$workflow" == *'pre-commit run --all-files --show-diff-on-failure --color=always --verbose'* ]]
+}
+
+@test "relevance: Python-target PRs skip only the suite, never its required gate" {
+  local workflow
+  workflow=$(cat "$REPO_ROOT/$WORKFLOW_REL")
+  [[ "$workflow" == *'PR_BASE_REF: ${{ github.event.pull_request.base.ref }}'* ]]
+  [[ "$workflow" == *'"$PR_BASE_REF" = "migration/python-cross-platform"'* ]]
+  [[ "$workflow" == *'Python-target PR: skipping the bash 3.2 offline suite.'* ]]
+  [[ "$workflow" == *'if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "merge_group" ]'* ]]
+  [[ "$workflow" == *'name: acq offline suite under bash 3.2'* ]]
+  [[ "$workflow" == *'if: always()'* ]]
 }
 
 @test "relevance: the pathspec list can be parsed from the workflow" {

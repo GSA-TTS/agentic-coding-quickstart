@@ -100,7 +100,7 @@ def test_shebang_detection():
 def test_tracked_shell_scripts_are_pinned_lf():
     scripts = _tracked_shell_scripts()
     # The launcher and the adapters are the scripts a Windows clone runs first.
-    assert {"acq", "acq-python", "acq.backends/msb.sh"} <= set(scripts)
+    assert {"acq", "acq-python", "acq.backends/msb.sh", "scripts/test-py-acq-sharded"} <= set(scripts)
     out = _git("check-attr", "-z", "--stdin", "eol", stdin="\0".join(scripts).encode() + b"\0")
     fields = out.split(b"\0")
     eol = {fields[i].decode(): fields[i + 2].decode() for i in range(0, len(fields) - 2, 3)}
