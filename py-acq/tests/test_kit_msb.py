@@ -1183,6 +1183,23 @@ def test_missing_extras_record_accepts_crlf(monkeypatch, tmp_path):
     assert kit_msb.cli_kits_read("legacy") == ([], ["first", "second"])
 
 
+def test_drift_normalizes_relative_local_refs_before_comparison_and_dedup(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "my-kit").mkdir()
+    (tmp_path / "new-kit").mkdir()
+    path = kit_msb._cli_kits_path("box")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"schema=1\nextra={tmp_path / 'my-kit'}\n", encoding="utf-8")
+    monkeypatch.setenv("ACQ_EXTRA_KITS", "./my-kit my-kit")
+    assert kit_msb.cli_kits_read("box", warn_drift=True) == ([], [str(tmp_path / "my-kit")])
+    assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
+    monkeypatch.setenv("ACQ_EXTRA_KITS", "./my-kit ./new-kit new-kit")
+    kit_msb.cli_kits_read("box", warn_drift=True)
+    err = capsys.readouterr().err
+    assert "ACQ_EXTRA_KITS adds 1" in err and "new-kit" not in err
+
+
 @pytest.mark.parametrize("backend", ["msb", "sbx"])
 def test_recorded_roles_bound_drift_warning_and_leave_provenance_unchanged(monkeypatch, tmp_path, capsys, backend):
     _env(monkeypatch, tmp_path)

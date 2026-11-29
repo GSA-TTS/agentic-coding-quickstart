@@ -231,7 +231,7 @@ def warn_live_extras(name: str, recorded: tuple[list[str], list[str]] | None) ->
     live = os.environ.get("ACQ_EXTRA_KITS", "")
     if recorded is None or not live:
         return
-    additions = set(kitspec._ifs_split(live)) - set(recorded[0]) - set(recorded[1])
+    additions = {kitspec.kit_ref_absolute(ref) for ref in kitspec._ifs_split(live)} - set(recorded[0]) - set(recorded[1])
     if not additions:
         return
     _warn(f"ACQ_EXTRA_KITS adds {len(additions)} unrecorded kit reference(s); "
