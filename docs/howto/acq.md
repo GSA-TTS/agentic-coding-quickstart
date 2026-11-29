@@ -3,7 +3,7 @@ title: "acq How-To Guide"
 description: "Detailed how-to for acq, the pluggable-backend wrapper for agentic-coding-quickstart"
 status: canonical
 tier: 2
-last_updated: "2026-10-28"
+last_updated: "2026-11-29"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "howto", "sandbox"]
 related_files: ["docs/BACKEND_GUIDE.md", "docs/CONCEPTS.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md"]
@@ -35,6 +35,23 @@ once (install one, and it auto-detects). Pick the one that fits your environment
 See [docs/BACKEND_GUIDE.md](../BACKEND_GUIDE.md) for a full comparison. `acq`
 auto-detects an installed backend (msb preferred when both are present); persist
 a choice with `acq backend set <sbx|msb>` or `acq doctor`.
+
+### Python MSB sessions require a running sandbox
+
+When using the Python implementation, `acq exec NAME -- CMD...` and
+`acq shell NAME` inspect MSB's sandbox and running lists before probing guest
+trust or preparing a session. A stopped sandbox returns an operational failure
+(exit 1; JSON code `failure`) naming `acq start NAME`. Start it explicitly, then
+retry the session; these two verbs do not auto-start it or recommend recreation
+just because it is stopped.
+
+A missing sandbox remains `sandbox_not_found`. A failed or timed-out listing
+reports an inspection failure (`failure` or `timeout`), not a missing or stopped
+sandbox. Running sandboxes still pass the existing trust checks before any
+session starts. This preflight cannot prevent a concurrent stop after inspection.
+The implementation is in
+[`commands/session.py`](../../py-acq/src/acq_py/commands/session.py); it does not
+change SBX behavior or the attach/run lifecycle.
 
 ---
 

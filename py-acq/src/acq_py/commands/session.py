@@ -150,6 +150,43 @@ def session_env_for(backend: str, name: str) -> list[str]:
     return prepare_session(backend, name, record)
 
 
+def _session_readiness(backend: str, name: str, command: str, emit_json: bool) -> int | None:
+    """Check MSB's host-side lifecycle state before any guest trust/preparation.
+
+    Each listing is bounded by the adapter. A failed inspection is neither a
+    missing sandbox nor a stopped one. SBX keeps its existing existence check.
+    This is a preflight, not a guarantee against a concurrent stop.
+    """
+    if backend == "msb":
+        names = msb.list_names()
+        if names is None:
+            return common._operational_failure(
+                command, errors.FAILURE, f"could not inspect sandbox '{name}': 'msb list' failed",
+                "check that 'msb list' responds, then retry", emit_json,
+            )
+        exists = name in names
+    else:
+        exists = common._adapter(backend).exists(name)
+    if not exists:
+        return common._operational_failure(
+            command, errors.SANDBOX_NOT_FOUND, f"sandbox '{name}' not found",
+            "list sandboxes with 'acq ls', or create one with 'acq create'", emit_json,
+        )
+    if backend == "msb":
+        running = msb.running_names()
+        if running is None:
+            return common._operational_failure(
+                command, errors.FAILURE, f"could not inspect sandbox '{name}': 'msb list --running' failed",
+                "check that 'msb list --running' responds, then retry", emit_json,
+            )
+        if name not in running:
+            return common._operational_failure(
+                command, errors.FAILURE, f"sandbox '{name}' is stopped; cannot {command}",
+                f"start it with 'acq start {name}', then retry", emit_json,
+            )
+    return None
+
+
 def run_exec(parsed, emit_json: bool, backend: str) -> int:
     """``acq exec NAME -- CMD...`` — run a command non-interactively.
 
@@ -166,14 +203,9 @@ def run_exec(parsed, emit_json: bool, backend: str) -> int:
             f"exec requires a command after '--' (usage: acq exec {name} -- CMD...)",
             emit_json,
         )
-    if not adapter.exists(name):
-        return common._operational_failure(
-            "exec",
-            errors.SANDBOX_NOT_FOUND,
-            f"sandbox '{name}' not found",
-            "list sandboxes with 'acq ls', or create one with 'acq create'",
-            emit_json,
-        )
+    readiness = _session_readiness(backend, name, "exec", emit_json)
+    if readiness is not None:
+        return readiness
     try:
         record = state.record_read(backend, name)
     except state.StateSchemaError as exc:
@@ -262,14 +294,9 @@ def run_shell(parsed, emit_json: bool, backend: str) -> int:
     """
     adapter = common._adapter(backend)
     name = parsed.name
-    if not adapter.exists(name):
-        return common._operational_failure(
-            "shell",
-            errors.SANDBOX_NOT_FOUND,
-            f"sandbox '{name}' not found",
-            "list sandboxes with 'acq ls', or create one with 'acq create'",
-            emit_json,
-        )
+    readiness = _session_readiness(backend, name, "shell", emit_json)
+    if readiness is not None:
+        return readiness
     try:
         record = state.record_read(backend, name)
     except state.StateSchemaError as exc:
