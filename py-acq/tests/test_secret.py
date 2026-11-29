@@ -692,7 +692,8 @@ def test_mintty_pipe_names():
 
 @pytest.mark.parametrize("backend", ["sbx", "msb"])
 @pytest.mark.parametrize("emit_json", [False, True])
-def test_mintty_secret_set_refuses_before_read_store_or_backend(monkeypatch, tmp_path, capsys, backend, emit_json):
+@pytest.mark.parametrize("classification", ["mintty", "unclassified"])
+def test_mintty_secret_set_refuses_before_read_store_or_backend(monkeypatch, tmp_path, capsys, backend, emit_json, classification):
     from acq_py import secretstore
     from acq_py.commands import common
 
@@ -705,7 +706,12 @@ def test_mintty_secret_set_refuses_before_read_store_or_backend(monkeypatch, tmp
         pytest.fail("refused terminal input must not be read, stored or fed")
 
     monkeypatch.setattr(common, "_stdin_is_terminal", lambda: False)
-    monkeypatch.setattr(common, "_stdin_is_mintty", lambda: True)
+    def classify():
+        if classification == "unclassified":
+            raise common.SecretInputError(common._UNCLASSIFIED_INPUT_HINT)
+        return True
+
+    monkeypatch.setattr(common, "_stdin_is_mintty", classify)
     stream = io.StringIO("UNREAD-INPUT\n")
     monkeypatch.setattr(stream, "read", forbidden)
     monkeypatch.setattr(stream, "readline", forbidden)
@@ -725,10 +731,13 @@ def test_mintty_secret_set_refuses_before_read_store_or_backend(monkeypatch, tmp
     else:
         assert out == ""
         diagnostic = err
-    assert "Git Bash/mintty" in diagnostic
-    assert "cannot hide" in diagnostic
+    if classification == "mintty":
+        assert "Git Bash/mintty" in diagnostic
+        assert "cannot hide" in diagnostic
+        assert "pipe" in diagnostic
+    else:
+        assert "cannot classify" in diagnostic
     assert "PowerShell" in diagnostic and "cmd" in diagnostic
-    assert "pipe" in diagnostic
     assert "Enter USAi API key:" not in out + err
     assert "UNREAD-INPUT" not in out + err
     assert stream.tell() == 0

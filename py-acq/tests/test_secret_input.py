@@ -36,6 +36,8 @@ def test_windows_stdin_handle_distinguishes_terminal_from_explicit_pipe(monkeypa
     kernel32 = SimpleNamespace(GetFileType=lambda handle: 3, GetFileInformationByHandleEx=pipe_name)
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
     assert common._stdin_is_mintty() is terminal
+    assert kernel32.GetFileType.argtypes == [ctypes.wintypes.HANDLE]
+    assert kernel32.GetFileInformationByHandleEx.argtypes[0] is ctypes.wintypes.HANDLE
     if terminal:
         with pytest.raises(common.SecretInputError):
             common._read_secret_value()
@@ -52,6 +54,119 @@ def test_explicit_redirected_file_keeps_input_semantics(monkeypatch, tmp_path, c
         monkeypatch.setattr(sys, "stdin", stream)
         assert common._read_secret_value() == "FILE-INPUT"
     assert capsys.readouterr() == ("", "")
+
+
+def test_windows_confirmed_disk_does_not_inspect_pipe_name(monkeypatch):
+    stream = io.StringIO("FILE-INPUT\r\n")
+    monkeypatch.setattr(stream, "fileno", lambda: 0)
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda fd: 0x100000123))
+
+    def file_type(handle):
+        assert handle == 0x100000123
+        return 1
+
+    def forbidden(*_a, **_k):
+        pytest.fail("disk input must not require pipe inspection")
+
+    kernel32 = SimpleNamespace(GetFileType=file_type, GetFileInformationByHandleEx=forbidden)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    assert common._read_secret_value() == "FILE-INPUT"
+
+
+def test_confirmed_terminal_uses_secure_reader_not_pipe_inspection(monkeypatch):
+    def forbidden(*_a, **_k):
+        pytest.fail("confirmed terminal must not use pipe input")
+
+    monkeypatch.setattr(common, "_stdin_is_terminal", lambda: True)
+    monkeypatch.setattr(common, "_stdin_is_mintty", forbidden)
+    monkeypatch.setattr(common, "_read_piped_secret", forbidden)
+    monkeypatch.setattr(common, "_read_secret_tty", lambda prompt: "TTY-INPUT")
+    assert common._read_secret_value() == "TTY-INPUT"
+
+
+@pytest.mark.parametrize("failure", [
+    "handle", "invalid-handle", "type", "character", "name", "exception",
+    "empty", "odd", "oversized", "invalid-utf16", "nul",
+])
+def test_windows_failed_inspection_refuses_before_any_stdin_read(monkeypatch, capsys, failure):
+    stream = io.StringIO("UNREAD-INPUT\n")
+    monkeypatch.setattr(stream, "fileno", lambda: 0)
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setattr(common, "_stdin_is_terminal", lambda: False)
+    monkeypatch.setattr(sys, "platform", "win32")
+
+    def forbidden(*_a, **_k):
+        pytest.fail("unclassified input must not be read")
+
+    monkeypatch.setattr(stream, "read", forbidden)
+    monkeypatch.setattr(stream, "readline", forbidden)
+    monkeypatch.setattr(stream, "buffer", SimpleNamespace(read=forbidden, readline=forbidden), raising=False)
+
+    def handle(fd):
+        if failure == "handle":
+            raise OSError("inspection failed")
+        return -1 if failure == "invalid-handle" else 123
+
+    def pipe_name(handle, info_class, buf, size):
+        if failure == "exception":
+            raise OSError("inspection failed")
+        if failure == "name":
+            return 0
+        raw = {"empty": b"", "odd": b"x", "invalid-utf16": b"\x00\xd8", "nul": b"\x00\x00"}.get(failure, b"x\x00")
+        length = size if failure == "oversized" else len(raw)
+        buf.raw = length.to_bytes(4, "little") + raw + bytes(size - 4 - len(raw))
+        return 1
+
+    kernel32 = SimpleNamespace(GetFileType=lambda h: {"type": 0, "character": 2}.get(failure, 3),
+                               GetFileInformationByHandleEx=pipe_name)
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=handle))
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    with pytest.raises(common.SecretInputError, match="cannot classify"):
+        common._read_secret_value()
+    assert stream.tell() == 0
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.platform_windows
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows pipe/file handles")
+@pytest.mark.parametrize("source", ["pipe", "file"])
+def test_native_windows_redirected_secret_input(source, tmp_path):
+    """Real Windows handle inspection; not live interactive mintty qualification."""
+    import subprocess
+
+    code = "from acq_py.commands.common import _read_secret_value; assert _read_secret_value() == 'NATIVE-INPUT'"
+    if source == "pipe":
+        result = subprocess.run([sys.executable, "-c", code], input=b"NATIVE-INPUT\r\n", capture_output=True, timeout=10)
+    else:
+        path = tmp_path / "input"
+        path.write_bytes(b"NATIVE-INPUT\r\n")
+        with path.open("rb") as stream:
+            result = subprocess.run([sys.executable, "-c", code], stdin=stream, capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == result.stderr == b""
+
+
+@pytest.mark.platform_windows
+@pytest.mark.skipif(sys.platform != "win32", reason="requires native Windows handle failure")
+def test_native_windows_invalid_handle_refuses_before_read(monkeypatch, tmp_path):
+    """An actual closed Windows descriptor must fail without consuming input."""
+    path = tmp_path / "input"
+    path.write_bytes(b"UNREAD-INPUT\n")
+    stream = path.open("rb")
+    fd = stream.fileno()
+    stream.close()
+
+    def forbidden(*_a, **_k):
+        pytest.fail("invalid Windows handle must not be read")
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(
+        isatty=lambda: False, fileno=lambda: fd, read=forbidden, readline=forbidden,
+        buffer=SimpleNamespace(read=forbidden, readline=forbidden),
+    ))
+    with pytest.raises(common.SecretInputError, match="cannot classify"):
+        common._read_secret_value()
 
 
 _PTY_DRIVER = """

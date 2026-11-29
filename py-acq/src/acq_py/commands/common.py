@@ -358,27 +358,42 @@ def _stdin_is_mintty() -> bool:
     """True when stdin is a Git Bash/mintty terminal seen through its pty pipe.
 
     Native Windows Python sees that terminal as a pipe, not a console, so it
-    cannot turn echo off; the pipe's name is the reliable marker. Any failure
-    to inspect the handle answers False.
+    cannot turn echo off; the pipe's name is the reliable marker. False means
+    confirmed redirected input (or a non-Windows host), never an inspection miss.
+    Failed or malformed inspection raises before any input can be consumed.
     """
     if sys.platform != "win32":
         return False
     try:
         import ctypes
         import msvcrt
+        from ctypes import wintypes
 
         handle = msvcrt.get_osfhandle(sys.stdin.fileno())
+        if handle in (-1, -2, 0):
+            raise ValueError("invalid stdin handle")
         kernel32 = ctypes.windll.kernel32
-        if kernel32.GetFileType(handle) != 3:  # FILE_TYPE_PIPE
+        kernel32.GetFileType.argtypes = [wintypes.HANDLE]
+        kernel32.GetFileType.restype = wintypes.DWORD
+        kernel32.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
+        kind = kernel32.GetFileType(handle)
+        if kind == 1:  # FILE_TYPE_DISK: a redirected file cannot be a mintty pty
             return False
+        if kind != 3:  # FILE_TYPE_PIPE; consoles already took the secure tty path
+            raise ValueError("unclassified stdin handle")
         size = 4 + 2 * 1024
         buf = ctypes.create_string_buffer(size)
         if not kernel32.GetFileInformationByHandleEx(handle, 2, buf, size):  # FileNameInfo
-            return False
+            raise ValueError("pipe name inspection failed")
         length = int.from_bytes(buf.raw[:4], "little")
-        name = buf.raw[4 : 4 + length].decode("utf-16-le", "replace")
-    except Exception:  # noqa: BLE001 - a detection miss must never break the read
-        return False
+        if not length or length % 2 or length > size - 4:
+            raise ValueError("malformed pipe name length")
+        name = buf.raw[4 : 4 + length].decode("utf-16-le")
+        if "\x00" in name:
+            raise ValueError("malformed pipe name")
+    except Exception:  # noqa: BLE001 - all inspection failures must refuse without quoting input
+        raise SecretInputError(_UNCLASSIFIED_INPUT_HINT) from None
     return _is_mintty_pipe_name(name)
 
 
@@ -386,6 +401,11 @@ _MINTTY_HINT = (
     "this terminal (Git Bash/mintty) cannot hide what you type; refusing to read the secret. "
     "Use a native Windows console (PowerShell or cmd, including in Windows Terminal), "
     "or explicitly pipe the secret or redirect a protected input file on stdin."
+)
+
+_UNCLASSIFIED_INPUT_HINT = (
+    "cannot classify Windows stdin safely; refusing to read the secret. "
+    "Use a native Windows console (PowerShell or cmd), or a protected redirected input file."
 )
 
 
@@ -420,7 +440,8 @@ def _read_secret_value(prompt: str = "Enter secret value: ") -> str:
     Bytes that are not valid UTF-8 fail closed with a fixed
     ``validation_failed`` message that quotes nothing from the input. Under
     Git Bash/mintty, where typed input cannot be hidden, input is refused before
-    prompting or reading. Explicit non-terminal pipes and files remain accepted.
+    prompting or reading. Unclassifiable Windows input is also refused; confirmed
+    non-terminal pipes and redirected files remain accepted.
 
     The value is returned to the caller and must never be printed, logged, or
     placed on argv. An empty result signals "no value was piped".

@@ -3,7 +3,7 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-11-25"
+last_updated: "2026-11-29"
 ---
 
 # acq-py — Python implementation of acq v1
@@ -355,8 +355,9 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   a Git Bash tab is still mintty), or explicitly pipe the value from a trusted
   source or redirect a protected UTF-8 input file on stdin. Do not put a literal
   secret in a command or shell history. Ordinary input pipes/files remain
-  accepted even when launched from Git Bash; the stdin handle identifies the
-  terminal, not the shell name. Simulated Windows tests are not live native
+  accepted when positively classified, even when launched from Git Bash; failed
+  handle or pipe-name inspection refuses before reading. The stdin handle
+  identifies the terminal, not the shell name. Simulated Windows tests are not live native
   Windows qualification; native-console input still needs live verification.
 * `acq-py secret import [SERVICE] [-g | SANDBOX] [--all] [--force] [--dry-run]
   [--json]` — copy known tokens from the host environment (`USAI_API_KEY`,
