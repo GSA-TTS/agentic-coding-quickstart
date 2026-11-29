@@ -148,7 +148,19 @@ def test_native_windows_redirected_secret_input(source, tmp_path):
     """Real Windows handle inspection; not live interactive mintty qualification."""
     import subprocess
 
-    code = "from acq_py.commands.common import _read_secret_value; assert _read_secret_value() == 'NATIVE-INPUT'"
+    from pathlib import Path
+
+    probe = Path(__file__).with_name("windows_pipe_metadata.py")
+    code = f"""
+from acq_py.commands.common import _read_secret_value, SecretInputError
+try:
+    value = _read_secret_value()
+except SecretInputError:
+    import runpy
+    runpy.run_path({str(probe)!r}, run_name="__main__")
+    raise SystemExit(1)
+assert value == 'NATIVE-INPUT'
+"""
     if source == "pipe":
         result = subprocess.run([sys.executable, "-c", code], input=b"NATIVE-INPUT\r\n", capture_output=True, timeout=10)
     else:
@@ -179,6 +191,39 @@ def test_native_windows_invalid_handle_refuses_before_read(monkeypatch, tmp_path
     ))
     with pytest.raises(common.SecretInputError, match="cannot classify"):
         common._read_secret_value()
+
+
+def test_metadata_probe_never_reads_or_emits_pipe_name(monkeypatch, capsys):
+    import json
+    import runpy
+    from pathlib import Path
+
+    def forbidden(*_a):
+        pytest.fail("metadata probe must not read stdin")
+
+    monkeypatch.setattr(sys, "stdin", SimpleNamespace(fileno=lambda: 0, read=forbidden, readline=forbidden,
+                        buffer=SimpleNamespace(read=forbidden, readline=forbidden)))
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda fd: 123))
+
+    def query(handle, iosb, buf, size, info_class):
+        assert info_class == 9
+        raw = "\\Win32Pipes.PRIVATE-METADATA".encode("utf-16-le")
+        buf.raw = len(raw).to_bytes(4, "little") + raw + bytes(size - 4 - len(raw))
+        iosb._obj.information = 4 + len(raw)
+        return 0
+
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(
+        kernel32=SimpleNamespace(GetFileType=lambda h: 3),
+        ntdll=SimpleNamespace(NtQueryInformationFile=query)), raising=False)
+    runpy.run_path(str(Path(__file__).with_name("windows_pipe_metadata.py")), run_name="__main__")
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "PRIVATE-METADATA" not in err
+    doc = json.loads(err)
+    assert doc["ntstatus"] == doc["iosb_status"] == 0
+    assert doc["file_type"] == 3 and doc["decode_ok"]
+    assert doc["information_offset"] == doc["pointer_bytes"]
+    assert doc["iosb_bytes"] == 2 * doc["pointer_bytes"]
 
 
 _PTY_DRIVER = """

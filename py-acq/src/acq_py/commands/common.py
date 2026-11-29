@@ -368,7 +368,10 @@ def _windows_pipe_name(handle: int) -> str:
         # The first field is an NTSTATUS/pointer union, hence pointer-sized.
         _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
 
-    query = ctypes.windll.ntdll.NtQueryInformationFile
+    dlls = getattr(ctypes, "windll", None)
+    if dlls is None:
+        raise ValueError("Windows API unavailable")
+    query = dlls.ntdll.NtQueryInformationFile
     query.argtypes = [wintypes.HANDLE, ctypes.POINTER(IOStatusBlock), ctypes.c_void_p, wintypes.ULONG, ctypes.c_int]
     query.restype = ctypes.c_long
     size = 4 + 2 * 1024
