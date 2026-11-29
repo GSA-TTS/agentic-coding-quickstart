@@ -1957,12 +1957,15 @@ def _recorded_kit_refs(backend: str, name: str, cli_kits: list[str] | None) -> t
     """``(--kit refs, extra refs)`` to rebuild an existing sandbox's kit set from.
 
     The refs its create recorded, unless ``--kit`` was given again on this
-    command: those are then authoritative and the record is not read, as Bash
-    skips ``acq_cli_kits_load`` when ``ACQ_CLI_KITS`` is already set.
+    command: those are then authoritative, as Bash skips ``acq_cli_kits_load``
+    when ``ACQ_CLI_KITS`` is already set. The record is consulted only for
+    count-only drift guidance in that case, never merged into the selection.
     """
     if cli_kits:
+        from .. import legacy_bash
+        kit_msb.warn_live_extras(name, legacy_bash.read_cli_kits(backend, name, _warn))
         return cli_kits, []
-    return kit_msb.cli_kits_read(name, backend=backend)
+    return kit_msb.cli_kits_read(name, backend=backend, warn_drift=True)
 
 
 def _heal_on_reattach(backend: str, name: str, record: dict | None, cli_kits: list[str] | None) -> None:
@@ -2481,7 +2484,7 @@ def _heal_after_start(command: str, name: str, record: dict | None, emit_json: b
     image = (record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE
     # Re-drive the host ssh-agent forward before the kits, as Bash's heal does (ADR-0021).
     sock = ssh_agent.ensure_forward(name)
-    cli_kits, extras = kit_msb.cli_kits_read(name)
+    cli_kits, extras = kit_msb.cli_kits_read(name, warn_drift=True)
     plan, exit_code = _plan_msb_kits(agent, cli_kits, image, command, emit_json, extras)
     if plan is None:
         return None, exit_code

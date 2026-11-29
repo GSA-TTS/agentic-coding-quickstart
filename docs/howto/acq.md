@@ -713,7 +713,7 @@ acq configure
 ## Advanced: extra kits
 
 ```bash
-# Apply an extra kit on every invocation
+# Select extra kits for new sandboxes
 export ACQ_EXTRA_KITS="./my-local-kit git+https://github.com/acme/kits.git#ref=<sha>&dir=some-kit"
 
 # Allow a new kit source prefix
@@ -724,11 +724,29 @@ An exported `ACQ_EXTRA_KITS` takes precedence over the kits saved by
 `acq configure` (env wins): the create-time picker is skipped and your env value
 is used verbatim.
 
+For an existing sandbox, the refs recorded at creation remain authoritative,
+including an empty selection. `start`, `restart`, and an existing-sandbox `run`
+warn when live `ACQ_EXTRA_KITS` adds refs absent from both recorded extra and
+CLI kits; they do not enroll those refs. The warning reports a deduplicated count,
+not refs or credential values. A legacy sandbox without a kit record retains its
+existing live-env fallback. An explicit `--kit` on `run` retains its existing
+invocation-only selection behavior; it does not rewrite the saved selection.
+
+`acq kit apply NAME KITREF` is **one-time application**, not enrollment for
+future restart. To make a changed kit selection persistent, remove the sandbox
+and create it again with the intended kits (save needed guest work first).
+Create-time capabilities, such as MSB egress rules or volume attachments, also
+require recreation; neither a restart nor one-time application expands them.
+`create --recreate` is the separate trusted-config security-exception recovery,
+not a general kit-selection editor. SBX has no detached `start`/`restart`;
+use an existing-sandbox `run` to resume/reattach there. No native backend
+capability or provenance guarantee is changed by this guidance.
+
 You can also apply an extra kit for a single `run`/`create` with `--kit`
 (repeatable), instead of the env var:
 
 ```bash
-# One-off: apply a local kit dir (or a git+https ref)
+# On a fresh create, these refs are recorded for later heals
 acq run opencode --kit ./my-local-kit .
 acq create opencode --kit ./kit-a --kit git+https://github.com/acme/kits.git#ref=<sha>&dir=some-kit /proj
 ```

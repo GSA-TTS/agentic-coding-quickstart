@@ -655,6 +655,26 @@ def test_run_reattach_with_kit_given_again_heals_that_kit_set(monkeypatch, tmp_p
     assert "opencode" in names
 
 
+@pytest.mark.parametrize("argv", [["start", "box"], ["restart", "box"], ["run", "box"],
+                                  ["run", "shell", "{ws}", "--name", "box", "--kit", "opencode"]])
+def test_live_extras_warn_without_enrolling_on_existing_lifecycle(monkeypatch, tmp_path, capsys, argv):
+    _env(monkeypatch, tmp_path)
+    _create(capsys, tmp_path)
+    record = kit_msb._cli_kits_path("box").read_bytes()
+    calls = _spy_heal(monkeypatch, [])
+    _launches(monkeypatch)
+    monkeypatch.setenv("ACQ_EXTRA_KITS", "/not-enrolled/kit /not-enrolled/kit")
+    argv = [a.replace("{ws}", str(tmp_path / "ws")) for a in argv]
+    rc, doc, out, err = _acq(capsys, *argv, "--json")
+    assert rc == 0, (doc, err)
+    assert err.count("ACQ_EXTRA_KITS adds") == 1
+    assert "1 unrecorded kit reference" in err
+    assert "one-time" in err and "future restart" in err and "recreate" in err
+    assert "/not-enrolled/kit" not in out + err
+    assert kit_msb._cli_kits_path("box").read_bytes() == record
+    assert len(calls) == 1 and "kit" not in calls[0][0]
+
+
 def test_run_reattach_with_an_incomplete_heal_warns_and_attaches(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     _create(capsys, tmp_path)

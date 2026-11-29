@@ -1761,6 +1761,8 @@ case "$subcommand" in
         # Resume/Reboot" section in docs/KNOWN_FAILURE_MODES.md.
         if [ "${#ACQ_CLI_KITS[@]}" -eq 0 ]; then
           acq_cli_kits_load "${ACQ_RESOLVED_BACKEND}" "$local_name"
+        else
+          _acq_warn_live_extra_kits "${ACQ_RESOLVED_BACKEND}" "$local_name"
         fi
         acq_backend_ensure_kits_applied "$local_name" || true
         # Existing sandbox: offer a refresh if it predates the pinned bundle.
@@ -1873,6 +1875,8 @@ case "$subcommand" in
       # After a Resume/Reboot" section in docs/KNOWN_FAILURE_MODES.md.
       if [ "${#ACQ_CLI_KITS[@]}" -eq 0 ]; then
         acq_cli_kits_load "${ACQ_RESOLVED_BACKEND}" "$first"
+      else
+        _acq_warn_live_extra_kits "${ACQ_RESOLVED_BACKEND}" "$first"
       fi
       acq_backend_ensure_kits_applied "$first" || true
       maybe_offer_bundle_refresh "${ACQ_RESOLVED_BACKEND}" "$first" "$_pre_heal_status"
