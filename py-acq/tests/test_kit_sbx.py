@@ -26,7 +26,10 @@ from acq_py import cli, errors, kit_sbx, kits, kitspec, sbx, state, timeouts
 from acq_py.commands import common
 
 pytestmark = pytest.mark.provider_key  # creates sandboxes: needs a stored provider key
-from test_kitspec import EDGE_SPECS, _random_spec, _section_spec
+from test_kitspec import (
+    EDGE_SPECS, _random_spec, _section_spec, _report_sections,
+    _scalar_difference_input, bash_reports, python_report,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 KIT_TRANSLATE = REPO_ROOT / "acq.backends" / "kit-translate.sh"
@@ -118,10 +121,15 @@ def assert_translation_parity(tmp_path: Path, kit_dirs: list[Path], locale: str 
     pairs = [(k, tmp_path / "bash" / f"{i:04d}") for i, k in enumerate(kit_dirs)]
     (tmp_path / "bash").mkdir()
     bash_translate(pairs, locale)
+    reports = bash_reports([k / "spec.yaml" for k in kit_dirs], locale)
     refused = 0
     for kit, bash_out in pairs:
         try:
             spec = kitspec.load_kit(kit)
+        except kitspec.FlowArgvError:
+            # Unsupported flow argv is independently refused (ADR-0054), not
+            # compared to Bash's silently empty translation.
+            continue
         except kitspec.KitSpecError:
             refused += 1
             continue
@@ -129,7 +137,18 @@ def assert_translation_parity(tmp_path: Path, kit_dirs: list[Path], locale: str 
         py_out.mkdir(parents=True)
         kit_sbx.translate(spec, py_out)
         assert not Path(f"{bash_out}.refused").exists(), kit
-        assert tree(py_out) == tree(bash_out), kit
+        actual, expected = tree(py_out), tree(bash_out)
+        if actual.get("spec.yaml") != expected.get("spec.yaml"):
+            raw = (kit / "spec.yaml").read_bytes().decode()
+            py_sections = _report_sections(python_report(spec))
+            bash_sections = _report_sections(reports[str(kit / "spec.yaml")])
+            differences = [key for key in py_sections if py_sections[key] != bash_sections[key]]
+            assert differences and all(_scalar_difference_input(raw, key) for key in differences), kit
+            # Only generated YAML depends on the repaired scalars. Payload
+            # copies, links and every other artifact retain exact parity.
+            actual.pop("spec.yaml", None)
+            expected.pop("spec.yaml", None)
+        assert actual == expected, kit
     return refused
 
 
