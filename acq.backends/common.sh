@@ -3300,6 +3300,7 @@ acq_cli_kits_load() {
   local file
   file=$(_acq_cli_kits_file "$backend" "$name") || return 0
   [ -f "$file" ] || return 0
+  _acq_warn_live_extra_kits "$backend" "$name"
   # A record exists: it is authoritative for this sandbox. Reset both to reflect
   # exactly what was persisted (an empty record clears them).
   ACQ_CLI_KITS=()
@@ -3336,11 +3337,43 @@ acq_cli_kits_load() {
       extra=*) [ -n "$val" ] && _extras="${_extras:+$_extras }$val" ;;
     esac
   done < "$file"
-  # Only overwrite ACQ_EXTRA_KITS from the record if the record carried extras;
-  # otherwise leave any env-supplied value in place (do not clobber the env).
-  [ -n "$_extras" ] && ACQ_EXTRA_KITS="$_extras"
+  # An empty recorded selection is authoritative too; live extras are not enrolled.
+  ACQ_EXTRA_KITS="$_extras"
   acq_debug "cli-kits: reloaded $backend/$name (${#ACQ_CLI_KITS[@]} cli kit(s))"
   return 0
+}
+
+# Diagnostics only: compare exact refs against both recorded roles, never print
+# refs (they may contain private paths or credentials), fetch, or change provenance.
+_acq_warn_live_extra_kits() {
+  local file ref line count=0 found seen="" backend="$1" name="$2"
+  [ -n "${ACQ_EXTRA_KITS:-}" ] || return 0
+  file=$(_acq_cli_kits_file "$backend" "$name") || return 0
+  [ -f "$file" ] || return 0
+  local live=()
+  split_noglob live "$ACQ_EXTRA_KITS"
+  for ref in "${live[@]}"; do
+    found=""
+    while IFS= read -r line; do
+      case "$line" in
+        kit=* | extra=*) [ "${line#*=}" != "$ref" ] || found=1 ;;
+      esac
+    done < "$file"
+    [ -z "$found" ] || continue
+    # The env list is whitespace-separated; newline-delimited exact matching
+    # avoids interpreting glob/regex characters in a ref during deduplication.
+    while IFS= read -r line; do
+      [ "$line" != "$ref" ] || found=1
+    done <<< "$seen"
+    [ -z "$found" ] || continue
+    seen="${seen}${ref}
+"
+    count=$((count + 1))
+  done
+  [ "$count" -gt 0 ] || return 0
+  echo "acq: warning: ACQ_EXTRA_KITS adds $count unrecorded kit reference(s); the sandbox's recorded kit selection remains authoritative." >&2
+  echo "acq:   'acq kit apply' is a one-time application; it does not enroll a kit for future restart." >&2
+  echo "acq:   For persistent kit changes or create-time capabilities, recreate the sandbox (remove it and create it again with the intended kits)." >&2
 }
 
 # ============================================================================

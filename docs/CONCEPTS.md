@@ -302,7 +302,7 @@ repo. To customize:
 
 - **Pick opt-in kits interactively:** run `acq configure` (see
   [Interactive setup: `acq configure`](#interactive-setup-acq-configure)).
-- **Add your own kits on every run:** see [Advanced: extra kits](#advanced-extra-kits).
+- **Select your own kits for new sandboxes:** see [Advanced: extra kits](#advanced-extra-kits).
 - **Change USAi models / provider config, rules, or skills:** contribute to the
   kits in the
   [agentic-coding-patterns](https://github.com/GSA-TTS/agentic-coding-patterns)
@@ -350,8 +350,8 @@ flags on every run.
 
 ### Advanced: extra kits
 
-`acq` always applies its built-in kits. To apply **additional** kits on
-every invocation without repeating `--kit` flags, set `ACQ_EXTRA_KITS` to a
+`acq` always applies its built-in kits. To select **additional** kits for
+new sandboxes without repeating `--kit` flags, set `ACQ_EXTRA_KITS` to a
 whitespace-separated list of kit references (local paths or remote refs):
 
 ```bash
@@ -363,8 +363,13 @@ An explicitly-exported `ACQ_EXTRA_KITS` takes precedence over the kits saved by
 is used verbatim.
 
 Extras are applied **after** the built-in kits (so they win on any overlapping
-config). They also work when re-running against an existing sandbox: adding a new
-entry and re-running `acq run <existing-sandbox>` injects just the new kit.
+config). Existing sandboxes heal their recorded selection, including an empty
+one. Newly exported extras produce count-only guidance, not automatic enrollment.
+`acq kit apply` is one-time application and does not enroll a kit for future
+restart. Persistent selection changes and create-time capabilities require
+removing and creating the sandbox again; preserve needed guest work first.
+See [extra-kit lifecycle guidance](howto/acq.md#advanced-extra-kits) for the
+legacy no-record fallback, explicit `--kit` behavior, and native backend limits.
 
 ### Provider input projection
 
