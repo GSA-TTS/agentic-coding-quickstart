@@ -625,11 +625,12 @@ def _chown_top(path: str) -> str:
     return "" if top in ("", ".", "..") else f"{AGENT_HOME}/{top}"
 
 
-# Positional args: PATH MODE CHOWN-TOP. Exit 3 when the copied file is absent or
-# empty; chmod/chown failures are tolerated, as in Bash. chown -P never follows
+# Positional args: PATH MODE CHOWN-TOP EXPECTED-SIZE. Exit 3 when the copy is not
+# a regular file of the source size (including zero); chmod/chown failures are
+# tolerated, as in Bash. chown -P never follows
 # a symlink a kit staged under the tree.
 _PLACE_SCRIPT = (
-    'test -s "$1" || exit 3; '
+    'test -f "$1" && test ! -L "$1" && [ "$(wc -c < "$1")" -eq "$4" ] || exit 3; '
     'if [ -n "$2" ]; then chmod "$2" "$1" 2>/dev/null || :; fi; '
     'if [ -n "$3" ]; then chown -R -P agent "$3" 2>/dev/null || :; fi'
 )
@@ -642,7 +643,7 @@ def _copy_into_guest(name: str, src: Path, path: str, mode: str) -> None:
     if mode and not _OCTAL.fullmatch(mode):
         _warn(f"refusing chmod: non-octal mode {mode!r} for {path!r}")
         mode = ""
-    place = ["sh", "-c", _PLACE_SCRIPT, "sh", path, mode, _chown_top(path)]
+    place = ["sh", "-c", _PLACE_SCRIPT, "sh", path, mode, _chown_top(path), str(src.stat().st_size)]
     for _attempt in range(2):
         msb.copy(str(src), f"{name}:{path}")
         if msb.kit_exec(name, ["-u", "0"], place):
