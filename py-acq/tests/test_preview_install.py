@@ -120,7 +120,7 @@ def test_modified_owned_launcher_refuses_before_remote_download(tmp_path):
     assert (root / "acq-python").read_text() == "modified\n"
 
 
-def test_backup_only_recovery_preserves_receipt_and_unknown_files(tmp_path):
+def test_backup_only_recovery_is_refused_without_tree_mutation(tmp_path):
     release = _make_release(tmp_path)
     args = ("--channel", "python", "--ref", "5.0.0-rc.1", "--source", str(release))
     assert _run_installer(tmp_path, *args).returncode == 0
@@ -128,9 +128,11 @@ def test_backup_only_recovery_preserves_receipt_and_unknown_files(tmp_path):
     (root / "user-project").write_text("keep\n")
     backup = root.with_name(root.name + ".acq-python-preview-previous")
     root.rename(backup)
-    assert _run_installer(tmp_path, *args).returncode == 0
-    assert (root / "user-project").read_text() == "keep\n"
-    assert not backup.exists()
+    result = _run_installer(tmp_path, *args)
+    assert result.returncode == 1
+    assert b"preview recovery backup retained" in result.stderr
+    assert (backup / "user-project").read_text() == "keep\n"
+    assert not root.exists()
 
 
 def test_foreign_command_prevents_backup_recovery_without_writes(tmp_path):
@@ -144,7 +146,7 @@ def test_foreign_command_prevents_backup_recovery_without_writes(tmp_path):
     command.unlink()
     command.write_text("foreign\n")
     result = _run_installer(tmp_path, *args)
-    assert result.returncode == 1 and b"foreign" in result.stderr
+    assert result.returncode == 1 and b"preview recovery backup retained" in result.stderr
     assert backup.exists() and not root.exists()
     assert command.read_text() == "foreign\n"
 
@@ -513,3 +515,28 @@ def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
     for selection in [(), ("--channel", "bash"), ("--channel=bash",)]:
         actual = subprocess.run(["sh", str(ROOT / "install.sh"), *selection, *args], env=env, capture_output=True)
         assert (actual.returncode, actual.stdout, actual.stderr) == (expected.returncode, expected.stdout, expected.stderr)
+
+
+def test_backout_removes_exact_public_command_without_receipt(tmp_path):
+    release = _make_release(tmp_path)
+    args = ("--channel", "python", "--ref", "5.0.0-rc.1", "--source", str(release))
+    assert _run_installer(tmp_path, *args).returncode == 0
+    root = tmp_path / "home/.local/share/acq-python-preview"
+    (root / ".acq-python-preview-receipt").unlink()
+    result = _run_installer(tmp_path, "--channel", "python", "--remove-preview")
+    assert result.returncode == 0
+    assert not (tmp_path / "home/.local/bin/acq-python").exists()
+    assert (root / "acq-python").exists()
+
+
+def test_backup_only_backout_preserves_backup_and_removes_exact_command(tmp_path):
+    release = _make_release(tmp_path)
+    args = ("--channel", "python", "--ref", "5.0.0-rc.1", "--source", str(release))
+    assert _run_installer(tmp_path, *args).returncode == 0
+    root = tmp_path / "home/.local/share/acq-python-preview"
+    backup = root.with_name(root.name + ".acq-python-preview-previous")
+    root.rename(backup)
+    result = _run_installer(tmp_path, "--channel", "python", "--remove-preview")
+    assert result.returncode == 0
+    assert backup.is_dir() and not root.exists()
+    assert not (tmp_path / "home/.local/bin/acq-python").is_symlink()

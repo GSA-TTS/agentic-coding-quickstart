@@ -1688,21 +1688,11 @@ preview_receipt_valid() {
     && grep -Fxq "root=$INSTALL_DIR" "$PREVIEW_RECEIPT" \
     && grep -Fxq "command=$BIN_DIR/acq-python" "$PREVIEW_RECEIPT"
 }
-if [ -e "$PREVIEW_BACKUP" ] || [ -L "$PREVIEW_BACKUP" ]; then
+if [ "$PREVIEW_REMOVE" -eq 0 ] && { [ -e "$PREVIEW_BACKUP" ] || [ -L "$PREVIEW_BACKUP" ]; }; then
   preview_real_path "$PREVIEW_BACKUP"
-  preview_validate_tree "$PREVIEW_BACKUP"
-  if [ ! -e "$INSTALL_DIR" ]; then
-    if [ -e "$BIN_DIR/acq-python" ] || [ -L "$BIN_DIR/acq-python" ]; then
-      [ -L "$BIN_DIR/acq-python" ] && [ "$(readlink "$BIN_DIR/acq-python")" = "$INSTALL_DIR/acq-python" ] \
-        || die "foreign preview command prevents recovery"
-    fi
-    [ "$DRY_RUN" -eq 1 ] || mv "$PREVIEW_BACKUP" "$INSTALL_DIR"
-  else
-    die "preview recovery backup retained; move it aside after inspecting it before reinstalling"
-  fi
+  die "preview recovery backup retained; inspect and move it aside before reinstalling"
 fi
 preview_remove() {
-  preview_receipt_valid || die "no matching preview receipt for removal"
   # The preview root and its local manifest are user-writable. They are never
   # authority to remove a file: preserve every tree entry, including files that
   # once came from a preview archive, and remove only the separately proven
@@ -1713,14 +1703,14 @@ preview_remove() {
   info "Preview backout complete; unknown files, receipts and shared PATH preserved."
   exit 0
 }
-if [ -e "$INSTALL_DIR" ]; then
+if [ -e "$INSTALL_DIR" ] && [ "$PREVIEW_REMOVE" -eq 0 ]; then
   [ -d "$INSTALL_DIR" ] || die "preview root is not a directory"
   preview_validate_tree "$INSTALL_DIR"
   pv_real="$(cd "$INSTALL_DIR" && pwd -P)"
   pv_mount="$(df -P "$INSTALL_DIR" | awk 'NR == 2 && match($0, /[0-9]+%[[:space:]]+/) { print substr($0, RSTART + RLENGTH) }')"
   [ "$pv_real" != "$pv_mount" ] || die "preview cannot atomically replace a mount-point root"
 fi
-if [ -e "$BIN_DIR/acq-python" ] || [ -L "$BIN_DIR/acq-python" ]; then
+if [ "$PREVIEW_REMOVE" -eq 0 ] && { [ -e "$BIN_DIR/acq-python" ] || [ -L "$BIN_DIR/acq-python" ]; }; then
   preview_receipt_valid && [ -L "$BIN_DIR/acq-python" ] \
     && [ -e "$BIN_DIR/acq-python" ] \
     && [ "$(readlink "$BIN_DIR/acq-python")" = "$INSTALL_DIR/acq-python" ] \
