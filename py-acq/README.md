@@ -18,11 +18,10 @@ private cache and checked there before it is applied. ADR-0047m and ADR-0048m
 record the remaining non-CLI behavioural differences and the Tier-3
 qualification state across platforms (`msb/linux-x86_64` is currently
 Tier-3-qualified; remaining cells await host re-qualification). On macOS and
-Linux the Bash `acq` stays the default implementation (`ACQ_IMPL` unset), and
-`ACQ_IMPL=python` selects this one. On Windows, `acq.cmd` and `acq.ps1` run
-this implementation by default with the managed runtime the Windows archive
-bundles (ADR-0048m); `ACQ_IMPL=bash` selects the Bash one there, and
-`ACQ_RUNTIME` names another interpreter (see
+Linux and ordinary Windows `acq` stay Bash-default during M1 (`ACQ_IMPL` unset
+or empty). On Windows, `ACQ_IMPL=python` or the preview-named `acq-python`
+launchers select this implementation with the managed runtime the archive
+bundles; `ACQ_RUNTIME` names another interpreter (see
 [`docs/howto/acq.md`](../docs/howto/acq.md#which-implementation-runs-on-windows)).
 
 > AI-assisted; owner: Bret Mogilefsky.
@@ -220,7 +219,20 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   session a PTY (`msb exec -t`, `sbx exec -it`) and pass the host's `TERM` and
   `COLORTERM`; without one there is no PTY. Every session (`exec` too) gets
   `HOME=/home/agent` and the host git identity (`GIT_AUTHOR_*`,
-  `GIT_COMMITTER_*`, and `EMAIL` or the global `user.email`). On msb, `attach`,
+  `GIT_COMMITTER_*`, and `EMAIL` or the global `user.email`). The host global
+  identity helper (`src/acq_py/commands/session.py`) reads Git config with
+  `--global --includes`: unconditional includes in `~/.gitconfig` or
+  `$XDG_CONFIG_HOME/git/config` (or the file named by `GIT_CONFIG_GLOBAL`) are
+  followed; the legacy Bash helper still omits includes. Git evaluates repository
+  conditions such as `includeIf gitdir` and `onbranch` in **acq's host current
+  working directory**, not the sandbox's target workspace. A `gitdir` condition
+  can therefore match when acq is invoked inside that host repository, but not
+  when invoked elsewhere. Repository-local config is still excluded, so
+  `hasconfig:remote.*.url` cannot match a remote held only in `.git/config`.
+  Clone mode separately preserves the source checkout's effective
+  repo-local identity in the scratch clone (see
+  [clone mode](../docs/BACKEND_GUIDE.md#disposable-primary---clone)); this global
+  read does not replace that behavior. On msb, `attach`,
   `shell` and `run` also get `SHELL`, with or without a PTY; sbx templates set
   their own. `SSH_AUTH_SOCK` is passed only when the sandbox records a forwarded
   ssh-agent socket, never the host's own (see "Host ssh-agent forwarding" below). A child killed by signal N gives exit
@@ -312,7 +324,18 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   stored. Service and sandbox names must match `[A-Za-z0-9_-]+` and not start
   with `-`; a sandbox named `global` is a sandbox scope. `--host`/`--env` record
   a custom endpoint and must be given together (`--host` alone works for a
-  service with a known env var).
+   service with a known env var).
+   Credential env names are uppercase identifiers (`[A-Z][A-Z0-9_]*`), but must
+   not configure the host process that reads the credential. The `ACQ_`, `MSB_`,
+   `SBX_`, `XDG_`, `LD_`, `DYLD_`, `PYTHON`, `GIT_`, `BASH_`, and `LC_` namespaces
+   are reserved, as are standard shell, identity, locale, temporary-directory,
+   Windows process-path, proxy, and certificate-trust controls (for example
+   `PATH`, `HOME`, `SHELL`, `LANG`, `COMSPEC`, and `HTTPS_PROXY`). This policy
+   also covers provider-credential pins and inherited MSB binding records.
+   Safe custom names such as `API_KEY` and `OPENCODE_GO_API_KEY` remain valid;
+   `USAI_API_KEY`, `GITHUB_TOKEN`/`GH_TOKEN`, and `GITLAB_TOKEN` remain valid for
+   their respective services. Invalid credential names fail before injection;
+   ordinary inherited host configuration is not removed or rewritten.
   **On sbx:** only sbx's built-in services (`anthropic`, `github`, `gitlab`,
   `google-cloud`, `openai`, `aws`, `azure`) go through `sbx secret set
   [--sandbox S] SERVICE`. Every other endpoint is a custom secret bound to its
@@ -828,10 +851,10 @@ line, such as `# nosec B105 # an error code`. Do not widen the skip lists in
 
 `.github/workflows/windows.yml` runs on a Windows runner when a pull request
 touches Windows-relevant paths. It runs pytest, smoke tests of `acq.cmd` and
-`acq.ps1` with `ACQ_IMPL` unset (the Python default), `python` and `bash`,
+`acq.ps1` with explicit `ACQ_IMPL=python`, and with Bash-default unset/empty behavior,
 `install.ps1 -DryRun` under PowerShell 7
 and Windows PowerShell 5.1, the release job's managed-runtime staging and
-smoke check (the staged layout run through `acq.cmd` with `ACQ_IMPL` unset), and a Git Bash run of `55-version.bats` and
+smoke check (the staged layout run through `acq-python.cmd`), and a Git Bash run of `55-version.bats` and
 `06-windows-install.bats`.
 
 ### msb tuning and tracing

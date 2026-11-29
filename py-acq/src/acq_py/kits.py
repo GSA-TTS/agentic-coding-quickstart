@@ -1143,7 +1143,15 @@ def validate_kit(path: str) -> dict:
         raise KitSpecError(f"{str(spec)!r} is not valid UTF-8") from exc
 
     findings: list[dict] = []
-    if not re.search(r"schemaVersion:\s*['\"]?hybrid/v1['\"]?", text):
+    # Import locally: kitspec's error type extends this module's KitSpecError.
+    # Validation and application must consume the same bounded grammar.
+    from . import kitspec
+
+    try:
+        parsed = kitspec.parse_spec(raw, kit_dir=kit_root)
+    except kitspec.FlowArgvError as exc:
+        return {"valid": False, "findings": [_finding("kit_command_flow_unsupported", str(exc), exc.remediation)]}
+    if parsed.field("schemaVersion") != "hybrid/v1":
         findings.append(
             _finding(
                 "kit_schema_version",
@@ -1151,11 +1159,10 @@ def validate_kit(path: str) -> dict:
                 "author the kit against the neutral hybrid/v1 vocabulary (ADR-0011)",
             )
         )
-    name_match = re.search(r"^name:\s*(.*)$", text, re.MULTILINE)
-    if not name_match or not name_match.group(1).strip():
+    name = parsed.field("name")
+    if not name:
         findings.append(_finding("kit_name_missing", "spec.yaml must declare a name"))
     else:
-        name = name_match.group(1).strip().strip("'\"")
         if not re.fullmatch(r"[A-Za-z0-9._-]+", name):
             findings.append(
                 _finding("kit_name_unsafe", f"unsafe kit name {name!r}")

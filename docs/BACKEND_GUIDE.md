@@ -3,7 +3,7 @@ title: "acq Backend Guide"
 description: "Per-backend strengths, tradeoffs, and configuration for acq"
 status: canonical
 tier: 2
-last_updated: "2026-10-22"
+last_updated: "2026-11-29"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "microsandbox", "tradeoffs"]
 related_files: ["docs/howto/acq.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/CONCEPTS.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0014-neutral-port-publish-and-background-vocab.md", "docs/adr/0015-msb-post-hoc-port-publish-via-ssh.md", "docs/adr/0034-host-port-selection-and-publish-override.md"]
@@ -91,6 +91,18 @@ export ACQ_BACKEND=sbx
 
 ### Known limitations
 
+- **Python fresh-create agent scope:** only `shell` and `opencode` use acq's
+  owned v2 base kit, compatible with its translated v2 mixins. Other agents
+  (including `claude` and `codex`) depend on floating sbx built-in v3 kits and
+  are refused before `sbx create`, even with a custom image or `--kit opencode`.
+  A CLI downgrade alone cannot select a compatible built-in kit. Use `shell`
+  or `opencode` on SBX, or `--backend msb` with an image that already supplies
+  your unbundled agent; MSB does not install that agent for you. Existing SBX
+  sandbox reattach is unchanged. See
+  [ADR-0051m](adr/0051m-sbx-base-kit-is-acq-owned.md) and
+  [failure mode 99](KNOWN_FAILURE_MODES.md#99-sbx-v3-built-in-agent-kits-break-creates-under-the-bash-implementation).
+  Offline orchestration tests establish refusal and argv selection, not live
+  backend qualification. No new live qualification is claimed for these paths.
 - `sbx kit add` (healing) is experimental; see
   [KNOWN_FAILURE_MODES.md](KNOWN_FAILURE_MODES.md)
 - **sbx 0.38 cannot extend a live sandbox with startup-bearing kits.**

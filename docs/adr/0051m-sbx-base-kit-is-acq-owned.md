@@ -55,7 +55,9 @@ positional, so a create no longer names a built-in sbx agent:
 - `lifecycle._new_sbx_sandbox` passes `prepared.base_dir` as the first positional
   for the agents acq fully owns: `shell` (the base workload itself) and
   `opencode` (its pinned kit installs OpenCode — on the default image, and on top
-  of a custom one). Any other agent still uses its sbx built-in for now.
+  of a custom one). Other agents are refused for fresh creation: their floating
+  built-in v3 bases cannot compose with acq's v2 mixins. This create-only decision
+  leaves existing-sandbox reattach unchanged and is not a CLI version cutoff.
 - The Tier-3 cell oracle no longer passes
   `--image docker.io/docker/sandbox-templates:shell-docker`, so it creates from
   acq's default image (`ACQ_IMAGE` is dropped by the oracle's isolated
@@ -69,10 +71,10 @@ generator, not every create.
 ## Consequences
 
 - Positive: `acq create` works again on current sbx **for the Python
-  implementation** (`ACQ_IMPL=python`, the Windows default); the sbx cell oracle
+  implementation** (`ACQ_IMPL=python`, explicit during M1); the sbx cell oracle
   passes end to end; an interrupted format change on Docker's side cannot
-  silently break acq's base a second time, because acq no longer consumes a
-  built-in agent kit.
+  silently break these owned-agent bases a second time, because these paths no
+  longer consume a built-in agent kit. This evidence does not qualify other agents.
 - Negative / tracked: the Bash implementation (`acq.backends/sbx.sh`, still the
   default on macOS/Linux) keeps the built-in-agent positional and is still broken
   by the v3/v2 mix. It is recorded in `docs/KNOWN_FAILURE_MODES.md` §99 and
@@ -82,9 +84,13 @@ generator, not every create.
 - Positive: the sandbox's base image is exactly acq's resolved image, even when
   the base kit is what supplies it, so `--image` and the default behave the same.
 - Negative / bounded: agents that acq has no install kit for (`claude`, `codex`,
-  …) still pass their sbx built-in agent and remain exposed to the same mix
-  until they gain acq agent kits. `shell` and `opencode` — the qualification and
-  primary paths — are fixed.
+  …) cannot be freshly created on the Python SBX path. Refusal names supported
+  `shell`/`opencode` alternatives and MSB with an agent-supplying image; MSB
+  does not install unbundled agents. Custom images or extra kits do not replace
+  the incompatible built-in base. Adding agent kits or migrating formats is
+  outside this decision. See [backend support](../BACKEND_GUIDE.md) and
+  `py-acq/tests/test_kit_sbx.py` for offline refusal and reattach evidence;
+  no new live qualification is claimed by this amendment.
 - Positive: the Tier-3 cell now qualifies acq's own default base image, not
   Docker's template image, so a green sbx cell is evidence for what acq ships.
   The transcript's `image=` label is held equal to that pin by a test, so the
@@ -118,7 +124,7 @@ with the mixins it sits beside, and the collision Option 3 named does not arise.
 
 - Issue: `mogul/agentic-coding-quickstart#247`
 - Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0044m
-  (Tier-3 qualification), ADR-0048m (Windows defaults to the Python
+  (Tier-3 qualification), ADR-0048m (historical Windows Python default,
   implementation).
 - Evidence: v2 base kit validated with `sbx kit inspect --offline`; `acq create`
   and the sbx cell oracle both pass on sbx 0.51.0 with the default and the

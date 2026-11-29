@@ -1,10 +1,10 @@
 """Offline contracts for rewrite CI triggers and the independent macOS lane."""
 
-from pathlib import Path
 import os
 import re
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -68,6 +68,36 @@ def test_relevance_uses_actual_event_base_and_push_runs_everything(name, tmp_pat
     assert output.read_text() == 'relevant=true\n'
 
 
+def test_precommit_skips_only_bats_for_python_target_prs(tmp_path):
+    text = _text("pre-commit")
+    policy = text.split("      - name: Select offline-suite policy\n", 1)[1].split("      - name: Install Patterns", 1)[0]
+    run = text.split("      - name: Run pre-commit\n", 1)[1]
+
+    assert 'PR_BASE_REF: ${{ github.event.pull_request.base.ref }}' in policy
+    assert '[ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]' in policy
+    assert 'skip_bats=true' in policy
+    assert 'Python-target PR: skipping only pre-commit hook test-acq.' in policy
+    assert 'skip_bats=false' in policy
+    assert 'SKIP: ${{ steps.policy.outputs.skip_bats == \'true\' && \'test-acq\' || \'\' }}' in run
+    assert 'pre-commit run --all-files --show-diff-on-failure --color=always --verbose' in run
+
+    script = policy.split("        run: |\n", 1)[1].split("\n      #", 1)[0]
+    script = "\n".join(line[10:] for line in script.splitlines())
+    output = tmp_path / "output"
+    for event, target, expected in (
+        ("pull_request", REWRITE, "skip_bats=true\nskip_reason=python-target-pr\n"),
+        ("pull_request", "main", "skip_bats=false\n"),
+        ("merge_group", "", "skip_bats=false\n"),
+        ("push", "", "skip_bats=false\n"),
+    ):
+        output.unlink(missing_ok=True)
+        result = subprocess.run(["bash", "-c", script], env={
+            **os.environ, "EVENT_NAME": event, "PR_BASE_REF": target, "GITHUB_OUTPUT": str(output),
+        }, cwd=tmp_path, capture_output=True, text=True)
+        assert result.returncode == 0, result.stderr
+        assert output.read_text() == expected
+
+
 def test_diff_dry_run_is_relative_to_each_actual_base(tmp_path):
     """Real Git diff: a rewrite-only input is not a change against its own base."""
     def git(*args):
@@ -104,8 +134,8 @@ def test_macos_is_independent_native_offline_and_hash_pinned():
     assert '--source "$AREA/dist"' in text
     assert 'version --json' in text and "d['impl'] == 'python'" in text
     assert "d['acq_version']" in text and "d['source_revision']" in text
-    assert '"$AREA/bin/acq" --help' in text
-    assert '"$AREA/bin/acq" backend list --json' in text
+    assert '"$AREA/bin/acq-python" --help' in text
+    assert '"$AREA/bin/acq-python" backend list --json' in text
     assert 'if: always() && steps.area.outputs.path' in text
     assert '"$RUNNER_TEMP"/acq-macos.*) rm -rf -- "$AREA"' in text
 
@@ -134,3 +164,10 @@ def test_product_test_interpreters_match_the_shipped_runtime_version():
     )
     assert coverage is not None
     assert 'python -m pytest -q --cov --cov-report=term -m "$(python ../scripts/pytest_platform_selection.py linux-neutral)"' in coverage.group(1)
+
+
+def test_windows_asset_smoke_runs_the_installed_preview_shim():
+    build = _text('build-assets')
+    assert '& ./dist/install.ps1 -Channel python -Version $fixtureVersion' in build
+    assert '& "$env:RUNNER_TEMP/acq-installed/bin/acq-python.cmd" version --json' in build
+    assert "if ($data.impl -ne 'python'" in build

@@ -24,7 +24,11 @@ SELECTOR = ROOT / "scripts" / "pytest_platform_selection.py"
 # Regression sentinels. These exercise actual Windows launchers, native path
 # lookup, and Job objects; they must never migrate into the Linux-neutral lane.
 WINDOWS_NATIVE = {
-    "tests/test_windows_launchers.py::test_default_runs_the_managed_runtime_with_safe_path[acq.cmd-unset]",
+    "tests/test_preview_windows.py::test_windows_preview_publish_failure_restores_prior_root",
+    "tests/test_preview_rename.py::test_late_destination_creation_preserves_both_trees[backup]",
+    "tests/test_preview_rename.py::test_late_destination_creation_preserves_both_trees[publication]",
+    "tests/test_windows_launchers.py::test_explicit_python_runs_the_managed_runtime_with_safe_path[acq.cmd]",
+    "tests/test_windows_launchers.py::test_empty_acq_impl_uses_the_bash_default[acq.cmd]",
 }
 
 

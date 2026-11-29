@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-11-13"
+last_updated: "2026-11-29"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -3796,9 +3796,9 @@ it) and add a Windows test that plants the DLL.
 
 ## 61. Bash acq on Windows: Provider-Input `current` Is a Pointer File, Not a Symlink
 
-**Status:** Fixed for the Bash `acq` under Git Bash (`ACQ_IMPL=bash`; it was the
-Windows default until ADR-0048m made the Python implementation the default on
-2026-11-10). Verified on Windows 11 with
+**Status:** Fixed for the Bash `acq` under Git Bash (`ACQ_IMPL=bash`; ADR-0048m
+made Python the historical Windows default on 2026-11-10, superseded for M1 by
+ADR-0053). Verified on Windows 11 with
 stub backends and a stand-in for the pinned validator: the provider-input
 transaction, provider facts read back through the pointer file, and a stubbed
 `acq create` and `acq rm`. A create against the real pinned Patterns validator
@@ -3887,7 +3887,8 @@ recreate.
 
 ### Residual risk: a parent directory swapped for a junction (Windows)
 
-The opt-in Bash implementation (`ACQ_IMPL=bash`) checks each component of an
+The Bash implementation (the ordinary Windows default during M1, or explicitly
+`ACQ_IMPL=bash`) checks each component of an
 artifact path with `os.lstat`, then opens the file by name. A writable parent
 replaced with a junction after its check can redirect later lookups outside the
 kit. The leaf's volume/file-index comparison does not catch this if both the
@@ -3897,7 +3898,8 @@ creation. Local kits are especially exposed because Bash reads them in place;
 remote checkouts are in acq's private staging directory. The POSIX snapshot
 opens components relative to directory descriptors with `O_NOFOLLOW`.
 
-**Status:** This residual remains on the supported Windows Bash opt-in path.
+**Status:** This residual remains on the supported Windows Bash default path
+during M1.
 A second path walk after opening does not close it: a writer can restore the
 original parent before that walk. Copying into private staging also needs a
 safe source open. Closing it requires a native Windows handle check (such as
@@ -3907,13 +3909,13 @@ small, portable Bash correction, so no path-based recheck is presented as a fix.
 The deterministic parent-swap regression in
 `test/bats/147-provider-input-projection.bats` records the current exposure.
 
-`ACQ_IMPL=python`, the Windows default under ADR-0048m, is not affected by this
+Explicit `ACQ_IMPL=python` or `acq-python` is not affected by this
 Bash snapshot race: `py-acq/src/acq_py/kit_fetch.py` copies local kits into a
 private cache and checks each opened source handle's final path remains inside
 the kit before copying. It does not invoke Bash's directory walker or snapshot.
 
 **Tracked:** implement native Windows handle-based source and directory
-traversal before claiming the Bash opt-in path is safe against concurrent
+traversal before claiming the Bash default path is safe against concurrent
 parent-junction replacement. This entry remains the durable tracking record;
 the Windows default flip does not resolve the Bash residual.
 
@@ -4135,7 +4137,7 @@ earlier order; the kit environment, ssh-agent and guest git config items are don
      `git config --global user.name` in the guest prints the host's value.
    * sbx 0.51+: `sbx exec -it` gives the agent a PTY and stdin, and `-e` reaches
      the session.
-   * Windows (Python is the default there, ADR-0048m): from Windows Terminal and
+   * Windows explicit Python preview (ADR-0053): from Windows Terminal and
      from a legacy console, `msb exec -t` gets a working PTY, and Ctrl-C reaches
      the guest; `acq attach NAME < NUL` exits instead of waiting for keys. A
      Windows console sets no `TERM`, so the guest gets msb's default terminal
@@ -5105,7 +5107,7 @@ non-file normalizer, and the strict POSIX path. Native Windows verification
 against the released validator remains required; Linux platform emulation does
 not establish a successful Windows create.
 
-Use `ACQ_IMPL=python` (the Windows default under ADR-0048m) to avoid the Bash
+Use `ACQ_IMPL=python` (explicit during M1) to avoid the Bash
 validator path. Separate bootstrap problems remain tracked here:
 `scripts/setup-provider-input-validator` under Git Bash can pick the Microsoft
 Store `python3` alias, installs under `XDG_DATA_HOME` while acq on Windows looks
@@ -5530,20 +5532,28 @@ every published `sbx/shell` tag back to 2026-10-26 is v3.
 translated to v2, and sbx refuses to mix kit formats in one sandbox. The Bash
 adapter still passes the built-in agent (`shell` / the agent name) as `sbx create`'s
 first positional and layers the v2 mixins on top. The Python implementation is
-fixed (ADR-0051m): it generates a v2 `kind: sandbox` base kit from acq's own image
-and passes it as that positional. Downgrading the sbx CLI does not help — the agent
+fixed for `shell` and `opencode` (ADR-0051m): it generates a v2 `kind: sandbox`
+base kit from acq's own image and passes it as that positional. Other agents
+have no acq-owned base/install path, so Python refuses their fresh creates
+before `sbx create` rather than attempting the incompatible composition.
+Downgrading the sbx CLI does not help — the agent
 is a floating `:latest` kit, so 0.51.0 resolves the same v3 shell kit as 0.53.0.
 
 **Fix:** Port the base-kit generation and positional to `acq.backends/sbx.sh`, or
 make the POSIX default the Python implementation. Until then, use
-`ACQ_IMPL=python`.
+`ACQ_IMPL=python` with `shell` or `opencode`. For an unbundled agent, use
+`--backend msb` with an image that already supplies that agent; MSB does not
+install it. A custom image or `--kit opencode` does not make an unowned SBX
+agent base compatible. Existing sandbox reattach is unaffected by this refusal.
 
-**Prevention / Status:** Python is fixed and covered by
-`py-acq/tests/test_kit_sbx.py`. The Bash gap and the agents acq has no install kit
-for (`claude`, `codex`, …) are tracked in
-`mogul/agentic-coding-quickstart#250`. The offline suite stubs `ACQ_SBX_BIN`, so it
-cannot catch a real format mix; re-run the live cell
-(`scripts/qualify-backend-cell`) after an sbx upgrade.
+**Prevention / Status:** `py-acq/tests/test_kit_sbx.py` exercises real Python
+orchestration with an offline SBX subprocess stub: unsupported creates never
+call `sbx create`, supported creates use the owned v2 positional, and existing
+unowned-agent sandboxes reattach. This does not qualify live backend behavior.
+No new live qualification is claimed; re-run the live cell
+(`scripts/qualify-backend-cell`) on a sandbox-capable host. The Bash base-kit
+gap remains unchanged. Support for additional SBX agents requires a separately
+approved compatible base/install path; a CLI version cutoff alone is not one.
 
 ---
 

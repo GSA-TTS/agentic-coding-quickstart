@@ -23,15 +23,16 @@ PR description.
 - **Python implementation:** readable, stdlib-only runtime code in
   [`py-acq`](../py-acq/README.md), versioned JSON results, backend adapters,
   host-held configuration and state migration, and bundled pinned kits.
-  `ACQ_IMPL` selects the implementation; Windows launchers default to Python,
+  `ACQ_IMPL` selects the implementation; ordinary Windows launchers default to Bash during M1,
   while the POSIX Bash entry point defaults to Bash (ADR-0047m/0048m).
-- **Installers:** `install.sh` and `install.ps1` verify release archives and
+- **Installers:** the explicit pinned Python preview routes in `install.sh` and
+  `install.ps1` verify release archives and
   `provenance.json` against `SHA256SUMS`, accept an independent
   `--sha256`/`-Sha256` pin of that file, verify GitHub artifact attestations
   when `gh` is available, support offline sources and user-scope installation,
-  use atomic PID-safe ownership markers, and expose the `python` channel. After
-  installing they report sandbox prerequisites and offer, only interactively and
-  on an explicit yes, to install the pinned msb. See
+  record informational provenance receipts, and preserve backend setup. Local
+  receipts do not authorize deletion of preview-tree contents. Ordinary installer
+  invocation retains the stable Bash route. See
   [acq v1 installers](howto/acq.md#acq-v1-installers).
 - **Qualification:** the [`qualification/`](../qualification/README.md) harness,
   language-neutral vectors, live backend oracles, and
@@ -87,7 +88,7 @@ record; sibling fork decisions are cited in the records themselves.
 | [0045m — Home-agent handoff and bounded autonomy contract](adr/0045m-home-agent-handoff-and-bounded-autonomy-contract.md) | accepted | Records fork-only authorization, retained gates, stop conditions and their enforcement limits. | None; fork governance. |
 | [0046m — CLI dispatch layer and command modules](adr/0046m-cli-dispatch-and-command-modules.md) | accepted | Separates Python dispatch from command handlers and records remaining size-limit debt. | None. |
 | [0047m — acq coexistence mechanism (ACQ_IMPL runtime switch and --channel installer seam)](adr/0047m-acq-coexistence-mechanism.md) | accepted | Defines implementation selection and installer channels; corrects earlier completeness claims. | None. |
-| [0048m — Windows defaults to the Python implementation with acq's managed runtime](adr/0048m-windows-defaults-to-the-python-implementation.md) | accepted | Changes the Windows default and records gates still owed after the approved flip. | None; amends ADR-0047m's Windows default. |
+| [0048m — historical Windows Python-default decision](adr/0048m-windows-defaults-to-the-python-implementation.md) | accepted, M1-superseded | Records the managed runtime gates; ADR-0053 restores Bash as the ordinary command default. | ADR-0053 supersedes its default selection for M1. |
 | [0049m — CI-only Python quality tools, pinned with hashes](adr/0049m-ci-only-python-quality-tools.md) | accepted | Pins lint, typing, security and coverage tooling outside the runtime. | None. |
 | [0050m — Release signing scaffolding](adr/0050m-release-signing-scaffolding.md) | accepted | Secret-gated Sigstore, Authenticode and macOS signing that is a no-op until upstream configures credentials. | None; extends ADR-0042m's release provenance. |
 | [0051m — acq supplies the sbx sandbox base kit instead of a built-in agent](adr/0051m-sbx-base-kit-is-acq-owned.md) | accepted | Passes acq's own base kit to `sbx create` so a change in sbx's built-in agent kit format cannot break create. | Builds on ADR-0030 (acq's devenv base image). |

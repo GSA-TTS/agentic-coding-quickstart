@@ -3,7 +3,7 @@ title: "acq How-To Guide"
 description: "Detailed how-to for acq, the pluggable-backend wrapper for agentic-coding-quickstart"
 status: canonical
 tier: 2
-last_updated: "2026-10-28"
+last_updated: "2026-11-29"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "howto", "sandbox"]
 related_files: ["docs/BACKEND_GUIDE.md", "docs/CONCEPTS.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md"]
@@ -35,6 +35,23 @@ once (install one, and it auto-detects). Pick the one that fits your environment
 See [docs/BACKEND_GUIDE.md](../BACKEND_GUIDE.md) for a full comparison. `acq`
 auto-detects an installed backend (msb preferred when both are present); persist
 a choice with `acq backend set <sbx|msb>` or `acq doctor`.
+
+### Python MSB sessions require a running sandbox
+
+When using the Python implementation, `acq exec NAME -- CMD...` and
+`acq shell NAME` inspect MSB's sandbox and running lists before probing guest
+trust or preparing a session. A stopped sandbox returns an operational failure
+(exit 1; JSON code `failure`) naming `acq start NAME`. Start it explicitly, then
+retry the session; these two verbs do not auto-start it or recommend recreation
+just because it is stopped.
+
+A missing sandbox remains `sandbox_not_found`. A failed or timed-out listing
+reports an inspection failure (`failure` or `timeout`), not a missing or stopped
+sandbox. Running sandboxes still pass the existing trust checks before any
+session starts. This preflight cannot prevent a concurrent stop after inspection.
+The implementation is in
+[`commands/session.py`](../../py-acq/src/acq_py/commands/session.py); it does not
+change SBX behavior or the attach/run lifecycle.
 
 ---
 
@@ -222,16 +239,19 @@ covers the manual, developer, and Windows preview paths.
 
 ### acq v1 installers
 
-The `install.sh` and `install.ps1` checked into this repository are not the
-installers in the pinned release described in this guide and the README. They are the
-acq v1 installers (ADR-0042m). Each one downloads a per-platform release archive
+The `install.sh` and `install.ps1` checked into this repository are dual-channel
+installers. With no channel option, or an explicit `bash` channel, they retain
+the stable installer routes and options. Python preview installation requires
+`--channel python --ref X.Y.Z-rc.N` on POSIX or
+`-Channel python -Version X.Y.Z-rc.N` on Windows. The preview route downloads a per-platform release archive
 (`acq-<platform>.tar.gz`, or `acq-windows-x64.zip` on Windows) and
 `provenance.json`, verifies both against `SHA256SUMS`, installs them under your
-home directory and offers to put `acq` on your `PATH`. `install.sh` links both
-`acq` and `acq-python`. They do not
-choose an acq package manager or clone, accept the upstream `--method`/`--sha`
-options, or install Git Bash. Windows runs the Python implementation by default;
-Git Bash is needed only for `ACQ_IMPL=bash`.
+home directory. During M1, the explicit preview installer publishes only
+`acq-python` and does not edit `PATH`. The preview route does not
+choose an acq package manager or clone, accept stable `--method`/`--sha`
+options, or install Git Bash. Ordinary Windows `acq` remains Bash-default during
+M1; Git Bash is needed for that route, while `acq-python` or `ACQ_IMPL=python`
+selects the managed Python preview.
 
 For an independent integrity pin, pass `--sha256 <digest>` to `install.sh` or
 `-Sha256 <digest>` to `install.ps1`. This is the SHA-256 of **the SHA256SUMS file
@@ -244,11 +264,11 @@ trusted channel gives cryptographic proof independent of the download host.
 The pin also works with a local offline asset set:
 
 ```sh
-sh install.sh --source /trusted/assets --sha256 "$TRUSTED_SUMS_SHA256" --yes
+sh install.sh --channel python --ref "$PUBLISHED_PREVIEW_PIN" --source /trusted/assets --sha256 "$TRUSTED_SUMS_SHA256" --yes
 ```
 
 ```powershell
-.\install.ps1 -Source C:\trusted\assets -Sha256 $TrustedSumsSha256 -Yes
+.\install.ps1 -Channel python -Version $PublishedPreviewPin -Source C:\trusted\assets -Sha256 $TrustedSumsSha256 -Yes
 ```
 
 For GitHub release URLs, if `gh` is on `PATH`, both installers run
@@ -259,43 +279,18 @@ verifier error stops installation. Local directory and `file://` installs skip
 attestation. Set `ACQ_INSTALL_NO_ATTESTATION=1`, or pass `-NoAttestation` in
 PowerShell, to skip it explicitly.
 
-After a successful install, a **Next steps** report checks `msb` (including its
-version), `sbx`, hardware virtualization, and `git` on `PATH`. Only one backend
-is needed. The msb policy is >= 0.6.9 excluding 0.7.0–0.7.2; unknown and
-prerelease/build-suffixed versions are reported as out of policy, matching
-[ADR-0032](../adr/0032-msb-version-policy-and-migration-recovery.md).
-Linux checks that `/dev/kvm` exists and is readable and writable; macOS checks
-`sysctl -n kern.hv_support` for `1`. Windows calls `WHvGetCapability` with
-`WHvCapabilityCodeHypervisorPresent`, rather than reading a DISM feature flag.
-Missing prerequisites produce guidance; they do not undo or fail the acq install.
-`msb doctor` remains the authoritative host-readiness check.
-
-The report prints these repair commands as applicable:
-
-- msb: `brew install GSA-TTS/tap/microsandbox-acq`, or
-  `scripts/verify-msb-pin --install` from a trusted checkout on macOS/Linux.
-- sbx: `brew install docker/tap/sbx && sbx login` on a supported Homebrew host
-  (see [the sbx guide](sbx.md) for other hosts).
-- Virtualization: `msb doctor --fix`. On Windows it also prints
-  `Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All`
-  to run yourself from an elevated shell, then restart.
-- Git: `xcode-select --install` on macOS, `brew install git` or your distribution's
-  package manager on Linux, and `winget install --id Git.Git -e` on Windows.
-
-When msb is missing, an interactive session without `--yes`/`-Yes` offers to
-install the pinned msb, defaulting to **No**. Only an explicit `y` or `yes`
-starts installation: Homebrew's pinned formula when available on POSIX,
-otherwise a checksum-verified msb 0.7.7 release bundle (also used on Windows).
-No upstream install script is executed. Non-interactive sessions and
-`--yes`/`-Yes` only print the commands; they never install msb. The installers
-never elevate, enable Windows features or reboot. Skip the whole report and
-offer with `--no-prereq-check` or `-NoPrereqCheck`. Dry runs make no probes or
-prerequisite changes.
+The M1 preview route does not probe or install sandbox backends, modify their
+configuration, elevate, enable Windows features, or reboot. Existing backend
+setup is preserved. Use the [backend guide](../BACKEND_GUIDE.md) for separate
+setup and `msb doctor` for authoritative host-readiness checks. Stable Bash
+installer routes retain their existing prerequisite and consent behavior.
 
 For an offline or air-gapped install (or before the first release tag with the
 acq v1 archives is published), install from a local asset set:
-`sh install.sh --source DIR --install-dir DIR --bin-dir DIR`, or
-`.\install.ps1 -Source DIR`.
+`sh install.sh --channel python --ref "$PUBLISHED_PREVIEW_PIN" --source DIR --install-dir DIR --bin-dir DIR`, or
+`.\install.ps1 -Channel python -Version $PublishedPreviewPin -Source DIR`.
+Use the exact RC pin recorded with the trusted asset set; these examples do not
+claim that a preview release is already published.
 
 ### Direct package-manager install
 
@@ -349,11 +344,23 @@ every Windows install.
 
 ### Which implementation runs on Windows
 
-On Windows the installed `acq` (`acq.cmd`, which starts `acq.ps1`) runs the
-Python implementation when `ACQ_IMPL` is unset
-([ADR-0048m](../adr/0048m-windows-defaults-to-the-python-implementation.md)).
-On macOS and Linux, and when you run the Bash `acq` script yourself from a Git
-Bash prompt, the Bash implementation stays the default.
+During M1, installed Windows `acq` (`acq.cmd`, which starts `acq.ps1`) runs the
+Bash implementation when `ACQ_IMPL` is unset or empty. Use `acq-python` or set
+`ACQ_IMPL=python` for the managed Python preview
+([ADR-0053](../adr/0053-opt-in-python-prerelease-channel.md)).
+
+Preview backout removes only the exact generated `acq-python` public command.
+It preserves the preview root, receipts, modified files, unknown content, and
+foreign or modified preview shims; a retained recovery backup is never restored
+automatically and must be inspected and moved aside by a user.
+
+Windows updates do not recursively copy the previous, user-writable root. The
+installer checks matching incoming files, uses a native no-clobber directory
+rename to retain the prior tree in a sibling backup, and publishes the trusted
+staged archive. Unknown prior content remains in that backup, not in the new
+root. Inspect and move the retained backup aside before a later update. If
+publication fails, rollback also refuses to overwrite a concurrently created
+root; both directories remain available for manual recovery.
 
 The Windows archive bundles acq's **managed runtime**: python.org's embeddable
 CPython, pinned and SHA-256 verified by the release workflow and unpacked at
@@ -363,7 +370,7 @@ standard library, its own directory and acq's source, so it ignores
 `PYTHONPATH` and never adds the current directory. You do not need to install
 Python.
 
-The launcher picks the interpreter in this order:
+When Python is explicitly selected, the launcher picks the interpreter in this order:
 
 1. `ACQ_RUNTIME`, which must be an absolute path to `python.exe`. Use it to run
    acq with an IT-approved interpreter (for example where AppLocker blocks
@@ -374,14 +381,13 @@ The launcher picks the interpreter in this order:
    and the Microsoft Store App Execution Alias (which only prints an install
    hint) fails the check and is skipped.
 
-The interpreter runs `python.exe -P -m acq_py`, so the current directory never
-joins `sys.path`. If nothing qualifies, `acq` exits 1 with a message naming the
+The explicit Python command runs `python.exe -P -m acq_py`, so the current directory never
+joins `sys.path`. If nothing qualifies, it exits 1 with a message naming the
 remedies (install acq from a release, install Python 3.12+ on `PATH`, set
-`ACQ_RUNTIME`, or set `ACQ_IMPL=bash`); it never falls back to Bash on its own.
+`ACQ_RUNTIME`); it never falls back to Bash on its own.
 
-`ACQ_IMPL=bash` is the explicit opt-in to the Bash implementation through Git
-Bash, kept during the transition; it needs Git for Windows. `ACQ_IMPL=python`
-selects the Python implementation explicitly, and any other value exits 2.
+Unset, empty, or explicit `ACQ_IMPL=bash` uses Bash through Git Bash during M1. `ACQ_IMPL=python` or
+`acq-python` selects Python explicitly, and any other value exits 2.
 `acq version` reports which one ran (`"impl": "python"` in `--json`), and
 `acq doctor` reports whether the app-private runtime is present.
 
@@ -407,7 +413,7 @@ does not change where Windows looks for a program's DLLs; see
 [Known Failure Modes §60](../KNOWN_FAILURE_MODES.md#60-windows-dll-search-can-reach-the-workspace).
 
 **acq finds programs on Windows only as `.exe` files.** To keep a planted file
-in the workspace from running, the Python implementation (the Windows default)
+in the workspace from running, the explicitly selected Python implementation
 looks up the programs it starts (`git`, `msb`, `sbx`) itself, in the absolute
 entries of `PATH`, and accepts only `NAME.exe` (see
 `py-acq/src/acq_py/hostexec.py`). The qualification tooling uses the same
@@ -436,15 +442,15 @@ scripts (see the note above) — a default `Restricted` client fails with
 `PSSecurityException`.
 
 ```powershell
-# Installer dry run; should print planned actions and make no changes.
-.\install.ps1 -DryRun
+# Explicit preview installer dry run; should print planned actions and make no changes.
+.\install.ps1 -Channel python -Version $PublishedPreviewPin -DryRun
 
-# After install, acq should resolve from PATH and run the Python implementation
-# with its managed runtime: "impl": "python", and doctor's runtime check reports
-# "app-private runtime present".
-Get-Command acq
-acq version --json
-acq doctor
+# After install, use the preview-named command directly. The installer does not
+# edit PATH during M1. It should report "impl": "python", and doctor's runtime
+# check should report "app-private runtime present".
+$preview = Join-Path $env:LOCALAPPDATA 'Programs\acq-python-preview\bin\acq-python.cmd'
+& $preview version --json
+& $preview doctor
 
 # Confirm msb is installed and the host is ready.
 msb --version
@@ -452,34 +458,32 @@ msb doctor
 
 # Smoke-test a shell sandbox against a path with spaces.
 New-Item -ItemType Directory -Force "$env:TEMP\acq windows smoke" | Out-Null
-acq --backend msb run shell "$env:TEMP\acq windows smoke"
+& $preview --backend msb run shell "$env:TEMP\acq windows smoke"
 ```
 
 If any command fails, capture the full command, output, Windows version, `msb
 --version`, and whether the machine is managed by enterprise policy.
 
-This checklist was validated on a Windows 11 host (build 26200): the installer
+Historical Bash validation ran on a Windows 11 host (build 26200): the installer
 dry-run/help, a real release-zip install (with SHA-256 verification) on a host
 with no sandbox runtime preinstalled — the installer detected the missing `msb`,
 prompted, and installed it via the upstream Windows installer — `acq version`
 through `acq.cmd`, `msb --version` / `msb doctor`, and sandbox provisioning all
 worked. Notes from that validation:
 
-- That validation ran the pre-v1 installer and the Bash implementation (the
-  Windows default at the time). The default is now the Python implementation,
-  and the acq v1 `install.ps1` installs the checksum-verified `msb 0.7.7`
-  release bundle directly rather than running the upstream Windows install
-  script; the Git Bash note below applies to `ACQ_IMPL=bash`.
+- That validation ran the pre-v1 installer and the Bash implementation. M1 keeps
+  that ordinary-command default; the explicit Python preview uses `acq-python`
+  or `ACQ_IMPL=python`. The acq v1 `install.ps1` installs the checksum-verified
+  `msb 0.7.7` release bundle directly rather than running the upstream Windows
+  install script.
 - The launcher and installer resolve Git Bash from Git for Windows' standard
   install locations and deliberately ignore the WSL interop shim
   (`C:\Windows\System32\bash.exe`) that a bare `bash.exe` PATH lookup often
   returns. If `acq` still lands in WSL, run it from a Git Bash terminal or add
   Git for Windows' `bin` directory to your PATH.
-- The acq v1 installer checks WHP after installation by probing the WHP API
-  (`WHvGetCapability` / `WHvCapabilityCodeHypervisorPresent`), rather than the DISM feature flag — the flag can report
-  `Disabled` on hosts where WHP genuinely works (WSL2/VirtualMachine Platform,
-  VBS, or a virtualized guest). Treat `msb doctor` as the authoritative readiness
-  check.
+- The explicit M1 preview does not probe WHP. Stable Bash installation retains
+  its pre-install host checks. Treat `msb doctor` as the authoritative readiness
+  check rather than interpreting a DISM feature flag as proof of capability.
 - `acq run` gates on a stored USAi key and validates it against the USAi API
   before creating a sandbox, so the smoke test's last command and the full first
   run require **GSA network reachability** (e.g. the GSA VPN) plus a key
