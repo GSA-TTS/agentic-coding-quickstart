@@ -22,11 +22,23 @@ pytestmark = [
 ]
 
 
+def _windows_powershell_environment():
+    environment = os.environ.copy()
+    # CI starts pytest from PowerShell 7. Its module search path is not the
+    # Windows PowerShell 5.1 module path; let the child construct its own defaults.
+    environment.pop("PSModulePath", None)
+    return environment
+
+
 def _ps(tmp_path, code):
     script = tmp_path / "case.ps1"
     installer = str(ROOT / "install.ps1").replace("'", "''")
     script.write_text(f"""
 $ErrorActionPreference = 'Stop'
+# Load built-in modules from this Windows PowerShell installation, never from
+# the parent PowerShell edition's inherited module directories.
+Import-Module (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Utility\\Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
+Import-Module (Join-Path $PSHOME 'Modules\\Microsoft.PowerShell.Archive\\Microsoft.PowerShell.Archive.psd1') -ErrorAction Stop
 $tokens=$null; $errors=$null
 $ast=[Management.Automation.Language.Parser]::ParseFile('{installer}',[ref]$tokens,[ref]$errors)
 if ($errors.Count) {{ throw 'installer parse failed' }}
@@ -39,7 +51,7 @@ foreach ($node in $ast.EndBlock.Statements) {{
 {code}
 """, encoding="utf-8")
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-File", str(script)], capture_output=True, timeout=60)
+    return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-File", str(script)], env=_windows_powershell_environment(), capture_output=True, timeout=60)
 
 
 def _installer_entry(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
@@ -47,6 +59,7 @@ def _installer_entry(root: Path, *args: str) -> subprocess.CompletedProcess[byte
     return subprocess.run(
         [str(powershell), "-NoLogo", "-NoProfile", "-File", str(ROOT / "install.ps1"), *args],
         capture_output=True,
+        env=_windows_powershell_environment(),
         timeout=60,
     )
 
