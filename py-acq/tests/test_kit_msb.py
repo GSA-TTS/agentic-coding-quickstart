@@ -1194,13 +1194,15 @@ def test_recorded_roles_bound_drift_warning_and_leave_provenance_unchanged(monke
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text("unchanged provenance", encoding="utf-8")
     monkeypatch.setenv("ACQ_EXTRA_KITS", "/recorded/cli /recorded/extra /recorded/cli")
-    assert kit_msb.cli_kits_read("box", backend) == (["/recorded/cli"], ["/recorded/extra"])
+    assert kit_msb.cli_kits_read("box", backend, warn_drift=True) == (["/recorded/cli"], ["/recorded/extra"])
     assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
     monkeypatch.setenv("ACQ_EXTRA_KITS", "/private/SENTINEL /private/SENTINEL")
-    assert kit_msb.cli_kits_read("box", backend) == (["/recorded/cli"], ["/recorded/extra"])
+    assert kit_msb.cli_kits_read("box", backend, warn_drift=True) == (["/recorded/cli"], ["/recorded/extra"])
     err = capsys.readouterr().err
     assert err.count("ACQ_EXTRA_KITS adds 1") == 1 and "SENTINEL" not in err
     assert path.read_bytes() == before and stamp.read_text(encoding="utf-8") == "unchanged provenance"
+    assert kit_msb.cli_kits_read("box", backend) == (["/recorded/cli"], ["/recorded/extra"])
+    assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
     assert kit_msb.cli_kits_read("legacy", backend) == ([], ["/private/SENTINEL", "/private/SENTINEL"])
     assert "ACQ_EXTRA_KITS adds" not in capsys.readouterr().err
 

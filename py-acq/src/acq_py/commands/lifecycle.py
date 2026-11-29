@@ -1956,7 +1956,7 @@ def _recorded_kit_refs(backend: str, name: str, cli_kits: list[str] | None) -> t
         from .. import legacy_bash
         kit_msb.warn_live_extras(name, legacy_bash.read_cli_kits(backend, name, _warn))
         return cli_kits, []
-    return kit_msb.cli_kits_read(name, backend=backend)
+    return kit_msb.cli_kits_read(name, backend=backend, warn_drift=True)
 
 
 def _heal_on_reattach(backend: str, name: str, record: dict | None, cli_kits: list[str] | None) -> None:
@@ -2475,7 +2475,7 @@ def _heal_after_start(command: str, name: str, record: dict | None, emit_json: b
     image = (record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE
     # Re-drive the host ssh-agent forward before the kits, as Bash's heal does (ADR-0021).
     sock = ssh_agent.ensure_forward(name)
-    cli_kits, extras = kit_msb.cli_kits_read(name)
+    cli_kits, extras = kit_msb.cli_kits_read(name, warn_drift=True)
     plan, exit_code = _plan_msb_kits(agent, cli_kits, image, command, emit_json, extras)
     if plan is None:
         return None, exit_code

@@ -212,7 +212,7 @@ def cli_kits_write(name: str, kit_set: Iterable[Kit], backend: str = "msb") -> N
     path.chmod(0o600)
 
 
-def cli_kits_read(name: str, backend: str = "msb") -> tuple[list[str], list[str]]:
+def cli_kits_read(name: str, backend: str = "msb", *, warn_drift: bool = False) -> tuple[list[str], list[str]]:
     """The recorded ``(--kit refs, extra refs)``; live extras only if there is no record.
 
     A relative local ref (left by an older Bash acq) would resolve against the
@@ -220,7 +220,8 @@ def cli_kits_read(name: str, backend: str = "msb") -> tuple[list[str], list[str]
     """
     recorded = legacy_bash.read_cli_kits(backend, name, _warn)
     if recorded is not None:
-        warn_live_extras(name, recorded)
+        if warn_drift:
+            warn_live_extras(name, recorded)
         return recorded
     return ([], kitspec._ifs_split(os.environ.get("ACQ_EXTRA_KITS", "")))
 
