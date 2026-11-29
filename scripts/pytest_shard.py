@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections import Counter
+from pathlib import Path
 
 import pytest
 
@@ -23,6 +25,7 @@ def partition(files: Counter[str], count: int) -> list[list[str]]:
 
 def pytest_addoption(parser):
     parser.addoption("--acq-shard", help="whole-file shard I/N (one-based)")
+    parser.addoption("--acq-shard-manifest", help="write complete and selected node IDs for CI validation")
 
 
 @pytest.hookimpl(trylast=True)
@@ -45,6 +48,11 @@ def pytest_collection_modifyitems(session, config, items):
     paths = set(shards[index - 1])
     selected = [item for item in items if str(item.path) in paths]
     deselected = [item for item in items if str(item.path) not in paths]
+    manifest = config.getoption("--acq-shard-manifest")
+    if manifest:
+        with Path(manifest).open("x", encoding="utf-8") as stream:
+            json.dump({"full": sorted(item.nodeid for item in items),
+                       "selected": sorted(item.nodeid for item in selected)}, stream)
     config.hook.pytest_deselected(items=deselected)
     items[:] = selected
     reporter = config.pluginmanager.get_plugin("terminalreporter")

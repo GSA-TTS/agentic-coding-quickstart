@@ -155,15 +155,18 @@ def test_product_test_interpreters_match_the_shipped_runtime_version():
         assert configured is not None
         assert configured.group(1) == shipped.group(1)
         assert 'python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}' in text
-        assert f"sys.version_info[:3] == {tuple(map(int, shipped.group(1).split('.')))}" in text
+        if name == 'python-quality':
+            assert '--require-shipped-runtime' in text
+            guard = f"sys.version_info[:3] != {tuple(map(int, shipped.group(1).split('.')))}"
+            assert guard in (ROOT / 'scripts/coverage_shards.py').read_text()
+        else:
+            assert f"sys.version_info[:3] == {tuple(map(int, shipped.group(1).split('.')))}" in text
     assert "python-version: '3.12'" not in ''.join(_text(name) for name in (
         'python-quality', 'python-vectors', 'windows', 'macos'
     ))
-    coverage = re.search(
-        r"- name: pytest with coverage \(Python 3\.14\.10\)\n        run: (.+)$", quality, re.M
-    )
-    assert coverage is not None
-    assert 'python -m pytest -q --cov --cov-report=term -m "$(python ../scripts/pytest_platform_selection.py linux-neutral)"' in coverage.group(1)
+    assert '- name: pytest with sharded coverage (Python 3.14.10)' in quality
+    assert 'python -m scripts.coverage_shards worker' in quality
+    assert 'python -m scripts.coverage_shards aggregate' in quality
 
 
 def test_windows_asset_smoke_runs_the_installed_preview_shim():

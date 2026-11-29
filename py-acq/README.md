@@ -815,18 +815,20 @@ every normalisation transform (`abspath`/`tmpdir`/`crlf`/`timing`/`order`/`json`
 
 `.github/workflows/python-quality.yml` runs ruff, mypy and bandit on `src/`
 and fails when pytest's in-process branch coverage drops below the
-`fail_under` floor in `pyproject.toml`. The tools are CI-only, pinned with
-hashes in `requirements-quality.txt` (policy: ADR-0049m). To run the gates
-locally, use a throwaway virtual environment and run the commands from
-`py-acq/`:
+`fail_under` floor in `pyproject.toml` after combining four whole-file workers
+(ADR-0055m). The tools are CI-only, pinned with hashes in
+`requirements-quality.txt` (policy: ADR-0049m). To run the same gates locally,
+use a throwaway virtual environment and run from the repository root:
 
 ```sh
-python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements-quality.txt
-python -m ruff check src
-python -m mypy
-python -m bandit -c pyproject.toml -r src
-python -m pytest -q --cov --cov-report=term
+python -m pip install --require-hashes --no-deps --only-binary :all: -r py-acq/requirements-quality.txt
+python -m scripts.coverage_shards static
+python -m scripts.coverage_shards local tmp/local-coverage --jobs 4
 ```
+
+Use a fresh output directory for each run. The shared runner prints the actual
+interpreter; `--require-shipped-runtime` requires exactly Python 3.14.10 as in CI.
+See `CONTRIBUTING.md`, "Python quality and coverage", for concurrency options.
 
 The gates started at zero findings, so there is no baseline. A finding that
 is a false positive gets a targeted suppression with its reason on the same
