@@ -152,15 +152,53 @@ def assert_parity(paths: list[Path], locale: str = "C") -> int:
         try:
             spec = kitspec.load_spec(path)
         except kitspec.KitSpecError as exc:
-            # The only refusal a fuzzed spec can reach: a dedent that splits a
-            # multi-byte character, where Bash would print a broken byte.
+            # Flow argv is explicitly refused, not copied from Bash's empty
+            # command accident. Independent expectations live in
+            # test_kit_scalar_comments.py (ADR-0054).
+            if isinstance(exc, kitspec.FlowArgvError):
+                assert re.search(r"(?:command:\s*|^\s*(?:-\s*)?)[\[{]", path.read_bytes().decode(), re.MULTILINE)
+                continue
             assert "multi-byte" in str(exc), (path, exc)
             refused += 1
             continue
         if _known_difference(spec):
             continue
-        assert python_report(spec) == reports[str(path)], f"parity mismatch for {path}:\n{path.read_bytes()!r}"
+        actual = _report_sections(python_report(spec))
+        expected = _report_sections(reports[str(path)])
+        for section in actual:
+            if actual[section] != expected[section]:
+                assert _scalar_difference_input(path.read_bytes().decode(), section), (
+                    f"parity mismatch for {path} ({section}):\n{path.read_bytes()!r}")
     return refused
+
+
+def _report_sections(report: str) -> dict[str, str]:
+    return dict(chunk.split("\n", 1) for chunk in report.split("=== ")[1:])
+
+
+def _scalar_difference_input(text: str, section: str) -> bool:
+    """Only the repaired scalar sections may diverge, with an input witness.
+
+    Keep every other section's full byte comparison even in a divergent spec.
+    These are parity exclusions, not desired-behavior assertions; the latter
+    use independent literal expectations in test_kit_scalar_comments.py.
+    """
+    if section.startswith("field:"):
+        key = section.split(":", 1)[1]
+        lines = re.findall(rf"^{key}:(.*)$", text, re.MULTILINE)
+    elif section in ("commands", "env"):
+        head = "commands" if section == "commands" else "environment"
+        lines = []
+        collecting = False
+        for line in text.split("\n"):
+            if re.match(r"[A-Za-z]", line):
+                collecting = line.startswith(head + ":")
+            elif collecting:
+                lines.append(line)
+    else:
+        return False
+    return any("#" in line or "'" in line or line.endswith((" ", "\t", "\r"))
+               or re.search(r':\s*"\s*$', line) for line in lines)
 
 
 # ---------------------------------------------------------------------------

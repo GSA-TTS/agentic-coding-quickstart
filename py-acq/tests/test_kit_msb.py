@@ -668,8 +668,8 @@ def test_file_placement_verifies_chmods_and_chowns_the_top_directory(monkeypatch
     kit = _kit(tmp_path, "f", _RO_KIT, {"files/start.sh": "a\n", "files/plain.txt": "b\n"})
     kit_msb.apply_kit("box", kit, [], kit_msb.RoGate("box", False), force=False)
     places = [a for _f, a in guest.execs if a[:3] == ["sh", "-c", kit_msb._PLACE_SCRIPT]]
-    assert places[0][4:] == ["/home/agent/.local/bin/start.sh", "0755", "/home/agent/.local"]
-    assert places[1][4:] == ["/home/agent/conf/plain.txt", "0644", "/home/agent/conf"]
+    assert places[0][4:] == ["/home/agent/.local/bin/start.sh", "0755", "/home/agent/.local", "2"]
+    assert places[1][4:] == ["/home/agent/conf/plain.txt", "0644", "/home/agent/conf", "2"]
     mkdir = [a for _f, a in guest.execs if a[:3] == ["sh", "-c", 'mkdir -p "$@"']]
     assert mkdir == [["sh", "-c", 'mkdir -p "$@"', "sh", "/home/agent/.local/bin", "/home/agent/conf"]]
 

@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-11-13"
+last_updated: "2026-11-29"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -5532,20 +5532,28 @@ every published `sbx/shell` tag back to 2026-10-26 is v3.
 translated to v2, and sbx refuses to mix kit formats in one sandbox. The Bash
 adapter still passes the built-in agent (`shell` / the agent name) as `sbx create`'s
 first positional and layers the v2 mixins on top. The Python implementation is
-fixed (ADR-0051m): it generates a v2 `kind: sandbox` base kit from acq's own image
-and passes it as that positional. Downgrading the sbx CLI does not help — the agent
+fixed for `shell` and `opencode` (ADR-0051m): it generates a v2 `kind: sandbox`
+base kit from acq's own image and passes it as that positional. Other agents
+have no acq-owned base/install path, so Python refuses their fresh creates
+before `sbx create` rather than attempting the incompatible composition.
+Downgrading the sbx CLI does not help — the agent
 is a floating `:latest` kit, so 0.51.0 resolves the same v3 shell kit as 0.53.0.
 
 **Fix:** Port the base-kit generation and positional to `acq.backends/sbx.sh`, or
 make the POSIX default the Python implementation. Until then, use
-`ACQ_IMPL=python`.
+`ACQ_IMPL=python` with `shell` or `opencode`. For an unbundled agent, use
+`--backend msb` with an image that already supplies that agent; MSB does not
+install it. A custom image or `--kit opencode` does not make an unowned SBX
+agent base compatible. Existing sandbox reattach is unaffected by this refusal.
 
-**Prevention / Status:** Python is fixed and covered by
-`py-acq/tests/test_kit_sbx.py`. The Bash gap and the agents acq has no install kit
-for (`claude`, `codex`, …) are tracked in
-`mogul/agentic-coding-quickstart#250`. The offline suite stubs `ACQ_SBX_BIN`, so it
-cannot catch a real format mix; re-run the live cell
-(`scripts/qualify-backend-cell`) after an sbx upgrade.
+**Prevention / Status:** `py-acq/tests/test_kit_sbx.py` exercises real Python
+orchestration with an offline SBX subprocess stub: unsupported creates never
+call `sbx create`, supported creates use the owned v2 positional, and existing
+unowned-agent sandboxes reattach. This does not qualify live backend behavior.
+No new live qualification is claimed; re-run the live cell
+(`scripts/qualify-backend-cell`) on a sandbox-capable host. The Bash base-kit
+gap remains unchanged. Support for additional SBX agents requires a separately
+approved compatible base/install path; a CLI version cutoff alone is not one.
 
 ---
 
