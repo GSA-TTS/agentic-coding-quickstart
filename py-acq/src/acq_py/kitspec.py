@@ -10,10 +10,11 @@ Parser
     the ``agent`` block and ``backend_shortcuts``. Each section is a line-by-line
     port of the matching awk program in ``acq.backends/kit-translate.sh``
     (``kit_spec_*``) or ``acq.backends/common.sh`` (``kit_spec_agent_field``).
-    It accepts, drops and warns on exactly what Bash does, with the same
-    warning text, so both implementations build the same sandbox from the same
-    kit. It is deliberately not a YAML parser: like the awk, it reads the shape
-    the kits are written in.
+    Most sections retain Bash's warning and record behavior. Top-level scalars,
+    command metadata/argv and environment values instead handle quoted hashes
+    and whitespace-separated comments without Bash's silent data loss; flow
+    argv is explicitly refused (ADR-0054). It is deliberately not a general
+    YAML parser: it reads the bounded shape the kits are written in.
 
     The awk programs work on bytes, with ASCII character classes. The port
     decodes the spec as Latin-1 (one character per byte) so that every offset
@@ -105,6 +106,15 @@ class KitSpecError(kits.KitSpecError):
     """A kit cannot be read, or holds input this parser refuses as a whole."""
 
 
+class FlowArgvError(KitSpecError):
+    """A command uses an unsupported flow collection instead of block argv."""
+
+    remediation = "write command argv as an indented block list: command: followed by '- argument' items"
+
+    def __init__(self) -> None:
+        super().__init__(f"unsupported flow command argv; {self.remediation}")
+
+
 def _trim(s: str) -> str:
     return s.lstrip(_WS).rstrip(_WS)
 
@@ -134,6 +144,41 @@ def _value_of(line: str) -> str:
 
 def _uncomment(s: str) -> str:
     return _TRAILING_COMMENT.sub("", s, count=1)
+
+
+def _scalar_content(s: str) -> str:
+    """Trim a scalar's YAML comment, not quoted hashes or plain URL fragments.
+
+    Quotes only delimit a quoted scalar when they start its value. Escapes and
+    doubled single quotes protect its closing boundary but are not decoded.
+    Block bodies must never pass through this helper (ADR-0054).
+    """
+    s = _trim(s)
+    quote = s[:1] if s.startswith(('"', "'")) else ""
+    i = 1 if quote else 0
+    while i < len(s):
+        char = s[i]
+        if quote:
+            if quote == '"' and char == "\\":
+                i += 2
+                continue
+            if char == quote:
+                if quote == "'" and s[i:i + 2] == "''":
+                    i += 2
+                    continue
+                quote = ""
+        elif char == "#" and (i == 0 or s[i - 1] in _WS):
+            return s[:i].rstrip(_WS)
+        i += 1
+    return s
+
+
+def _scalar(s: str) -> str:
+    """A bounded scalar value: strip comments, then matching outer quotes."""
+    s = _scalar_content(s)
+    if len(s) >= 2 and s[0] in ('"', "'") and s[-1] == s[0]:
+        return s[1:-1]
+    return s
 
 
 def _text(s: str) -> str:
@@ -239,11 +284,11 @@ def _parse_field(lines: Sequence[str], key: str) -> str | None:
                 continue
             return buf
         if re.match("[A-Za-z][A-Za-z0-9_]*:", line) and _key_of(line) == key:
-            v = _value_of(line)
+            v = _scalar_content(_value_of(line))
             if _BLOCK_INDICATOR.fullmatch(v):
                 collecting, buf = True, ""
                 continue
-            v = _SQUOTE_ENDS.sub("", _strip_dquotes(v))
+            v = _scalar(v)
             if v != "":
                 return v
     return buf if collecting else None
@@ -587,12 +632,14 @@ class _CommandParser:
         k = _trim_q(_key_of(text))
         v = _value_of(text)
         if k == "phase":
-            self.phase = _trim_q(v)
+            self.phase = _scalar(v)
         elif k == "user":
-            self.user = _trim_q(v)
+            self.user = _scalar(v)
         elif k == "background":
-            self.background = _trim_q(v)
+            self.background = _scalar(v)
         elif k == "command":
+            if _scalar_content(v).startswith(("[", "{")):
+                raise FlowArgvError()
             self.in_argv = True
 
     def end_block(self) -> None:
@@ -643,12 +690,19 @@ class _CommandParser:
         self.handle_kv(_DASH_PREFIX.sub("", line, count=1))
 
     def feed_argv(self, line: str) -> None:
-        if re.fullmatch(_S + "*-" + _S + r"*\|" + _S + "*", line):
+        if _scalar_content(line).startswith(("[", "{")):
+            raise FlowArgvError()
+        if re.match(_S + "*-" + _S, line):
+            tok = _scalar_content(_DASH_PREFIX.sub("", line, count=1))
+        else:
+            tok = None
+        if tok == "|":
             self.in_block, self.block, self.have_block_line = True, "", False
             self.block_min_indent = _indent_of(line) + 2
-        elif re.match(_S + "*-" + _S, line):
-            tok = _DASH_PREFIX.sub("", line, count=1).rstrip(_WS)
-            self.argv.append(_strip_dquotes(tok))
+        elif tok is not None:
+            if tok.startswith(("[", "{")):
+                raise FlowArgvError()
+            self.argv.append(_scalar(tok))
         elif _INDENTED_KEY.match(line):
             self.in_argv = False
             self.handle_kv(line)
@@ -709,12 +763,12 @@ def _parse_env(lines: Sequence[str], warn: list[str]) -> list[EnvVar]:
         if not re.match(_S + "+[^: \t\n\v\f\r#]+:", line):
             continue
         k = _SQUOTE_ENDS.sub("", _strip_dquotes(_trim(_key_of(line))))
-        v = _trim(_uncomment(_value_of(line)))
+        v = _scalar_content(_value_of(line))
         if _BLOCK_INDICATOR.fullmatch(v):
             warn.append(f"kit-translate: skipping env var with unsupported block scalar value: {k}")
             skip_blk, blk_ind = True, _indent_of(line)
             continue
-        v = _SQUOTE_ENDS.sub("", _strip_dquotes(v))
+        v = _scalar(v)
         if _ENV_NAME.fullmatch(k):
             out.append(EnvVar(k, v))
         else:
