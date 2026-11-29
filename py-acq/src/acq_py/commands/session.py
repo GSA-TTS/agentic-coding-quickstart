@@ -46,6 +46,7 @@ def _host_git_config(key: str) -> str | None:
     Includes are opt-in with ``--global``. Conditional ``includeIf`` entries
     are evaluated by Git in acq's host cwd, not the target guest workspace;
     this read still excludes repository-local config.
+    This deliberately differs from the legacy Bash helper, which omits includes.
 
     The inherited repository redirects are cleared first: an inherited
     ``GIT_CONFIG`` makes ``git config --global`` fail outright ("only one config

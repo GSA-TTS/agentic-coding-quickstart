@@ -52,9 +52,8 @@ def test_conditional_global_include_uses_host_cwd_not_repo_local_config(global_c
     home, _xdg = global_config
     repo = tmp_path / "workspace"
     subprocess.run([hostexec.which("git"), "init", str(repo)], check=True, capture_output=True)
-    (repo / ".git" / "config").write_text(
-        "[user]\n\temail = local@example.invalid\n", encoding="utf-8",
-    )
+    with (repo / ".git" / "config").open("a", encoding="utf-8") as config:
+        config.write("[user]\n\temail = local@example.invalid\n")
     (home / "conditional.conf").write_text(
         "[user]\n\temail = conditional@example.invalid\n", encoding="utf-8",
     )
@@ -73,6 +72,11 @@ def test_conditional_global_include_uses_host_cwd_not_repo_local_config(global_c
     other.write_text("[user]\n\temail = redirect@example.invalid\n", encoding="utf-8")
     monkeypatch.setenv("GIT_CONFIG", str(other))
     monkeypatch.setenv("GIT_DIR", str(tmp_path / "missing.git"))
+    assert session.host_git_identity_env() == ["EMAIL=conditional@example.invalid"]
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "include.path")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", str(other))
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", f"'include.path'='{other.as_posix()}'")
     assert session.host_git_identity_env() == ["EMAIL=conditional@example.invalid"]
 
 
