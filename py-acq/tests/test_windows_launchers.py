@@ -256,7 +256,7 @@ def test_bash_branch_forwards_plain_arguments(launcher_tree: Path, tmp_path: Pat
     assert result.stdout.splitlines() == [f"[{a}]" for a in args]
 
 
-# ---- ACQ_IMPL unset: the Python implementation by default (ADR-0048m) ----------
+# ---- Explicit ACQ_IMPL=python runtime selection ----------
 
 FAIL_CLOSED = "no Python 3.12 or newer was found to run acq"
 
@@ -345,17 +345,24 @@ def _assert_failed_closed(result: subprocess.CompletedProcess[str]) -> None:
     assert '"argv"' not in result.stdout and "[version]" not in result.stdout
 
 
-@pytest.mark.parametrize("impl", [None, ""], ids=["unset", "empty"])
 @pytest.mark.parametrize("via", [_via_cmd, _via_ps1], ids=["acq.cmd", "acq.ps1"])
-def test_default_runs_the_managed_runtime_with_safe_path(
-    launcher_tree: Path, tmp_path: Path, base_python: Path, junction, impl: str | None, via
+def test_explicit_python_runs_the_managed_runtime_with_safe_path(
+    launcher_tree: Path, tmp_path: Path, base_python: Path, junction, via
 ) -> None:
     runtime = junction(launcher_tree / "py-acq" / "runtime", base_python)
-    extra = {} if impl is None else {"ACQ_IMPL": impl}
     # The caller's PATH stays as it is: the managed runtime wins over it.
-    result = _run(via(launcher_tree, ["version", "a b"]), _default_env(**extra), tmp_path)
+    result = _run(via(launcher_tree, ["version", "a b"]), _default_env(), tmp_path)
     assert result.returncode == 0, result.stderr
     _assert_python_ran(json.loads(result.stdout), runtime / "python.exe", ["version", "a b"])
+
+
+@pytest.mark.parametrize("via", [_via_cmd, _via_ps1], ids=["acq.cmd", "acq.ps1"])
+def test_empty_acq_impl_uses_the_bash_default(launcher_tree: Path, tmp_path: Path, via) -> None:
+    if _git_bash() is None:
+        pytest.skip("Git for Windows required to execute the Bash default")
+    result = _run(via(launcher_tree, ["version", "a b"]), _env(""), tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == ["[version]", "[a b]"]
 
 
 @pytest.mark.parametrize("via", [_via_cmd, _via_ps1], ids=["acq.cmd", "acq.ps1"])
