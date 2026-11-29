@@ -380,6 +380,10 @@ def _windows_pipe_name(handle: int) -> str:
     if query(handle, ctypes.byref(iosb), buf, size, 9) != 0 or iosb.status:  # FileNameInformation; STATUS_SUCCESS only
         raise ValueError("pipe name inspection failed")
     length = int.from_bytes(buf.raw[:4], "little")
+    if length == 0 and iosb.information == 4:
+        # CreatePipe returns a successful, exact header with no name. This is
+        # confirmed unnamed input, not a failed/truncated name inspection.
+        return ""
     if not length or length % 2 or not 4 + length <= iosb.information <= size:
         raise ValueError("malformed pipe name length")
     name = buf.raw[4 : 4 + length].decode("utf-16-le")

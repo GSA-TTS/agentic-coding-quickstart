@@ -94,6 +94,46 @@ def test_confirmed_terminal_uses_secure_reader_not_pipe_inspection(monkeypatch):
     assert common._read_secret_value() == "TTY-INPUT"
 
 
+@pytest.mark.parametrize("information,status,iosb_status,accepted", [
+    (4, 0, 0, True),  # real native CreatePipe: success, exact unnamed header
+    (0, 0, 0, False), (3, 0, 0, False), (5, 0, 0, False),
+    (2053, 0, 0, False), (4, -1, 0, False), (4, 0x103, 0, False),
+    (4, 0, 0xC0000001, False),
+])
+def test_windows_unnamed_pipe_requires_exact_success_header(monkeypatch, capsys, information, status, iosb_status, accepted):
+    stream = io.StringIO("ANONYMOUS-INPUT\r\n")
+    monkeypatch.setattr(sys, "stdin", stream)
+    monkeypatch.setattr(stream, "fileno", lambda: 0)
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda fd: 123))
+
+    def forbidden(*_a):
+        pytest.fail("invalid unnamed-pipe metadata must not read stdin")
+
+    if not accepted:
+        monkeypatch.setattr(stream, "read", forbidden)
+        monkeypatch.setattr(stream, "readline", forbidden)
+        monkeypatch.setattr(stream, "buffer", SimpleNamespace(read=forbidden, readline=forbidden), raising=False)
+
+    def query(handle, iosb, buf, size, info_class):
+        assert info_class == 9
+        buf.raw = bytes(4) + b"\xaa" * (size - 4)
+        iosb._obj.information = information
+        iosb._obj.status = iosb_status or None
+        return status
+
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(
+        kernel32=SimpleNamespace(GetFileType=lambda h: 3),
+        ntdll=SimpleNamespace(NtQueryInformationFile=query)), raising=False)
+    if accepted:
+        assert common._read_secret_value() == "ANONYMOUS-INPUT"
+    else:
+        with pytest.raises(common.SecretInputError, match="cannot classify"):
+            common._read_secret_value()
+        assert stream.tell() == 0
+    assert capsys.readouterr() == ("", "")
+
+
 @pytest.mark.parametrize("failure", [
     "handle", "invalid-handle", "type", "character", "name", "exception",
     "empty", "odd", "oversized", "invalid-utf16", "nul", "short-result", "large-result", "pending",
@@ -126,7 +166,7 @@ def test_windows_failed_inspection_refuses_before_any_stdin_read(monkeypatch, ca
         raw = {"empty": b"", "odd": b"x", "invalid-utf16": b"\x00\xd8", "nul": b"\x00\x00"}.get(failure, b"x\x00")
         length = size if failure == "oversized" else len(raw)
         buf.raw = length.to_bytes(4, "little") + raw + bytes(size - 4 - len(raw))
-        iosb._obj.information = {"short-result": 4, "large-result": size + 1}.get(failure, 4 + len(raw))
+        iosb._obj.information = {"empty": 5, "short-result": 4, "large-result": size + 1}.get(failure, 4 + len(raw))
         iosb._obj.status = 0xC0000001 if failure == "iosb-failure" else None
         return {"pending": 0x103, "overflow": 0x80000005}.get(failure, 0)
 
