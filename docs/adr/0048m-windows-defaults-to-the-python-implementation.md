@@ -1,5 +1,5 @@
 ---
-title: "Windows defaults to the Python implementation with acq's managed runtime"
+title: "Historical Windows Python-default decision, superseded by the M1 preview"
 status: accepted
 date: 2026-11-08
 decision_makers: ["Bret Mogilefsky"]
@@ -11,7 +11,18 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0048m: Windows defaults to the Python implementation with acq's managed runtime
+# ADR-0048m: Historical Windows Python-default decision, superseded by the M1 preview
+
+## M1 amendment (2026-11-28)
+
+ADR-0053's approved M1 preview supersedes this decision's Windows default:
+ordinary `acq.cmd` and `acq.ps1` treat unset **or empty** `ACQ_IMPL` as `bash`.
+Python is explicit through `ACQ_IMPL=python` or the preview-named
+`acq-python.cmd` / `acq-python.ps1` launchers. This restores the cross-platform
+Bash default while preview qualification and backout evidence are collected.
+The managed runtime and explicit-Python interpreter-resolution requirements
+below remain applicable; M2 requires a separate approval before Python becomes
+the ordinary command default again.
 
 ## Context and Problem Statement
 
@@ -161,27 +172,28 @@ The default flips only when every gate below holds. Until then this ADR stays
 
 ## Verification
 
-When the gates are met, the launcher change is covered by:
+The following verification evidence is historical; ADR-0053 replaces its
+ordinary-command default with M1's explicit Python preview:
 
 - **A Windows CI job showing that:**
-  - an unset `ACQ_IMPL` runs `py-acq\runtime\python.exe -P -m acq_py`;
-  - `ACQ_IMPL=bash` still reaches Git Bash;
+  - explicit `ACQ_IMPL=python` runs `py-acq\runtime\python.exe -P -m acq_py`;
+  - unset or empty `ACQ_IMPL` reaches Git Bash during M1;
   - an unknown value exits 2;
   - with no managed runtime, an absolute `ACQ_RUNTIME` is honoured and a relative
     one is refused;
   - the App Execution Alias stub and relative `PATH` entries are never selected;
   - with nothing qualifying, the launcher fails closed with the message.
-- **An install** of a gate-1 archive with `install.ps1 -Source <dir>`, followed
-  by `acq version`, `acq doctor` and a create/rm cycle on each Windows backend.
+- **An install** of a gate-1 preview archive with an explicit channel/pin,
+  followed by `acq-python version`, `acq-python doctor` and a create/rm cycle.
 - **The re-recorded Tier-3 `windows-x64` ledger entry** described in gate 5.
 
 ## Amendment (2026-11-10): accepted; the default flips now
 
 The project lead approved the flip on 2026-11-10, before every gate above holds.
-This ADR is `accepted`, and from this change on `acq.cmd` and `acq.ps1` treat an
-unset (or empty) `ACQ_IMPL` as `python`. The Decision section otherwise stands as
-written: the interpreter order, `-P`, the fail-closed message (which names
-`ACQ_IMPL=bash` among its remedies) and exit 2 for an unknown value. The
+That historical flip was superseded for M1 by the 2026-11-28 amendment: ordinary
+launchers again treat unset (or empty) `ACQ_IMPL` as `bash`, while Python is
+explicit. The interpreter order, `-P`, the fail-closed message for explicit
+Python selection, and exit 2 for an unknown value remain applicable. The
 sentence "The default flips only when every gate below holds" no longer
 applies. The gates stay as the record of what the default still owes. Gates
 that need a live Tier-3 run or a release no longer block the default; they are
@@ -189,28 +201,28 @@ open follow-ups, tracked under Links.
 
 | Gate | State | Evidence |
 |------|-------|----------|
-| 1. Runtime | Met, with one noted leftover | `.github/workflows/build-assets.yml` (called by `.github/workflows/release.yml`, ADR-0050m) stages the managed runtime (`scripts/stage-windows-runtime`), `py-acq`, `acq.ps1`, `acq.cmd`, and the exact-hash validator `wheelhouse/` into `acq-windows-x64.zip`, emits `provenance.json` and `SHA256SUMS`, and runs an offline `install.ps1 -Source dist` smoke test on `windows-latest`. An archive built the same way (the pinned 3.14.10 embeddable ZIP, its SHA-256 checked) was also installed with `install.ps1 -Source <dir>` on a Windows 11 VM, under Windows PowerShell 5.1 and the user's own `RemoteSigned` policy, with the profile and acq state directories redirected. With `ACQ_IMPL` unset, `acq version` reported `"impl": "python"` and `acq doctor` reported `app-private runtime present (python.org-embedded)`. `acq version` still ran with only `System32` on `PATH`, and with the runtime moved away as well it failed closed with the message. The Windows CI job runs the staged layout through `acq.cmd` with `ACQ_IMPL` unset. Leftover: the runtime patch cadence is still a proposal in `py-acq/README.md`, with no owner. |
+| 1. Runtime | Historical evidence; current M1 native acceptance pending | `.github/workflows/build-assets.yml` stages the managed runtime, preview launchers, and validator wheelhouse into `acq-windows-x64.zip`, emits `provenance.json` and `SHA256SUMS`, then runs an explicit pinned preview offline install and its generated `bin\acq-python.cmd` shim on Windows. Historical VM evidence used unset `ACQ_IMPL`; M1 requires renewed evidence through the explicit preview command. Leftover: the runtime patch cadence is still a proposal in `py-acq/README.md`, with no owner. |
 | 2. Known gaps closed | Met | The findings this gate names are fixed in the Python implementation: secrets are bound to their hosts on both backends (msb `--secret ENV@HOST`, including binding newly added secrets on stopped sandboxes before `msb start`; sbx custom secrets); the built-in kits are applied (`kit_msb.py`, `kit_sbx.py`); the persisted backend is honoured; and Bash-created state is read and imported (`legacy_bash.py`, `migration.py`, reported by `acq doctor`). The three parity gap issues are closed; remaining live hardware checks are tracked with the re-qualification checklist (Links). |
 | 3. Sandbox-control parity | Open | No Tier-3 oracle assertion has been run live on a Windows backend for credential binding, network policy, the read-only trusted-config mount or kits. The read-only mount is not requested on Windows by either implementation (KNOWN_FAILURE_MODES §54). Needs live Tier-3 runs; tracked with the re-qualification checklist (Links). |
 | 4. Command parity | Met, with accepted gaps | Every subcommand the Bash `acq help` lists is implemented in the Python CLI (ADR-0047m, correction and its 2026-11-10 update), including clone mode, port publishing, the update check, the first-run offer and the kit picker. `start` and `restart` run on msb and refuse on sbx, as in Bash. The gaps a 2026-11-10 capability audit found are now ported: extra workspace paths with `:ro`, `acq run ... -- AGENT_ARGS`, `--image` before the verb, backend and named-sandbox `acq doctor`, external-ref `kit apply`, kit `volumes` on msb, the msb memory/CPU, pull-policy, DNS, upstream-proxy-CA and workspace overrides, and `ACQ_DEBUG` tracing. Two accepted gaps remain, each with `ACQ_IMPL=bash` as the replacement: passing sbx-native (non-neutral) kits through unchanged, and `ACQ_ACTIVATE_PROJECT_ENV` (waiting on direnv in the substrate). On Windows the Bash replacement is subject to the Git Bash limits in KNOWN_FAILURE_MODES §89. |
-| 5a. Windows CI job | Met | `.github/workflows/windows.yml` runs pytest on Windows, which includes the vector corpus (`py-acq/tests/test_vectors.py`) and `py-acq/tests/test_windows_launchers.py`. It smoke-tests both launchers with `ACQ_IMPL` unset, `python` and `bash`, and runs a staged managed runtime through `acq.cmd` with `ACQ_IMPL` unset. |
-| 5b. Tier-3 `windows-x64` transcript | Open | Needs a live Tier-3 run from a gate-1 install with `ACQ_IMPL` unset. Tracked with the re-qualification checklist (Links). |
+| 5a. Windows CI job | Configured; current native acceptance pending | `.github/workflows/windows.yml` tests ordinary launchers with Bash-default unset/empty behavior and explicit Python preview launchers. `.github/workflows/build-assets.yml` installs and executes the generated `bin\acq-python.cmd` shim. Native rename/backout tests are selected by the Windows lane; source checks and local non-Windows runs are not evidence that those tests pass. |
+| 5b. Tier-3 `windows-x64` transcript | Open | Needs a live Tier-3 run from an explicit pinned preview install. Tracked with the re-qualification checklist (Links). |
 | 5c. Tier-3 surface | Open | `TIER3_SURFACE` in `qualification/matrix.py` does not list the launchers, `install.ps1` or `scripts/stage-windows-runtime`, and `TIER3_SURFACE_EXCLUSIONS` excludes `runtime.py` under ADR-0044m's rule for modules reached only through `doctor`. The surface applies to every cell, so adding Windows-only files would also expire the macOS and Linux cells. Changing that is a qualification decision of its own, tracked with the re-qualification checklist (Links). |
-| 6. Documentation | Met | The README, `docs/howto/acq.md` (the Windows install and validation sections), `docs/CONCEPTS.md`, `py-acq/README.md` and ADR-0047m describe the managed runtime, the Windows default, `ACQ_IMPL=bash`, `ACQ_RUNTIME` and the `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` prerequisite. |
+| 6. Documentation | Met | The README, `docs/howto/acq.md`, `docs/CONCEPTS.md`, `py-acq/README.md` and ADR-0047m describe M1's Bash ordinary default, explicit Python preview, `ACQ_RUNTIME` and the `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` prerequisite. |
 
 The Verification section is met in part:
 
-- **Met:** the CI job's launcher cases. `py-acq/tests/test_windows_launchers.py`
-  covers each bullet: the default runs `py-acq\runtime\python.exe -P -m acq_py`;
-  `ACQ_IMPL=bash` reaches Git Bash; an unknown value exits 2; with no managed
+- **Configured; current native acceptance pending:** the CI job's launcher cases. `py-acq/tests/test_windows_launchers.py`
+  covers each bullet: explicit Python runs `py-acq\runtime\python.exe -P -m acq_py`;
+  unset and empty values reach Git Bash; an unknown value exits 2; with no managed
   runtime, an absolute `ACQ_RUNTIME` is honoured and a relative one refused; a
   `python.exe` that fails the probe, the real App Execution Alias stub (where
   present) and relative `PATH` entries are skipped; and with nothing qualifying
-  the launcher fails closed without starting Bash. On the Windows 11 VM these
-  tests passed under Windows PowerShell 5.1 and PowerShell 7.4, and
-  `test/bats/06-windows-install.bats` passed under Git Bash.
-- **Met in part:** the install of a gate-1 archive with `acq version` and
-  `acq doctor` (gate 1 above). The create/rm cycle on each Windows backend is
+  the launcher fails closed without starting Bash. Earlier Windows 11 VM
+  results applied to the historical implementation; renewed hosted/native
+  results are required for the M1 rename and backout changes.
+- **Historical evidence only:** the prior install of a gate-1 archive with `acq version` and
+  `acq doctor` (gate 1 above). This does not establish current M1 native acceptance. The create/rm cycle on each Windows backend is
   still open; it needs live backends.
 - **Open:** the re-recorded Tier-3 `windows-x64` ledger entry (gate 5b).
 

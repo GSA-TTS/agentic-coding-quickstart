@@ -405,7 +405,7 @@ Record the sequence and its observed refusal/recovery in the transcript.
 Ordinary-user (`principal_elevation: "ordinary_user"`) installation and
 hypervisor operation were demonstrated in the initial Windows x64 cell runs.
 Both Windows x64 cells still require a current `scripts/qualify-backend-cell`
-run under the default Python launcher (ADR-0048m) and, for `msb`, the Windows
+run under the explicit Python preview launcher (ADR-0053) and, for `msb`, the Windows
 sandbox-control review noted under Oracle 1 above.
 
 ---

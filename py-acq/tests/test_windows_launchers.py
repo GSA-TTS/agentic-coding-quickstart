@@ -213,6 +213,15 @@ def test_ordinary_windows_command_defaults_to_bash(launcher_tree, tmp_path):
     assert result.stdout.strip() == "[version]"
 
 
+def test_preview_cmd_uses_hardened_powershell_resolution():
+    command = (REPO_ROOT / "acq-python.cmd").read_text()
+    assert "if not defined SystemRoot" in command
+    assert 'set "NoDefaultCurrentDirectoryInExePath=1"' in command
+    assert 'set "ACQ_POWERSHELL=%SystemRoot%\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"' in command
+    assert 'if not exist "%ACQ_POWERSHELL%"' in command
+    assert '"%ACQ_POWERSHELL%" -NoLogo -NoProfile -File "%~dp0acq.ps1" %*' in command
+
+
 def test_acq_ps1_started_otherwise_forwards_its_args(launcher_tree: Path, tmp_path: Path) -> None:
     result = _run(_via_ps1(launcher_tree, ["version", "--json", "a b"]), _env("python"), tmp_path)
     assert result.returncode == 0, result.stderr

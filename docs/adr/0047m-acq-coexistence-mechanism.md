@@ -183,6 +183,10 @@ is the authority, not this note.
 
 ## Update (2026-11-10): Windows defaults to the Python implementation
 
+**Superseded for M1 on 2026-11-28:** ADR-0053 restores Bash as the ordinary
+Windows default for the explicit Python preview. The historical update below
+records the prior decision; use `ACQ_IMPL=python` or `acq-python` for M1 Python.
+
 ADR-0048m is accepted. On Windows, `acq.cmd` and `acq.ps1` now treat an unset
 `ACQ_IMPL` as `python`, and `bash` is the explicit opt-in to the Git Bash path.
 So "default behaviour is unchanged" (Consequences) and "unset or `bash`: the

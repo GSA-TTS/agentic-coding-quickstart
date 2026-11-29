@@ -69,7 +69,7 @@ generator, not every create.
 ## Consequences
 
 - Positive: `acq create` works again on current sbx **for the Python
-  implementation** (`ACQ_IMPL=python`, the Windows default); the sbx cell oracle
+  implementation** (`ACQ_IMPL=python`, explicit during M1); the sbx cell oracle
   passes end to end; an interrupted format change on Docker's side cannot
   silently break acq's base a second time, because acq no longer consumes a
   built-in agent kit.
@@ -118,7 +118,7 @@ with the mixins it sits beside, and the collision Option 3 named does not arise.
 
 - Issue: `mogul/agentic-coding-quickstart#247`
 - Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0044m
-  (Tier-3 qualification), ADR-0048m (Windows defaults to the Python
+  (Tier-3 qualification), ADR-0048m (historical Windows Python default,
   implementation).
 - Evidence: v2 base kit validated with `sbx kit inspect --offline`; `acq create`
   and the sbx cell oracle both pass on sbx 0.51.0 with the default and the

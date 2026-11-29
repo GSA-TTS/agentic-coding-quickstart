@@ -104,21 +104,30 @@ irm https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.2.
 
 > **Installer versions:** these one-liners fetch the installers published with
 > the pinned GSA-TTS release, and the rest of this step describes them. The
-> `install.sh` and `install.ps1` in this repository are the acq v1 installers
-> instead: they install a checksum-verified release archive, support an independent
-> `SHA256SUMS` pin and opportunistic GitHub attestation verification, then report
-> sandbox prerequisites (including Windows virtualization). They offer pinned msb
-> installation only with explicit interactive consent; `--yes`/`-Yes` never
-> installs msb. They do not choose an acq package manager or install Git Bash.
+> `install.sh` and `install.ps1` in this repository are dual-channel installers:
+> the default Bash route retains stable installation behavior. Their explicit
+> pinned Python preview route installs a checksum-verified release archive, with an independent
+> `SHA256SUMS` pin and opportunistic GitHub attestation verification. The preview does not probe or install a backend, choose
+> a package manager, install Git Bash, or edit PATH.
 > See [acq v1 installers](docs/howto/acq.md#acq-v1-installers).
 >
-> **Windows with the acq v1 installer:** the installed `acq` runs the Python implementation by
-> default, with the managed Python runtime the Windows archive bundles
-> (`py-acq\runtime\python.exe`), so it needs neither Git Bash nor a system
-> Python. `ACQ_RUNTIME` (an absolute path to `python.exe`) selects an
-> IT-approved interpreter instead, and `ACQ_IMPL=bash` selects the Bash
-> implementation, which needs Git for Windows. If no interpreter qualifies, `acq`
-> stops with the remedies rather than falling back to Bash. The launcher runs
+> **Windows Python M1 preview:** a stable release installer defaults to the
+> ordinary Bash channel. To install a published Python preview, download the
+> preview installer and invoke it with its explicit published RC pin:
+>
+> ```powershell
+> .\install.ps1 -Channel python -Version 5.0.0-rc.N
+> ```
+>
+> Replace `5.0.0-rc.N` only with the preview release pin supplied in that
+> release's notes; this repository does not claim that a preview is published.
+>
+> **Windows with the M1 preview installer:** ordinary `acq` remains the Bash
+> default and needs Git for Windows. Use `acq-python` or `ACQ_IMPL=python` to
+> select the managed Python preview runtime (`py-acq\runtime\python.exe`);
+> `ACQ_RUNTIME` (an absolute path to `python.exe`) selects an IT-approved
+> interpreter instead. If no Python interpreter qualifies, the explicit preview
+> command stops with the remedies rather than falling back to Bash. The launcher runs
 > under your PowerShell execution policy, so a default Windows 11 client needs
 > `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (see
 > [First-Run Snags](#first-run-snags)). Details:

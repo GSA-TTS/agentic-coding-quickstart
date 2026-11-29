@@ -2,9 +2,9 @@
 setlocal
 
 rem acq.cmd is a thin delegate to acq.ps1, which resolves the ACQ_IMPL runtime
-rem switch (coexistence seam, ADR-0047m; Windows default, ADR-0048m): unset or
-rem `python` runs the Python implementation natively, `bash` runs the Bash `acq`
-rem via Git Bash, and any other value fails closed (exit 2). ACQ_IMPL is
+rem switch (coexistence seam, ADR-0053 M1): unset, empty, or `bash` runs the Bash `acq`
+rem via Git Bash; `python` runs the Python preview natively. Any other value
+rem fails closed (exit 2). ACQ_IMPL is
 rem inherited through the environment.
 
 set "ACQ_PS1=%~dp0acq.ps1"
