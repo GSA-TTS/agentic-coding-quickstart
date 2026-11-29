@@ -354,6 +354,37 @@ def _is_mintty_pipe_name(name: str) -> bool:
     return ("msys-" in name or "cygwin-" in name) and "-pty" in name and "-from-master" in name
 
 
+def _windows_pipe_name(handle: int) -> str:
+    """Query counted UTF-16 metadata, never pipe contents.
+
+    GetFileInformationByHandleEx excludes pipe handles. The native file-name
+    information query supports them; both lengths are byte counts, not a NUL
+    terminated string. Any incomplete result is unsafe to classify.
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class IOStatusBlock(ctypes.Structure):
+        # The first field is an NTSTATUS/pointer union, hence pointer-sized.
+        _fields_ = [("status", ctypes.c_void_p), ("information", ctypes.c_size_t)]
+
+    query = ctypes.windll.ntdll.NtQueryInformationFile
+    query.argtypes = [wintypes.HANDLE, ctypes.POINTER(IOStatusBlock), ctypes.c_void_p, wintypes.ULONG, ctypes.c_int]
+    query.restype = ctypes.c_long
+    size = 4 + 2 * 1024
+    buf = ctypes.create_string_buffer(size)
+    iosb = IOStatusBlock()
+    if query(handle, ctypes.byref(iosb), buf, size, 9) != 0 or iosb.status:  # FileNameInformation; STATUS_SUCCESS only
+        raise ValueError("pipe name inspection failed")
+    length = int.from_bytes(buf.raw[:4], "little")
+    if not length or length % 2 or not 4 + length <= iosb.information <= size:
+        raise ValueError("malformed pipe name length")
+    name = buf.raw[4 : 4 + length].decode("utf-16-le")
+    if "\x00" in name:
+        raise ValueError("malformed pipe name")
+    return name
+
+
 def _stdin_is_mintty() -> bool:
     """True when stdin is a Git Bash/mintty terminal seen through its pty pipe.
 
@@ -375,23 +406,12 @@ def _stdin_is_mintty() -> bool:
         kernel32 = ctypes.windll.kernel32
         kernel32.GetFileType.argtypes = [wintypes.HANDLE]
         kernel32.GetFileType.restype = wintypes.DWORD
-        kernel32.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
-        kernel32.GetFileInformationByHandleEx.restype = wintypes.BOOL
         kind = kernel32.GetFileType(handle)
         if kind == 1:  # FILE_TYPE_DISK: a redirected file cannot be a mintty pty
             return False
         if kind != 3:  # FILE_TYPE_PIPE; consoles already took the secure tty path
             raise ValueError("unclassified stdin handle")
-        size = 4 + 2 * 1024
-        buf = ctypes.create_string_buffer(size)
-        if not kernel32.GetFileInformationByHandleEx(handle, 2, buf, size):  # FileNameInfo
-            raise ValueError("pipe name inspection failed")
-        length = int.from_bytes(buf.raw[:4], "little")
-        if not length or length % 2 or length > size - 4:
-            raise ValueError("malformed pipe name length")
-        name = buf.raw[4 : 4 + length].decode("utf-16-le")
-        if "\x00" in name:
-            raise ValueError("malformed pipe name")
+        name = _windows_pipe_name(handle)
     except Exception:  # noqa: BLE001 - all inspection failures must refuse without quoting input
         raise SecretInputError(_UNCLASSIFIED_INPUT_HINT) from None
     return _is_mintty_pipe_name(name)

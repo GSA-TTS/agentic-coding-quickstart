@@ -17,6 +17,7 @@ from acq_py.commands import common
     ("\\cygwin-e022582115c10879-pty3-from-master", True),
     ("\\msys-1888ae32e00d56aa-pipe-0x1", False),
     ("\\Win32Pipes.0000123c.00000002", False),
+    ("\\Win32Pipes.0000123c.00000002\U0001f642", False),
 ])
 def test_windows_stdin_handle_distinguishes_terminal_from_explicit_pipe(monkeypatch, capsys, name, terminal):
     """Inspect the input handle, not the launching shell or output terminal."""
@@ -27,17 +28,24 @@ def test_windows_stdin_handle_distinguishes_terminal_from_explicit_pipe(monkeypa
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=lambda fd: 123))
 
-    def pipe_name(handle, info_class, buf, size):
-        assert (handle, info_class) == (123, 2)
+    def pipe_name(handle, iosb, buf, size, info_class):
+        assert (handle, info_class) == (123, 9)
         encoded = name.encode("utf-16-le")
-        buf.raw = len(encoded).to_bytes(4, "little") + encoded + bytes(size - 4 - len(encoded))
-        return 1
+        # FILE_NAME_INFORMATION is counted, not terminated. Garbage after the
+        # counted bytes must not be interpreted as name or missing terminator.
+        buf.raw = len(encoded).to_bytes(4, "little") + encoded + b"\xaa" * (size - 4 - len(encoded))
+        iosb._obj.information = 4 + len(encoded)
+        return 0
 
-    kernel32 = SimpleNamespace(GetFileType=lambda handle: 3, GetFileInformationByHandleEx=pipe_name)
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    def unsupported(*_a):
+        pytest.fail("GetFileInformationByHandleEx does not support pipe handles")
+
+    kernel32 = SimpleNamespace(GetFileType=lambda handle: 3, GetFileInformationByHandleEx=unsupported)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32,
+                        ntdll=SimpleNamespace(NtQueryInformationFile=pipe_name)), raising=False)
     assert common._stdin_is_mintty() is terminal
     assert kernel32.GetFileType.argtypes == [ctypes.wintypes.HANDLE]
-    assert kernel32.GetFileInformationByHandleEx.argtypes[0] is ctypes.wintypes.HANDLE
+    assert pipe_name.argtypes[0] is ctypes.wintypes.HANDLE
     if terminal:
         with pytest.raises(common.SecretInputError):
             common._read_secret_value()
@@ -88,7 +96,8 @@ def test_confirmed_terminal_uses_secure_reader_not_pipe_inspection(monkeypatch):
 
 @pytest.mark.parametrize("failure", [
     "handle", "invalid-handle", "type", "character", "name", "exception",
-    "empty", "odd", "oversized", "invalid-utf16", "nul",
+    "empty", "odd", "oversized", "invalid-utf16", "nul", "short-result", "large-result", "pending",
+    "iosb-failure", "overflow",
 ])
 def test_windows_failed_inspection_refuses_before_any_stdin_read(monkeypatch, capsys, failure):
     stream = io.StringIO("UNREAD-INPUT\n")
@@ -109,20 +118,23 @@ def test_windows_failed_inspection_refuses_before_any_stdin_read(monkeypatch, ca
             raise OSError("inspection failed")
         return -1 if failure == "invalid-handle" else 123
 
-    def pipe_name(handle, info_class, buf, size):
+    def pipe_name(handle, iosb, buf, size, info_class):
         if failure == "exception":
             raise OSError("inspection failed")
         if failure == "name":
-            return 0
+            return -1
         raw = {"empty": b"", "odd": b"x", "invalid-utf16": b"\x00\xd8", "nul": b"\x00\x00"}.get(failure, b"x\x00")
         length = size if failure == "oversized" else len(raw)
         buf.raw = length.to_bytes(4, "little") + raw + bytes(size - 4 - len(raw))
-        return 1
+        iosb._obj.information = {"short-result": 4, "large-result": size + 1}.get(failure, 4 + len(raw))
+        iosb._obj.status = 0xC0000001 if failure == "iosb-failure" else None
+        return {"pending": 0x103, "overflow": 0x80000005}.get(failure, 0)
 
     kernel32 = SimpleNamespace(GetFileType=lambda h: {"type": 0, "character": 2}.get(failure, 3),
                                GetFileInformationByHandleEx=pipe_name)
     monkeypatch.setitem(sys.modules, "msvcrt", SimpleNamespace(get_osfhandle=handle))
-    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32,
+                        ntdll=SimpleNamespace(NtQueryInformationFile=pipe_name)), raising=False)
     with pytest.raises(common.SecretInputError, match="cannot classify"):
         common._read_secret_value()
     assert stream.tell() == 0
