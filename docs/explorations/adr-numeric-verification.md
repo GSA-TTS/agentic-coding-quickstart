@@ -58,7 +58,7 @@ bodies are preserved. No adoption or new qualification is claimed.
 | Gitleaks 8.30.1 on the diff and new test, repository config, redacted output | PASS: no leaks found (diff scan approximately 736 KB). No exclusions changed. |
 | `npm run lint:md` | BLOCKED: pinned `markdownlint` package absent; no dependency install performed. |
 | `bash scripts/test-acq-bats test/bats/160-vector-runner.bats` | BLOCKED: vendored Bats absent; no submodule installation performed. |
-| `python3 -m pytest -q py-acq/tests` | Full-suite result recorded separately when available; no full pass inferred from focused results. |
+| `python3 -m pytest -q py-acq/tests` | NOT GREEN: the still-running suite emitted failures/errors near 15% progress and reached at least 30%. Final diagnostic details/counts are pending; cause is not inferred. Focused results are not a full-suite pass. |
 
 The first link checker treated a pre-existing root-relative frontmatter glob as
 a literal file. The corrected checker expands frontmatter globs from the repo
@@ -83,6 +83,13 @@ Markdown, Bats/Bash 3.2, hosted checks and native/live validation are not claime
 green. Existing tracked M1 integration work owns those final acceptance gates.
 The immutable evidence stays expired/nonancestor where it was before; a new
 source commit is not replacement live evidence.
+
+The implementation commit's SSH signature was verified with `git verify-commit`;
+the working tree was clean at handoff inspection. A provider/network interruption
+did not discard the existing mapping or change reservation evidence. The range
+check above used successful direct GitHub reads before editing, not an inference
+from connectivity failure. The outstanding full-suite run must be inspected at
+completion before claiming final acceptance.
 
 Rollback is a reviewed revert of the numeric-transition commits, restoring the
 prior filenames and consumers together. It does not undo or alter evidence.
