@@ -104,15 +104,17 @@ Source inspection and focused offline tests support the M1 front doors:
   installer bodies retain brew/npm/clone or Windows Bash routes. Homebrew and
   npm preview activation authority/content were not established here.
 
-The stable release **workflow** is not yet independent:
+The bounded follow-up restores an independent stable Bash workflow; the Python
+publisher remains held. Intel macOS support/assets are explicitly excluded from
+both channels by the operator's clarified scope.
 
 | Surface | Observed mismatch or required proof |
 |---|---|
-| `.github/workflows/release.yml` | Imported split workflow gates release-please's stable tag on Python Tier-3 and replaces main's stable asset route with the Python builder. It also retains obsolete fork-only comments. |
+| `.github/workflows/release.yml` | Restores stable Bash PR/tag/validator/assets jobs with administrator opt-in, main/4.x identity guards and no Python Tier-3/builder dependency. A separate tag phase prevents a merged major/RC manifest from bypassing the stable guard. |
 | `.github/workflows/build-assets.yml` | Unconditionally stages `package.json` version plus `-rc.0`, presently `4.2.1-rc.0`, even for signed calls. This is a nonpublished CI fixture, not the approved `5.0.0-rc.N` release identity. |
 | `scripts/assemble-release`, `scripts/gen-provenance`, `installer/assets.json` | Need one accepted source/version/channel identity and proof that every staged archive, runtime, checksum and receipt agrees. |
-| `release-please-config.json` | Stable release automation still updates Python version files; independent Bash/preview version ownership needs review. |
-| Stable Homebrew/npm/Windows assets | Restore or prove complete stable packaging, including validator wheelhouse/runtime contracts and Intel Mac Bash assets; activation is not authorized. |
+| `release-please-config.json` | Stable automation no longer updates Python version files. Manual preview version/publisher ownership still needs a separately scoped strict input contract. |
+| Stable Homebrew/npm/Windows assets | Four-platform stable wheelhouses and Windows Bash/embedded-validator payload are restored and exercised with offline fixtures. Native acceptance and activation remain unproved; Intel Mac assets are not required. |
 
 The existing breaking integration title is historical intent, not a safe M1
 squash classification. A non-breaking M1 title is justified only after ordinary
@@ -169,7 +171,9 @@ validation, complete Bats and Bash 3.2 matrices, vector aggregate with all shard
 evidence, pinned Ruff/mypy/Bandit and aggregate coverage, Windows launcher/runtime
 checks, native Apple Silicon pytest/install, and packaged offline identity and
 completeness. Treat skips and fixtures distinctly from native live evidence.
-Resolve the executable-manifest failure before claiming these gates pass.
+The executable-manifest failure was repaired by signed increment
+`f65d127d79abf4b7e161330dc64e1abf431ff31e`; rerun the full hosted gates before
+claiming combined acceptance.
 
 After separately approved opt-in merge, collect source-and-byte-bound native
 install/upgrade/backout and live backend transcripts on claimed cells from the
@@ -179,3 +183,51 @@ behavior/surface change requires renewed checks and applicable evidence.
 
 This author's second-pass diff review is self-review of bounded cleanup, not
 independent approval of the 689-path candidate import measured before cleanup.
+
+## Authorized follow-up increments
+
+The executable inventory repair preceded release work: the validator and literal
+Bats fixture now include `scripts/test-py-acq-sharded`, with the count assertion
+updated to 37. The tracked-index completeness regression is unchanged. The
+omission comparison failed before the repair and passes afterward; a real
+temporary Git fixture passes with 37 entries and rejects a staged `100644`
+runner. ShellCheck and diff hygiene pass. Independent read-only review by agent
+`8defe10d-cfde-49db-94a5-7b8ab4d48916` caught the stale fixture/count before
+delivery and found no remaining blockers after repair. Full Bats execution is
+blocked locally by absent vendored dependencies.
+
+Release separation uses the existing stable main asset contract, excluding Intel
+Mac. Workflow regressions execute main/4.x identity refusal and real offline
+stable packaging with synthetic wheelhouse/runtime bytes; they do not publish,
+contact backends or certify native installs. The initial coupling/guard tests
+failed against the old workflow and passed after separation. A local missing
+`zip` executable prompted using the standard-library ZIP writer for packaging,
+not installing a dependency. Existing optional Python signing scaffold stays
+inactive; the stable workflow does not call it. Python fixture `rc.0` identity
+is not promoted to publishable `5.0.0-rc.N` input.
+
+**Held decisions remain:** strict manual preview publisher/source/version/bytes
+contract, publication/signing activation, administrator Tier-3 required-check
+policy, ADR numbering/status transition and evidence-ledger custody. The
+unchanged Python Tier-3 failure remains visible. No unrelated branches, default
+flip, main merge, push or PR mutations are included.
+
+Independent release review identified historical breaking commit
+`91fc86c8` as a possible source of a major release-please proposal. The stable
+guard refuses a merged non-4.x manifest; it does not rewrite that history or
+choose an override. Maintainers must explicitly choose final integration
+classification or a stable-version override before expecting automated Bash
+4.x delivery. This is a governance blocker, not authority to activate releases.
+
+Follow-up verification: 99 focused release-workflow/installer/preview tests
+passed (18 workflow cases), including real offline stable packaging and
+checksum verification with synthetic inputs. Ruff, installer syntax, diff
+hygiene and changed-document local paths passed. Independent exact-diff reviewer
+`46b3160e-231e-4b4a-b803-410228f48600` reran 52 workflow/install tests and
+negative mutations for widened major-version guards, missing manifest checks,
+matrix/runtime/hash/permission/credential/attestation changes. All requested
+mutations were detected after strengthening the tests; no remaining source
+blockers were reported. Historical major-version classification remains a human
+blocker. Full hosted gates, Markdown dependencies, real signing/publication and
+native qualification remain unexecuted here. The earlier table records the
+initial audit, not the status of these later repaired increments.

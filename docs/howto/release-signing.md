@@ -1,9 +1,9 @@
 ---
 title: "Release signing setup"
-description: "Optional Sigstore, Windows Authenticode, and macOS codesign/notarization variables and secrets for release.yml"
+description: "Inactive preview signing scaffold and separately approved publication prerequisites"
 status: canonical
 tier: 2
-last_updated: "2026-11-12"
+last_updated: "2026-11-30"
 audience: "maintainers"
 keywords: ["release", "signing", "sigstore", "cosign", "authenticode", "codesign", "notarization"]
 related_files: [".github/workflows/release.yml", ".github/workflows/build-assets.yml", "docs/adr/0050m-release-signing-scaffolding.md", "docs/howto/release-gate-setup.md"]
@@ -13,19 +13,28 @@ review_cycle: "quarterly"
 
 # Release signing setup
 
-ADR-0050m adds optional signing to the release path. Releases still require
-`ENABLE_RELEASES=true` and a release-please-created tag. The fork leaves signing
-disabled. Set the following repository variables and Actions secrets in Settings
-> Secrets and variables > Actions. Never put credential values in source or logs.
+ADR-0050m records an optional signing scaffold. ADR-0053 now separates the
+stable Bash workflow from the Python builder: `release.yml` no longer calls
+the preview signing scaffold or a Sigstore publisher. `build-assets.yml`
+retains optional Windows/macOS signing steps for separately authorized trusted
+calls, but produces nonpublished fixture artifacts. No signing or publication
+activation is authorized by this guide or the bounded M1 separation.
+
+The following is an activation reference for a future separately reviewed
+preview publisher, not instructions to set variables/secrets now. That publisher
+must require explicit `5.0.0-rc.N`, accepted-main source, exact hashes and current
+evidence before releasing bytes. Never put credential values in source or logs.
 
 ## Sigstore keyless (every platform)
 
-Set variable `ENABLE_COSIGN_SIGNING` to `true`. No secrets are required. The publish
-job uses GitHub's OIDC identity (`id-token: write`) and cosign v3.1.4 to sign
+The removed historical publish scaffold used variable `ENABLE_COSIGN_SIGNING`,
+GitHub's OIDC identity (`id-token: write`) and cosign v3.1.4 to sign
 `SHA256SUMS`, publishing `SHA256SUMS.sigstore.json`. The checksums enumerate all
-payload assets, including standalone validator wheelhouses, and therefore cover
+payload assets, including standalone validator wheelhouses, and therefore covered
 their bytes transitively. Supplier digest pins protect runtime inputs; GitHub
-attestations cover every published file, including the checksum file and bundle.
+attestations cover published files. The stable workflow currently attests its
+Bash assets but does not create this Sigstore bundle; a preview publisher must
+reintroduce and verify its own reviewed signing identity before activation.
 
 Verify the workflow identity and issuer, then verify the payload checksums:
 

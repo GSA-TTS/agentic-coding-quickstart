@@ -587,10 +587,11 @@ Bash's stable 4.x release line remains independent. Python previews use manually
 authorized `v5.0.0-rc.N` releases from accepted `main` revisions; merging code or
 passing offline checks does not authorize publication.
 
-The checked-in `release.yml` still couples release-please's tag path to the
-Python Tier-3 gate and Python asset builder. Administrators must reconcile that
-route with the approved independent Bash line before enabling publication; a
-red Python gate must remain visible without becoming a Bash release gate. See
+The checked-in `release.yml` separates Bash's guarded main/4.x PR, tag and
+stable asset path from the Python builder and Tier-3 evidence. The Python
+builder remains nonpublishing `rc.0` fixture infrastructure, not a real preview
+publisher. Administrator activation, manual RC inputs and required-check policy
+remain separately gated. Intel Mac support/assets are not required. See
 [release gate setup](docs/howto/release-gate-setup.md).
 
 The release-please version-management contract is:

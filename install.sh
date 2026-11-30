@@ -1446,7 +1446,7 @@ if [ "$acq_channel" = bash ]; then acq_stable_args "$@"; exit $?; fi
 
 # release-please updates this version in release PRs. Release automation publishes
 # an install.sh asset for each release; the version pins the release it installs.
-DEFAULT_VERSION="0.1.0" # x-release-please-version
+DEFAULT_VERSION="0.1.0" # Preview requires an explicit RC pin; stable automation does not own this fallback.
 
 RELEASE_BASE_URL="https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download"
 SHA256SUMS_NAME="SHA256SUMS"

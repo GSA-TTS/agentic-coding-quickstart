@@ -59,11 +59,11 @@ evidence, not relabeling old transcripts or rewriting ledger assertions.
   offline on Linux and Windows. On pull requests it runs as a dry run
   (uploading workflow artifacts only, cross-building `macos-arm64` on Linux
   because Apple-silicon runners did not start on the fork);
-  `.github/workflows/release.yml` currently calls it at the release-please tag
-  with `sign: true`, runs secret-gated signing, attests `dist`, and publishes
-  that set. This is not yet ADR-0053's independent Bash stable/manual Python RC
-  routing. Administrators must reconcile the release path before activation
-  (ADR-0042m, ADR-0050m, ADR-0053).
+  It remains nonpublishing fixture infrastructure, not a `5.0.0-rc.N` publisher.
+  `.github/workflows/release.yml` independently assembles Bash stable installer,
+  Windows ZIP and validator-wheelhouse assets after a main/4.x guarded tag.
+  Neither route requires Intel Mac assets. Preview publisher inputs, signing and
+  activation require separate authorization (ADR-0042m, ADR-0050m, ADR-0053).
 
 ## Suggested review order
 
@@ -149,9 +149,9 @@ record; sibling fork decisions are cited in the records themselves.
 
 ## CI and administration assumptions
 
-The following describes the current workflow, not approved channel separation.
-`vars.ENABLE_RELEASES == 'true'` directly gates `Release PR` and
-`Tier-3 release gate (release)`; `Release Tag` and asset jobs depend on them.
+`vars.ENABLE_RELEASES == 'true'` and `refs/heads/main` gate the stable Bash
+`Release PR` phase; its matching stable 4.x identity check precedes the tag job
+and Bash-only assets. The Python builder and Tier-3 gate are not dependencies.
 `secrets.RELEASE_PLEASE_TOKEN` is optional and falls back to `github.token`.
 Actions must be allowed to open PRs, and release PRs must reliably receive
 checks before a maintainer makes those checks required. No repository settings
@@ -171,13 +171,13 @@ upstream policy, not an enforced required-check list:
 | `Conventional Commit Title` | PR title validation |
 | `Tier-3 release gate` | Ledger check on PRs, main pushes and weekly runs |
 
-The release workflow separately uses `Tier-3 release gate (release)` before
-creating a tag. A PR uses the base branch's qualification rules; changing the
-gate and satisfying it are separate reviews. ADR-0053 allows opt-in-safe merging
-before accepted-main evidence, but the current PR check is still red. The
-administrator must explicitly reconcile required-check policy with that
-sequencing, retaining a visible blocking gate for Python publication and an
-independent Bash release path. A prerelease label does not waive qualification.
+The unchanged Tier-3 PR workflow uses the base branch's qualification rules;
+changing the gate and satisfying it are separate reviews. ADR-0053 allows
+opt-in-safe merging before accepted-main evidence, but the current PR check is
+still red. The administrator must explicitly reconcile required-check policy
+with that sequencing, retaining a visible blocking gate for Python publication.
+A prerelease label does not waive qualification. The stable Bash release route
+is independent; the manual Python publisher remains separately held.
 
 [CODEOWNERS](../.github/CODEOWNERS) has ten entries: `*` names
 `@GSA-TTS/agentic-coding-team`; each of `/.github/workflows/`, `/AGENTS.md`,
