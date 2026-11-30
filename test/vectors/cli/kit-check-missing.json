@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-check-missing",
-  "oracle": "ADR-0038m §kit check exit semantics: exit 1 (sandbox_not_found) for a missing sandbox",
+  "oracle": "ADR-0056 §kit check exit semantics: exit 1 (sandbox_not_found) for a missing sandbox",
   "tier": 1,
   "backend": null,
   "platform": "any",

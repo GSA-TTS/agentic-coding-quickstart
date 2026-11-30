@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "negative/isolation-offline",
-  "oracle": "ADR-0043m isolation fail-closed: offline=false is refused by the runner",
+  "oracle": "ADR-0061 isolation fail-closed: offline=false is refused by the runner",
   "tier": 1,
   "backend": null,
   "platform": "any",

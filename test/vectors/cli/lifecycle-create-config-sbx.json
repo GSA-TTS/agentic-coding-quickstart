@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-create-config-sbx",
-  "oracle": "spec backend seam / ADR-0038m §config precedence: with both backends installed and no flag or env, the backend persisted by `backend set` (config.yaml backend: sbx) outranks the msb auto-detect default (sbx's own table holds a usai key: the default provider kit is selected, and acq refuses a create whose provider key sbx cannot inject)",
+  "oracle": "spec backend seam / ADR-0056 §config precedence: with both backends installed and no flag or env, the backend persisted by `backend set` (config.yaml backend: sbx) outranks the msb auto-detect default (sbx's own table holds a usai key: the default provider kit is selected, and acq refuses a create whose provider key sbx cannot inject)",
   "tier": 1,
   "backend": null,
   "platform": "any",

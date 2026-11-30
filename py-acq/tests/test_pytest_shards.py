@@ -1,4 +1,4 @@
-"""Real collection and fail-closed CI aggregation contracts (ADR-0054m)."""
+"""Real collection and fail-closed CI aggregation contracts (ADR-0072)."""
 
 from __future__ import annotations
 

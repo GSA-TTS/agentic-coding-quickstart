@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/start-sbx-unsupported",
-  "oracle": "ADR-0040m start is an msb-only capability: on sbx (which declares it unsupported) acq start fails closed with unsupported_capability and points to acq run, instead of forwarding to the backend",
+  "oracle": "ADR-0058 start is an msb-only capability: on sbx (which declares it unsupported) acq start fails closed with unsupported_capability and points to acq run, instead of forwarding to the backend",
   "tier": 1,
   "backend": null,
   "platform": "any",

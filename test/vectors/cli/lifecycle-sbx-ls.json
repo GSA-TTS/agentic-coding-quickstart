@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-sbx-ls",
-  "oracle": "ADR-0038m §2 ls required data against the sbx backend: sandboxes with name/backend/state",
+  "oracle": "ADR-0056 §2 ls required data against the sbx backend: sandboxes with name/backend/state",
   "tier": 1,
   "backend": null,
   "platform": "any",

@@ -35,7 +35,7 @@ Built-in bundle
     verify the bundled files against it (package data carries no file modes, and
     ``files[].mode`` sets the in-guest mode), though ``refresh-kitbundle
     --check`` compares it with the pinned tree. acq never fetches a built-in kit
-    during ordinary operation (ADR-0042m).
+    during ordinary operation (ADR-0060).
 
 Selection
     :func:`select_kits` mirrors Bash ``_build_kit_list`` and

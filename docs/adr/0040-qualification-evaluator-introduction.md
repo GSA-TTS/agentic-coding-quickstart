@@ -13,10 +13,13 @@ category: development-process
 ## Context and Problem Statement
 
 The Python CLI integration needs an evaluator already reviewed on the base
-branch, so a candidate cannot relax its own qualification rules. The imported
-code referred to a broader ADR-0044m that is not present in this checkout. This
-scoped decision governs the evaluator foundation here; it does not adopt or
-activate that broader integration. Import provenance is in
+branch, so a candidate cannot relax its own qualification rules. At the separate
+evaluator introduction, the broader qualification decision was absent from that
+scoped checkout. The integrated checkout now includes
+[ADR-0062](0062-live-cross-platform-qualification-matrix-and-transcript.md).
+This record governs the evaluator foundation; its historical absence statement
+does not describe the integrated tree, and inclusion does not adopt or activate
+the broader integration. Import provenance is in
 [BOOTSTRAP.md](../../qualification/BOOTSTRAP.md).
 
 ## Decision

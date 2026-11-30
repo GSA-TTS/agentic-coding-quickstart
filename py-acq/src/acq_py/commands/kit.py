@@ -56,7 +56,7 @@ def run_kit_list(emit_json: bool) -> int:
 
 
 def run_kit_validate(parsed, emit_json: bool) -> int:
-    """``acq kit validate PATH`` — validity + coded findings (ADR-0038m §2).
+    """``acq kit validate PATH`` — validity + coded findings (ADR-0056 §2).
 
     A readable kit (valid or not) is a successful query answer (exit 0): validity
     and the coded findings are the result data. A kit that cannot be read at all —
@@ -101,7 +101,7 @@ def run_kit_apply(parsed, emit_json: bool, backend_override: str | None) -> int:
             "kit apply",
             errors.UNSUPPORTED,
             f"kit apply is not supported on the {backend} backend",
-            "use a backend that supports kit-apply (ADR-0040m)",
+            "use a backend that supports kit-apply (ADR-0058)",
             emit_json,
         )
     name = parsed.name
@@ -253,7 +253,7 @@ def _print_kit_check_human(data: dict) -> None:
 def run_kit_check(parsed, emit_json: bool, backend_override: str | None) -> int:
     """``acq kit check SANDBOX`` — read-only currency report (ADR-0016).
 
-    Exit 0 for current/stale/unknown; exit 1 for a missing sandbox (ADR-0038m).
+    Exit 0 for current/stale/unknown; exit 1 for a missing sandbox (ADR-0056).
     """
     backend, exit_code = common._resolve_backend_for_mutation(
         backend_override, emit_json, "kit check", domain="kit inspection"
@@ -281,10 +281,10 @@ def run_kit_check(parsed, emit_json: bool, backend_override: str | None) -> int:
 def run_kit_update(parsed, emit_json: bool, backend_override: str | None) -> int:
     """``acq kit update SANDBOX [--yes]`` — consented in-place reapply of the kit bundle.
 
-    Consent (ADR-0038m §46): ``--yes``, or a TTY prompt; non-interactive runs
+    Consent (ADR-0056 §46): ``--yes``, or a TTY prompt; non-interactive runs
     without ``--yes`` refuse. The reapply (Bash ``acq_bundle_reapply``) reruns
     every selected kit with installs forced, under the lifecycle lock, and
-    records ``applied_ref`` only when every kit applied (ADR-0038m §3). The
+    records ``applied_ref`` only when every kit applied (ADR-0056 §3). The
     guest is never recreated.
     """
     backend, exit_code = common._resolve_backend_for_mutation(
@@ -313,7 +313,7 @@ def run_kit_update(parsed, emit_json: bool, backend_override: str | None) -> int
     if not common._supports(backend, "kit-apply"):
         return common._operational_failure(
             "kit update", errors.UNSUPPORTED, f"kit reapply is not supported on the {backend} backend",
-            "use a backend that supports kit-apply (ADR-0040m)", emit_json,
+            "use a backend that supports kit-apply (ADR-0058)", emit_json,
         )
     if not parsed.yes:
         declined = _kit_update_consent(name, backend, emit_json)
@@ -540,7 +540,7 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
         )
     # sbx-only: revoke the source from sbx's kit.allowedSources BEFORE the host
     # record is dropped, so a failed revocation never strands a trusted source the
-    # backend still fetches from (ADR-0040m ``kit_source_revoked``). The owner
+    # backend still fetches from (ADR-0058 ``kit_source_revoked``). The owner
     # prefix is kept while the control plane, another registered source or an
     # ACQ_EXTRA_KIT_SOURCES grant still needs it (sbx.kit_source_revoked). Revocation
     # fires on the RESOLVED active backend (--backend flag → ACQ_BACKEND env →

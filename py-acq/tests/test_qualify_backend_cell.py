@@ -1,4 +1,4 @@
-"""Tier-2 tests for the committed cell oracle, ``scripts/qualify-backend-cell`` (ADR-0044m).
+"""Tier-2 tests for the committed cell oracle, ``scripts/qualify-backend-cell`` (ADR-0062).
 
 Offline. The oracle's checks run against an injected fake backend that is fully
 compliant by default and breaks one control per test; the script itself also runs
@@ -274,7 +274,7 @@ def test_a_compliant_backend_passes(tmp_path, backend, capsys):
 
 @pytest.mark.parametrize("backend", ["msb", "sbx"])
 def test_the_cell_does_not_pin_an_image_so_acq_uses_its_default(tmp_path, backend, capsys):
-    """No ``--image``: the cell creates from acq's own default base image (ADR-0051m)."""
+    """No ``--image``: the cell creates from acq's own default base image (ADR-0069)."""
     c, fake, _raw = cell(tmp_path, backend)
     assert c.run() == 0, capsys.readouterr().err
     create = next(call for call in fake.calls if call[2] == "create")

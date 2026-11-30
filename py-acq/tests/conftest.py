@@ -1,7 +1,7 @@
 """Shared fixtures for the pytest vector runner.
 
 The CLI-under-test is driven as a subprocess (contract evidence is subprocess-only,
-ADR-0039m). ``PYTHONPATH`` is extended here so both the in-process imports and the
+ADR-0057). ``PYTHONPATH`` is extended here so both the in-process imports and the
 subprocess ``python -m acq_py`` resolve the package without an installed copy.
 """
 

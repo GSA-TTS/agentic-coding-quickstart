@@ -626,7 +626,7 @@ def base_sandbox_spec(image: str) -> str:
     acq hands sbx this kit as the first positional instead of a built-in agent, so a
     create does not depend on Docker's own shell/agent kits or their format. It is
     emitted as sbx-v2 to match the translated mixins, because sbx refuses to mix kit
-    formats in one sandbox (ADR-0051m).
+    formats in one sandbox (ADR-0069).
     """
     description = (
         "acq's base sandbox: a plain bash workload on acq's own pinned image, supplied "
@@ -710,7 +710,7 @@ def prepare(kits: Iterable[Kit], image: str) -> CreateKits:
     """The base kit and every ``--kit`` flag for a create: the kits in order, the git identity kit, then the barrier.
 
     ``image`` is the base kit's image (acq's pinned default or an ``--image`` override),
-    so the sandbox is not composed from a built-in sbx agent kit (ADR-0051m). Raises
+    so the sandbox is not composed from a built-in sbx agent kit (ADR-0069). Raises
     :class:`KitTranslateError`: a kit that cannot be prepared stops the create.
     """
     flags: list[str] = []

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-tmpdir",
-  "oracle": "ADR-0043m normalisation transform: tmpdir (temporary directory path)",
+  "oracle": "ADR-0061 normalisation transform: tmpdir (temporary directory path)",
   "tier": 1,
   "backend": null,
   "platform": "any",

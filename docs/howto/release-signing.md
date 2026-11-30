@@ -6,14 +6,14 @@ tier: 2
 last_updated: "2026-11-30"
 audience: "maintainers"
 keywords: ["release", "signing", "sigstore", "cosign", "authenticode", "codesign", "notarization"]
-related_files: [".github/workflows/release.yml", ".github/workflows/build-assets.yml", "docs/adr/0050m-release-signing-scaffolding.md", "docs/howto/release-gate-setup.md"]
+related_files: [".github/workflows/release.yml", ".github/workflows/build-assets.yml", "docs/adr/0068-release-signing-scaffolding.md", "docs/howto/release-gate-setup.md"]
 load_priority: "on-demand"
 review_cycle: "quarterly"
 ---
 
 # Release signing setup
 
-ADR-0050m records an optional signing scaffold. ADR-0053 now separates the
+ADR-0068 records an optional signing scaffold. ADR-0053 now separates the
 stable Bash workflow from the Python builder: `release.yml` no longer calls
 the preview signing scaffold or a Sigstore publisher. `build-assets.yml`
 retains optional Windows/macOS signing steps for separately authorized trusted

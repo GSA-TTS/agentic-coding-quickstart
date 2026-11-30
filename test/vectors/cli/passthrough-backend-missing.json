@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-backend-missing",
-  "oracle": "ADR-0038m §1 passthrough: a forwarded verb whose backend CLI cannot be run fails with backend_not_found (exit 1, envelope under --json) and no forwarding notice",
+  "oracle": "ADR-0056 §1 passthrough: a forwarded verb whose backend CLI cannot be run fails with backend_not_found (exit 1, envelope under --json) and no forwarding notice",
   "tier": 1,
   "backend": null,
   "platform": "any",

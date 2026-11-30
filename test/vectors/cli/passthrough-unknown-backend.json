@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-unknown-backend",
-  "oracle": "ADR-0038m §1 passthrough: an unknown --backend value is a usage error (exit 2), matching the other verbs, not a traceback",
+  "oracle": "ADR-0056 §1 passthrough: an unknown --backend value is a usage error (exit 2), matching the other verbs, not a traceback",
   "tier": 1,
   "backend": null,
   "platform": "any",

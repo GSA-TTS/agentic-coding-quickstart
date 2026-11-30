@@ -99,7 +99,7 @@ export ACQ_BACKEND=sbx
   or `opencode` on SBX, or `--backend msb` with an image that already supplies
   your unbundled agent; MSB does not install that agent for you. Existing SBX
   sandbox reattach is unchanged. See
-  [ADR-0051m](adr/0051m-sbx-base-kit-is-acq-owned.md) and
+  [ADR-0069](adr/0069-sbx-base-kit-is-acq-owned.md) and
   [failure mode 99](KNOWN_FAILURE_MODES.md#99-sbx-v3-built-in-agent-kits-break-creates-under-the-bash-implementation).
   Offline orchestration tests establish refusal and argv selection, not live
   backend qualification. No new live qualification is claimed for these paths.

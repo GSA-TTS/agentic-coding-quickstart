@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/github-scope-sbx",
-  "oracle": "ADR-0013 / ADR-0040m github-scope on the sbx backend: with a one-owner workspace the token is stored for that sandbox only (sbx secret set --sandbox), never globally and never in output",
+  "oracle": "ADR-0013 / ADR-0058 github-scope on the sbx backend: with a one-owner workspace the token is stored for that sandbox only (sbx secret set --sandbox), never globally and never in output",
   "tier": 1,
   "backend": null,
   "platform": "any",

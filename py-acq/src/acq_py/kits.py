@@ -1,4 +1,4 @@
-"""Kit-source registry, kit provenance, and kit inspection (ADR-0038m §kit).
+"""Kit-source registry, kit provenance, and kit inspection (ADR-0056 §kit).
 
 This is the kit-source registry + kit-inspection layer only. It owns:
 
@@ -7,22 +7,22 @@ This is the kit-source registry + kit-inspection layer only. It owns:
   validator that are acq's trust anchor (ADR-0016, ADR-0030);
 * the host-side **trusted kit-source registry** — orchestrator-owned records,
   one per repository, each carrying its own state-schema marker and pinned to a
-  full SHA (ADR-0041m host-authoritative state rules);
+  full SHA (ADR-0059 host-authoritative state rules);
 * the host-side per-sandbox **bundle provenance** record that powers
   ``kit check``/``kit update`` (ADR-0016: host-side, exact-ref currency);
 * the offline **provider-kit discovery seam** so ``kit-source ls`` can report a
-  deterministic ``discovery_status`` without network (ADR-0038m §48 explicit
+  deterministic ``discovery_status`` without network (ADR-0056 §48 explicit
   best-effort discovery status);
-* minimal structural **kit validation** (ADR-0038m §kit validate);
+* minimal structural **kit validation** (ADR-0056 §kit validate);
 * the **built-in agent-kit registry** (ADR-0030) — the declared entrypoint of
   each built-in agent kit, plus the host-authoritative per-sandbox applied-kit
   record that makes ``kit apply`` idempotent and re-runnable.
 
 This module never executes kit code (on the host or in the guest): the msb
 adapter's kit engine (``kit_msb``) applies the bundled kits in-guest via the
-``kit-apply`` capability (ADR-0040m).
+``kit-apply`` capability (ADR-0058).
 
-Trusted-source policy (ADR-0030 §"Agent kit inference", ADR-0038m §46 "durable
+Trusted-source policy (ADR-0030 §"Agent kit inference", ADR-0056 §46 "durable
 trust is repository-granular"): only the built-in bundle participates in implicit
 agent-kit selection; team/personal kit sources are never matched by agent name.
 Nothing here resolves an agent to a kit, so that policy is satisfied by
@@ -56,7 +56,7 @@ class KitSpecError(Exception):
 # ---------------------------------------------------------------------------
 # Pinned control plane (the trust anchor; ADR-0016, ADR-0030).
 # ---------------------------------------------------------------------------
-# The ref is a full 40-char SHA, never a mutable branch or tag (ADR-0038m §46).
+# The ref is a full 40-char SHA, never a mutable branch or tag (ADR-0056 §46).
 # TODO(quarterly): a real, reproducible pin re-reviewed on the quarterly cadence
 # (ADR-0030), sourced from the pinned patterns release.
 CONTROL_PLANE_REPO = "github.com/GSA-TTS/agentic-coding-patterns"
@@ -98,7 +98,7 @@ AGENT_KIT_NAMES = tuple(AGENT_KITS)
 # Kit network egress (ADR-0018, ADR-0030 "Egress and kit conflicts"). Each
 # built-in kit's ``caps.network.allow`` list, copied verbatim from its pinned
 # ``spec.yaml`` at ``KIT_NETWORK_ALLOW_REF``. acq never fetches a kit source
-# during ordinary operation (ADR-0042m offline), so the create-time egress
+# during ordinary operation (ADR-0060 offline), so the create-time egress
 # allowlist is data held here rather than read from a fetched kit. The packaged
 # kit bundle (``kitspec.bundle_network_allow``) carries the same specs, and
 # tests/test_kitspec.py fails when this table and the bundle disagree. The msb
@@ -153,7 +153,7 @@ def agent_kit_entrypoint(name: str) -> str:
     return AGENT_KITS[name]
 
 
-# State-schema version of the records this module writes (ADR-0041m). Distinct
+# State-schema version of the records this module writes (ADR-0059). Distinct
 # from the sandbox-record schema in ``state.py`` and from the structured-output
 # ``schema_version`` in ``envelope.py``: each record TYPE carries its own marker.
 KIT_SCHEMA = 1
@@ -179,7 +179,7 @@ _DIR_RE = re.compile(r"[A-Za-z0-9._/-]+")
 # key applies to any repository not otherwise named. Without the seam, only the
 # control plane is "reachable" (its provider kits are statically known); every
 # other source is "unreachable" because ordinary operation never fetches a kit
-# source (ADR-0042m offline).
+# source (ADR-0060 offline).
 DISCOVERY_ENV = "ACQ_KIT_SOURCE_DISCOVERY"
 
 # Registry seed seam (internal test seam, never a secret, never written to
@@ -207,7 +207,7 @@ def is_full_ref(ref: str) -> bool:
     """True when ``ref`` is a full immutable SHA (40 or 64 hex chars).
 
     A branch, tag, abbreviated SHA, or anything else is a mutable ref and is
-    refused (ADR-0038m §46 "kits use immutable full refs").
+    refused (ADR-0056 §46 "kits use immutable full refs").
     """
     return bool(_FULL_SHA1_RE.fullmatch(ref) or _FULL_SHA256_RE.fullmatch(ref))
 
@@ -274,7 +274,7 @@ def normalize_dir(value: str | None) -> str | None:
 
 
 def control_plane_ref() -> str:
-    """The fetchable pinned control-plane kit ref (ADR-0038m §kit list)."""
+    """The fetchable pinned control-plane kit ref (ADR-0056 §kit list)."""
     return f"git+https://{CONTROL_PLANE_REPO}.git#ref={CONTROL_PLANE_REF}&dir={CONTROL_PLANE_DIR}"
 
 
@@ -417,7 +417,7 @@ def input_ref_problem() -> str | None:
 
 
 def kit_list_data() -> dict:
-    """Assemble the ``kit list`` required result data (ADR-0038m §2).
+    """Assemble the ``kit list`` required result data (ADR-0056 §2).
 
     Reports the control-plane ref and the effective ``built_in``/``provider``/
     ``extra`` sets. Only the built-in bundle participates in implicit agent-kit
@@ -432,7 +432,7 @@ def kit_list_data() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Host-side record storage (ADR-0041m: orchestrator-owned, schema-versioned).
+# Host-side record storage (ADR-0059: orchestrator-owned, schema-versioned).
 # ---------------------------------------------------------------------------
 
 _SAFE_RE = re.compile(r"[^A-Za-z0-9._-]")
@@ -467,7 +467,7 @@ def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
 
     Returns the record when its ``schema`` is exactly :data:`KIT_SCHEMA`. With
     ``strict=True`` a newer/unknown schema or unparseable content raises
-    :class:`state.StateSchemaError` (fail closed, ADR-0041m); with ``strict=False``
+    :class:`state.StateSchemaError` (fail closed, ADR-0059); with ``strict=False``
     it returns ``None`` so a read-only diagnostic skips rather than misreads.
     """
     try:
@@ -669,7 +669,7 @@ def discover_provider_kits(repository: str) -> tuple[str, list[str]]:
     The control plane's provider kits are statically known (``usai-provider`` is
     part of the shipped bundle, ADR-0030), so it is always ``reachable`` without a
     network call. Every other source is ``unreachable`` by default (ordinary
-    operation never fetches a kit source, ADR-0042m); the ``ACQ_KIT_SOURCE_DISCOVERY``
+    operation never fetches a kit source, ADR-0060); the ``ACQ_KIT_SOURCE_DISCOVERY``
     seam maps a repository to a deterministic kit list so contract vectors can
     force ``reachable`` without network.
     """
@@ -691,7 +691,7 @@ def discover_provider_kits(repository: str) -> tuple[str, list[str]]:
 
 
 def kit_source_ls_data() -> dict:
-    """Assemble the ``kit-source ls`` required result data (ADR-0038m §2).
+    """Assemble the ``kit-source ls`` required result data (ADR-0056 §2).
 
     Each source reports ``repository``/``ref``/``directory``/``provider_kits`` and
     an explicit ``discovery_status``. Discovery is best-effort: an unreachable
@@ -862,7 +862,7 @@ def provenance_write(backend: str, sandbox: str, *, applied: bool = True) -> dic
 
     ``applied_ref`` is the only currency signal ``kit check`` reads. Callers
     record it only after every built-in kit applied in full (create, run and
-    ``kit update``), never on a partial apply (ADR-0038m §3). A create whose
+    ``kit update``), never on a partial apply (ADR-0056 §3). A create whose
     kits did not all apply passes ``applied=False``: the record then carries
     only the provider selection, so later verbs still honour it.
     """
@@ -964,7 +964,7 @@ KIT_APPLIED_SEED_ENV = "ACQ_KIT_APPLIED_SEED"
 def kit_applied_read(backend: str, sandbox: str) -> dict | None:
     """Read a sandbox's applied agent kit (lenient; absent reads ``None``).
 
-    The record is host-authoritative (ADR-0041m): acq never trusts guest-writable
+    The record is host-authoritative (ADR-0059): acq never trusts guest-writable
     state to decide whether an install already happened. A missing/unreadable
     record reads ``None`` (so a re-apply re-runs the idempotent install).
     """
@@ -988,10 +988,10 @@ def kit_applied_read(backend: str, sandbox: str) -> dict | None:
 
 
 def kit_applied_write(backend: str, sandbox: str, kit: str, entrypoint: str) -> dict:
-    """Record a successful agent-kit apply (host-authoritative, ADR-0041m).
+    """Record a successful agent-kit apply (host-authoritative, ADR-0059).
 
     Written only after the backend reports the in-guest install succeeded
-    (ADR-0038m §3 drops false partial success). The kit name and entrypoint are
+    (ADR-0056 §3 drops false partial success). The kit name and entrypoint are
     non-secret; the install argv carries no credential and is never stored here.
     """
     doc = {
@@ -1034,7 +1034,7 @@ def kit_applied_remove(backend: str, sandbox: str) -> None:
 
 
 def kit_check_data(backend: str, sandbox: str) -> dict:
-    """Assemble the ``kit check`` required result data (ADR-0038m §2)."""
+    """Assemble the ``kit check`` required result data (ADR-0056 §2)."""
     rec = provenance_read(backend, sandbox)
     return {
         "sandbox": sandbox,
@@ -1046,7 +1046,7 @@ def kit_check_data(backend: str, sandbox: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Minimal structural kit validation (ADR-0038m §kit validate).
+# Minimal structural kit validation (ADR-0056 §kit validate).
 # ---------------------------------------------------------------------------
 
 def _finding(code: str, message: str, remediation: str | None = None) -> dict:

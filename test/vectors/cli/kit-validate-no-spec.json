@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-validate-no-spec",
-  "oracle": "ADR-0038m §1 kit validate fails closed (validation_failed) on a directory without a spec.yaml",
+  "oracle": "ADR-0056 §1 kit validate fails closed (validation_failed) on a directory without a spec.yaml",
   "tier": 1,
   "backend": null,
   "platform": "any",

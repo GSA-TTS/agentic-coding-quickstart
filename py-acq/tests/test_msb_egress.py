@@ -1,6 +1,6 @@
-"""Tier-2 tests for the msb create-time egress policy (ADR-0018, ADR-0019, ADR-0038m §46).
+"""Tier-2 tests for the msb create-time egress policy (ADR-0018, ADR-0019, ADR-0056 §46).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` in-process against
+Non-contract evidence (ADR-0057): these drive ``cli.main`` in-process against
 the deterministic ``__stub__`` msb and record the argv the adapter hands to the
 backend, so they prove which flags are emitted and that a policy acq cannot
 compute refuses the create before msb runs. Enforcement itself (a blocked host

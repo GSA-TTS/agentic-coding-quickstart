@@ -1,11 +1,11 @@
 """CLI entrypoint for acq v1: the argparse surface and the command dispatch.
 
-The highest seam is the subprocess boundary (ADR-0038m section 1): exit codes
+The highest seam is the subprocess boundary (ADR-0056 section 1): exit codes
 0/1/2 and the structured-output envelope (``--json``) are the contract. This
 module owns that surface — ``build_parser`` and ``main`` — plus the two verbs
 whose handlers are small enough to live beside it (``backend`` list/check/set/unset
 and ``doctor``). Every other handler lives in :mod:`acq_py.commands`
-(see ADR-0046m for why the boundary falls here):
+(see ADR-0064 for why the boundary falls here):
 
     commands/common.py     the adapter seam, failure envelopes, backend and
                            workspace resolution, secret-scope parsing
@@ -44,7 +44,7 @@ from collections.abc import Iterator
 from typing import NoReturn
 
 # ``doctor`` and ``version_info`` are deliberately NOT imported here: they are
-# off the Tier-3 surface (ADR-0044m), and importing them at startup would make a
+# off the Tier-3 surface (ADR-0062), and importing them at startup would make a
 # break in either one kill the lifecycle/secrets verbs the live oracle drives.
 # They are imported lazily inside ``run_doctor`` and the ``version`` dispatch, so
 # a break there affects only ``acq doctor``/``acq version`` — never the oracle's
@@ -70,7 +70,7 @@ from .commands import common, configure, creds, kit, lifecycle, secret, session
 # Every subcommand acq owns. An argv token that is not one of these (and is not a
 # flag) is treated as an unknown verb and forwarded verbatim to the active
 # backend (announced passthrough: ordinary-user story 9 in docs/spec/acq-v1.md,
-# and ADR-0038m §1).
+# and ADR-0056 §1).
 KNOWN_COMMANDS = frozenset(
     "version doctor help backend configure create run ls stop start restart rm exec attach shell cp ports "
     "secret kit kit-source provider-credential github-scope usai-rotate-api-key".split()
@@ -194,7 +194,7 @@ def _misplaced_exec_globals(args: list[str], start: int, flags: _Globals) -> boo
 
 
 def _scan_globals(args: list[str]) -> tuple[_Globals, list[str]]:
-    """Separate acq's global flags from the rest of argv (ADR-0038m §4).
+    """Separate acq's global flags from the rest of argv (ADR-0056 §4).
 
     Where a global flag is recognised depends on the verb:
 
@@ -413,7 +413,7 @@ def build_parser() -> _Parser:
     kit_source_rm = kit_source_sub.add_parser("rm", help="stop trusting a kit repository")
     kit_source_rm.add_argument("repo", help="host/owner/repo")
 
-    # provider-credential: destination-pinned credential bindings (ADR-0038m
+    # provider-credential: destination-pinned credential bindings (ADR-0056
     # §provider-credential). The VALUE is never on argv — it flows on stdin only;
     # the binding (provider/key_env/hosts/source_layer) is recorded host-side.
     provider_credential_parser = sub.add_parser(
@@ -733,13 +733,13 @@ _clone_requested = common.clone_env
 
 
 # ---------------------------------------------------------------------------
-# Synchronized forward-migration pre-step (ADR-0041m).
+# Synchronized forward-migration pre-step (ADR-0059).
 # ---------------------------------------------------------------------------
 
 def _is_mutating(parsed) -> bool:
     """True for a verb that mutates acq/sandbox state and therefore needs the
     migration pre-step first. Read-only/query verbs read leniently and never
-    trigger migration (ADR-0041m: read-only diagnostics may report ``unknown``).
+    trigger migration (ADR-0059: read-only diagnostics may report ``unknown``).
     """
     cmd = parsed.command
     if cmd == "ports":
@@ -997,7 +997,7 @@ def _main(argv: list[str] | None) -> int:
     try:
         return _dispatch(parser, parsed, emit_json, backend_override)
     except common._ADAPTER_ERRORS as exc:
-        # The command boundary (ADR-0038m §2): an adapter error a handler did not
+        # The command boundary (ADR-0056 §2): an adapter error a handler did not
         # map itself (e.g. the backend CLI vanished after detection, or detection
         # was forced) still leaves as a stable code + envelope, never a traceback.
         return _boundary_failure(parsed, exc.code, exc.message, exc.remediation, emit_json)
@@ -1037,7 +1037,7 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
     if parsed.version or parsed.command == "version":
         # The `version` command lives in version_info.py (data + output), imported
         # lazily so a break there affects only `acq version`, never the oracle's
-        # contract commands (ADR-0044m).
+        # contract commands (ADR-0062).
         from . import version_info
 
         return version_info.run_version(emit_json, backend_override)
@@ -1057,7 +1057,7 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
             return run_backend_check(emit_json, parsed.name)
         if parsed.backend_command == "set" and parsed.name not in backends.BACKENDS:
             # Refused before anything is written: an invalid backend is never
-            # persisted (ADR-0038m).
+            # persisted (ADR-0056).
             return common._usage_failure(
                 "backend set",
                 f"unknown backend: {parsed.name!r} (expected sbx or msb)",

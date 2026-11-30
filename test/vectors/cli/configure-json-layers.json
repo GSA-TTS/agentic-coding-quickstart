@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/configure-json-layers",
-  "oracle": "ADR-0031 / ADR-0038m \u00a72: non-interactive `configure --json` reports every setting as key, value, source layer (flag, env, config, default) and whether the Python acq honours it. This vector pins the reported values only; that nothing is written and that no secret value is printed are enforced by py-acq/tests/test_configure.py (test_no_secret_value_reaches_the_output, test_non_interactive_leaves_a_legacy_config_unchanged)",
+  "oracle": "ADR-0031 / ADR-0056 \u00a72: non-interactive `configure --json` reports every setting as key, value, source layer (flag, env, config, default) and whether the Python acq honours it. This vector pins the reported values only; that nothing is written and that no secret value is printed are enforced by py-acq/tests/test_configure.py (test_no_secret_value_reaches_the_output, test_non_interactive_leaves_a_legacy_config_unchanged)",
   "tier": 1,
   "backend": null,
   "platform": "any",

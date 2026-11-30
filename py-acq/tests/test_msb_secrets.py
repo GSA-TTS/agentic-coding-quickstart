@@ -1,6 +1,6 @@
 """Tier-2 tests for the msb credential path (acq store + ``--secret ENV@HOST``).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` and the adapter
+Non-contract evidence (ADR-0057): these drive ``cli.main`` and the adapter
 in-process against the deterministic ``__stub__`` msb. They record every child
 process msb is started as, so they prove which bindings are emitted and that a
 secret value travels only in the child's environment mapping. The argv check

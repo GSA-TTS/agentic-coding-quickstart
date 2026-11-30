@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-apply-missing",
-  "oracle": "ADR-0040m error vocabulary: kit apply on a missing sandbox fails closed with sandbox_not_found",
+  "oracle": "ADR-0058 error vocabulary: kit apply on a missing sandbox fails closed with sandbox_not_found",
   "tier": 1,
   "backend": null,
   "platform": "any",

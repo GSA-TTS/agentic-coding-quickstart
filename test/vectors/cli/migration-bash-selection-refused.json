@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/migration-bash-selection-refused",
-  "oracle": "ADR-0041m forward migration and Bash acq_provider_selection_load: a Bash provenance record whose provider_selection holds a value Bash never writes is refused by Bash at start. The migration carries the value over instead of dropping it (which would read as no recorded selection and apply the current one), so the Python start refuses it the same way, with validation_failed, before msb runs",
+  "oracle": "ADR-0059 forward migration and Bash acq_provider_selection_load: a Bash provenance record whose provider_selection holds a value Bash never writes is refused by Bash at start. The migration carries the value over instead of dropping it (which would read as no recorded selection and apply the current one), so the Python start refuses it the same way, with validation_failed, before msb runs",
   "tier": 1,
   "backend": null,
   "platform": "any",

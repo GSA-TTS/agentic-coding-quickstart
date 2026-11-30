@@ -5,7 +5,7 @@ Ctrl-C must end acq with status 130 and no traceback; SIGTERM (and SIGHUP) with
 the backend runs discards the uncreated sandbox's provider inputs, exactly as a
 failed create does.
 
-Non-contract evidence (ADR-0039m): the create cases drive ``cli.main``
+Non-contract evidence (ADR-0057): the create cases drive ``cli.main``
 in-process against the ``__stub__`` msb, replacing the backend create with one
 that is interrupted. The subprocess cases signal a real ``python -m acq_py``
 process from outside, once it reports that the create is running.

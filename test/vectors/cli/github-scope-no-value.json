@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/github-scope-no-value",
-  "oracle": "ADR-0038m §1: with a one-owner workspace, an empty stdin token is a validation failure (exit 1, validation_failed) and nothing is stored",
+  "oracle": "ADR-0056 §1: with a one-owner workspace, an empty stdin token is a validation failure (exit 1, validation_failed) and nothing is stored",
   "tier": 1,
   "backend": null,
   "platform": "any",

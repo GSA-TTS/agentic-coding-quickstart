@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/security-recreate-yes",
-  "oracle": "ADR-0041m security-exception recreation: explicit consent (--yes) recreates the guest, preserving the host record (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
+  "oracle": "ADR-0059 security-exception recreation: explicit consent (--yes) recreates the guest, preserving the host record (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
   "tier": 1,
   "backend": null,
   "platform": "any",

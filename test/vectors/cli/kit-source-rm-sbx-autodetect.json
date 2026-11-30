@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-sbx-autodetect",
-  "oracle": "ADR-0040m sbx-only kit_source_revoked obligation via auto-detect: with no --backend flag and no ACQ_BACKEND, kit-source rm resolves sbx as the active backend and revokes the source from sbx's kit.allowedSources while dropping the host registry entry",
+  "oracle": "ADR-0058 sbx-only kit_source_revoked obligation via auto-detect: with no --backend flag and no ACQ_BACKEND, kit-source rm resolves sbx as the active backend and revokes the source from sbx's kit.allowedSources while dropping the host registry entry",
   "tier": 1,
   "backend": null,
   "platform": "any",

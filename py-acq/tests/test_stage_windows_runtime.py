@@ -2,7 +2,7 @@
 
 The embedded CPython ignores PYTHONPATH and the current directory when its
 ._pth file is present, so the staged ._pth must name acq's source and nothing
-from the user's workspace (ADR-0042m).
+from the user's workspace (ADR-0060).
 """
 
 from __future__ import annotations

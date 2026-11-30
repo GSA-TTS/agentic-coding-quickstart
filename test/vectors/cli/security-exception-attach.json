@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/security-exception-attach",
-  "oracle": "ADR-0035/0041m security exception: a sandbox missing its read-only mount fails closed (security_exception) on a trusted operation",
+  "oracle": "ADR-0035/0059 security exception: a sandbox missing its read-only mount fails closed (security_exception) on a trusted operation",
   "tier": 1,
   "backend": null,
   "platform": "any",

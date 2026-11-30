@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/mode-absent",
-  "oracle": "ADR-0043m assertion mode: absent (the value never appears), combined with a second assertion on the same stream; each assertion sees the raw stream, so the abspath transform does not hide the sentinel from the absent check",
+  "oracle": "ADR-0061 assertion mode: absent (the value never appears), combined with a second assertion on the same stream; each assertion sees the raw stream, so the abspath transform does not hide the sentinel from the absent check",
   "tier": 1,
   "backend": null,
   "platform": "any",

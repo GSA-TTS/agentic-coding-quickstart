@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0049m: CI-only Python quality tools, pinned with hashes
+# ADR-0067: CI-only Python quality tools, pinned with hashes
 
 ## Context and Problem Statement
 
@@ -21,7 +21,7 @@ found about 25 genuine `Optional` to `str` mismatches that mypy reports and
 in-process branch coverage of 66%, and none of it was visible in CI.
 
 `AGENTS.md` asks for an ADR before adding a dependency, and it requires exact
-pins, approved registries and licences without AGPL. ADR-0042m keeps acq's
+pins, approved registries and licences without AGPL. ADR-0060 keeps acq's
 runtime stdlib-only and offline. Any tool added for quality must therefore stay
 out of what acq installs or ships.
 

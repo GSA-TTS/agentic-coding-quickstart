@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0038m: Portable acq v1 compatibility contract
+# ADR-0056: Portable acq v1 compatibility contract
 
 ## Context and Problem Statement
 
@@ -59,7 +59,7 @@ Maintain language-neutral acceptance cases for every command, exit class, requir
 
 ## Citation key (added 2026-11-09)
 
-The Decision section above has no numbered sections. Code comments, tests, test vectors and docs nonetheless cite this ADR as "ADR-0038m §N", so this key makes those citations followable. It changes nothing in the decision, and it is placed after the decision so the paragraph line numbers above stay the same.
+The Decision section above has no numbered sections. Code comments, tests, test vectors and docs nonetheless cite this ADR as "ADR-0056 §N", so this key makes those citations followable. It changes nothing in the decision, and it is placed after the decision so the paragraph line numbers above stay the same.
 
 **§1 to §8** are the numbered sections of the wayfinding resolution that this ADR condensed:
 
@@ -72,7 +72,7 @@ The Decision section above has no numbered sections. Code comments, tests, test 
 | §5 | Non-negotiable security guarantees | the trusted-lifecycle and security paragraph |
 | §6 | Disputed and undocumented behavior (preserve / preserve-with-warning / drop) | the preserve/drop paragraph |
 | §7 | Interaction, presentation, and installers | the noninteractive-operation paragraph |
-| §8 | Follow-ups owned by later tickets | the sibling ADRs (ADR-0039m to ADR-0045m) |
+| §8 | Follow-ups owned by later tickets | the sibling ADRs (ADR-0057 to ADR-0063) |
 
 **§46, §48 and §50** are line numbers in this file:
 

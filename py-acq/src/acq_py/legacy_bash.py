@@ -1,4 +1,4 @@
-"""Read the Bash acq's host state, for the forward migration (ADR-0041m).
+"""Read the Bash acq's host state, for the forward migration (ADR-0059).
 
 The Bash acq keeps per-sandbox state as small files under its provenance root
 (:func:`state.provenance_dir`), keyed by backend and by the sandbox name's

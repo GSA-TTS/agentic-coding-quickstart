@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-sbx-bin-seam",
-  "oracle": "ADR-0038m §1 passthrough on sbx forwards to the same binary the sbx adapter runs (the ACQ_SBX_BIN seam), with the notice and the backend's status",
+  "oracle": "ADR-0056 §1 passthrough on sbx forwards to the same binary the sbx adapter runs (the ACQ_SBX_BIN seam), with the notice and the backend's status",
   "tier": 1,
   "backend": null,
   "platform": "any",

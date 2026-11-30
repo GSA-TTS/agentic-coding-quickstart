@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/version-json-backend",
-  "oracle": "ADR-0038m §2 version required data fields: the active backend (resolved like every other verb, here by auto-detect with only msb installed), its detected version, and the pinned control-plane commit, never placeholders",
+  "oracle": "ADR-0056 §2 version required data fields: the active backend (resolved like every other verb, here by auto-detect with only msb installed), its detected version, and the pinned control-plane commit, never placeholders",
   "tier": 1,
   "backend": null,
   "platform": "any",

@@ -1,6 +1,6 @@
-"""Tier-2 tests for the command error boundary (ADR-0038m §1/§2, ADR-0040m).
+"""Tier-2 tests for the command error boundary (ADR-0056 §1/§2, ADR-0058).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` in-process against
+Non-contract evidence (ADR-0057): these drive ``cli.main`` in-process against
 the deterministic ``__stub__`` backends, or call adapter helpers directly, to
 prove that failures acq cannot avoid (a backend CLI that cannot be started, a
 host write that fails, a malformed timeout override) leave through the error
@@ -200,7 +200,7 @@ def _sbx_env(monkeypatch, tmp_path, *, catalog):
 @pytest.mark.parametrize("backend,knob,listing", [("msb", "list", "msb list"), ("sbx", "ls", "sbx ls")])
 def test_ls_failed_listing_is_a_failure_not_empty(monkeypatch, tmp_path, capsys, backend, knob, listing):
     # A listing that exits non-zero proves nothing about the sandboxes, so ls
-    # must fail rather than report "no sandboxes" (ADR-0038m).
+    # must fail rather than report "no sandboxes" (ADR-0056).
     if backend == "msb":
         _env(monkeypatch, tmp_path, catalog={"alpha": "running"})
     else:

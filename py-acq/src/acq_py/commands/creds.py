@@ -85,7 +85,7 @@ def _set_locked(adapter, provider: str, key_env: str, hosts: list[str], value: s
         provider_creds.set_binding(provider, key_env, hosts)
     except state.StateSchemaError as exc:
         # A newer/unknown-schema or unparseable binding record fails closed with
-        # the ADR-0041m stable code rather than a raw traceback.
+        # the ADR-0059 stable code rather than a raw traceback.
         return common._operational_failure(
             command,
             errors.STATE_SCHEMA_UNSUPPORTED,
@@ -172,7 +172,7 @@ def run_provider_credential_ls(emit_json: bool) -> int:
 
     Reads host-authoritative binding records plus the per-invocation env layer. A
     malformed env-layer entry fails closed (validation_failed) rather than being
-    silently dropped (ADR-0038m).
+    silently dropped (ADR-0056).
     """
     try:
         bindings = provider_creds.list_bindings()
@@ -352,7 +352,7 @@ def run_provider_credential_rm(parsed, emit_json: bool, backend_override: str | 
     """``acq provider-credential rm PROVIDER [--accept-unconfirmed NAME[,NAME]]``.
 
     Removing an absent binding fails closed with ``secret_missing`` (reused: the
-    credential binding is missing, ADR-0040m). The provider's stored global
+    credential binding is missing, ADR-0058). The provider's stored global
     credential is unbound from the sandboxes that hold it and deleted first,
     exactly as ``acq secret rm -g PROVIDER`` does (``--accept-unconfirmed`` is
     passed through, msb only), so removing the destination pin never leaves the
@@ -383,7 +383,7 @@ def _rm_locked(provider: str, backend_override: str | None, accept: list[str] | 
         binding = provider_creds.get_binding(provider)
     except state.StateSchemaError as exc:
         # A newer/unknown-schema or unparseable binding record fails closed with
-        # the ADR-0041m stable code rather than a raw traceback.
+        # the ADR-0059 stable code rather than a raw traceback.
         return common._operational_failure(command, errors.STATE_SCHEMA_UNSUPPORTED, str(exc), unreadable, emit_json)
     if binding is None:
         return common._operational_failure(

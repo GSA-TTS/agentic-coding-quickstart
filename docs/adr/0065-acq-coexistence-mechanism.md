@@ -11,11 +11,11 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0047m: acq coexistence mechanism
+# ADR-0065: acq coexistence mechanism
 
 ## Context and Problem Statement
 
-The Python `acq` v1 replacement (ADR-0042m) is complete and Tier-3-qualified on
+The Python `acq` v1 replacement (ADR-0060) is complete and Tier-3-qualified on
 Windows. Upstream will ship one installer and one `acq` command, but the Bash
 wrapper is still the shipped entry point in this fork, and the Python
 implementation lives beside it under `py-acq/`. Both expose an `acq` command, so
@@ -161,14 +161,14 @@ advice only, never an automatic host mutation. Offline stub and vector tests
 cover these paths; live qualification remains subject to the gate below. All
 documented `acq`-owned commands and meaningful flags are now implemented in the
 Python CLI, with the two explicit accepted gaps (`sbx`-native non-neutral kit
-passthrough and `ACQ_ACTIVATE_PROJECT_ENV`) recorded in ADR-0048m gate 4. The
+passthrough and `ACQ_ACTIVATE_PROJECT_ENV`) recorded in ADR-0066 gate 4. The
 historical tracking issues are under Links below.
 
 **Qualification.** PASS transcripts for both backends on `macos-arm64` and
 `windows-x64` were recorded on 2026-11-07 and 2026-11-08, and for `msb` on
 `linux-x86_64` on 2026-11-11 and 2026-11-12. They attest only to the tree at
 their recorded revisions. Every later change to the Tier-3 surface
-(`py-acq/src/acq_py/` among it) expires earlier transcripts, as ADR-0044m
+(`py-acq/src/acq_py/` among it) expires earlier transcripts, as ADR-0062
 requires. At upstream handoff (2026-11-12), `python3 -P -m qualification.gate check`
 reports:
 
@@ -187,7 +187,7 @@ is the authority, not this note.
 Windows default for the explicit Python preview. The historical update below
 records the prior decision; use `ACQ_IMPL=python` or `acq-python` for M1 Python.
 
-ADR-0048m is accepted. On Windows, `acq.cmd` and `acq.ps1` now treat an unset
+ADR-0066 is accepted. On Windows, `acq.cmd` and `acq.ps1` now treat an unset
 `ACQ_IMPL` as `python`, and `bash` is the explicit opt-in to the Git Bash path.
 So "default behaviour is unchanged" (Consequences) and "unset or `bash`: the
 existing Bash body" (Decision) now hold for the Bash `acq` script, which is
@@ -197,7 +197,7 @@ described above also changed: the order is an absolute `ACQ_RUNTIME` (a
 relative value is refused), the managed `py-acq\runtime\python.exe`, then a
 drive-rooted or UNC `PATH` entry that passes an isolated 3.12+ probe, run with
 `-P`, and it fails closed rather than starting Bash when nothing qualifies
-(ADR-0048m, Decision).
+(ADR-0066, Decision).
 
 ## Update (2026-11-10): msb tuning and environment controls
 
@@ -208,14 +208,14 @@ preflight uses the shared refusal contract. Certificate inputs must be
 nonempty readable regular files without symlink components; macOS detection
 publishes successful exports atomically. The workspace override changes the
 start directory, independently of mount roots and clone markers. Traces use
-stderr and redact credentials. These items are removed from ADR-0048m gate 4's
+stderr and redact credentials. These items are removed from ADR-0066 gate 4's
 accepted gaps; the remaining gaps and live qualification requirements still
 apply. See `py-acq/README.md`, `py-acq/tests/test_msb_options.py` and the shared
 CA refusal and invalid-tuning vectors in `test/vectors/cli/`.
 
 ## Links
 
-- Command surface and parity gate: ADR-0038m, ADR-0048m
+- Command surface and parity gate: ADR-0056, ADR-0066
 - Closed Python parity tracking issues: mogul/agentic-coding-quickstart#107 (credentials),
   mogul/agentic-coding-quickstart#108 (kits, bootstrap, trusted config),
   mogul/agentic-coding-quickstart#109 (state and lifecycle),

@@ -117,7 +117,7 @@ prints the actual interpreter; add `--require-shipped-runtime` to demand exactly
 Python 3.14.10, as CI does. Other compatible versions provide local feedback,
 not qualification of the shipped runtime. CI's `worker` and `aggregate` modes
 use the same implementation and additionally require same-run/head evidence.
-See [ADR-0055m](docs/adr/0055m-parallel-python-quality-coverage.md).
+See [ADR-0073](docs/adr/0073-parallel-python-quality-coverage.md).
 
 ### Install dependencies
 

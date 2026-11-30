@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/ports-inspect-bad-shape",
-  "oracle": "ADR-0038m §48: a wrong-shape inspect (non-dict at an intermediate level) fails closed (failure), not an uncaught traceback",
+  "oracle": "ADR-0056 §48: a wrong-shape inspect (non-dict at an intermediate level) fails closed (failure), not an uncaught traceback",
   "tier": 1,
   "backend": null,
   "platform": "any",

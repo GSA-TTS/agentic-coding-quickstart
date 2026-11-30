@@ -12,7 +12,7 @@ impact_level: low
 ato_relevance: no
 risk_treatment: mitigate
 supersedes: []
-related_files: ["docs/adr/0042m-installation-runtime-ownership-and-update-channels.md", "docs/adr/0047m-acq-coexistence-mechanism.md", "docs/adr/0048m-windows-defaults-to-the-python-implementation.md", "docs/howto/acq.md", "release-please-config.json", "installer/assets.json"]
+related_files: ["docs/adr/0060-installation-runtime-ownership-and-update-channels.md", "docs/adr/0065-acq-coexistence-mechanism.md", "docs/adr/0066-windows-defaults-to-the-python-implementation.md", "docs/howto/acq.md", "release-please-config.json", "installer/assets.json"]
 ---
 
 # ADR-0053: Use an isolated Python prerelease channel while Bash remains the default
@@ -142,7 +142,7 @@ that limitation explained before they change configuration in the preview.
 
 ## Links / Tracking
 
-- [Runtime ownership](0042m-installation-runtime-ownership-and-update-channels.md), [coexistence](0047m-acq-coexistence-mechanism.md) and [qualification](0044m-live-cross-platform-qualification-matrix-and-transcript.md) describe the underlying contracts.
+- [Runtime ownership](0060-installation-runtime-ownership-and-update-channels.md), [coexistence](0065-acq-coexistence-mechanism.md) and [qualification](0062-live-cross-platform-qualification-matrix-and-transcript.md) describe the underlying contracts.
 - Implementation and acceptance: GSA-TTS/agentic-coding-quickstart#709 and its children GSA-TTS/agentic-coding-quickstart#738, GSA-TTS/agentic-coding-quickstart#739, GSA-TTS/agentic-coding-quickstart#740, GSA-TTS/agentic-coding-quickstart#741, GSA-TTS/agentic-coding-quickstart#742, GSA-TTS/agentic-coding-quickstart#743.
 - Pending Bash release: GSA-TTS/agentic-coding-quickstart#684. Uninstall work: GSA-TTS/agentic-coding-quickstart#711.
 

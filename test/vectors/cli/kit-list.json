@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-list",
-  "oracle": "ADR-0038m §2 kit list required data: control-plane ref and effective built-in/provider/extra sets",
+  "oracle": "ADR-0056 §2 kit list required data: control-plane ref and effective built-in/provider/extra sets",
   "tier": 1,
   "backend": null,
   "platform": "any",

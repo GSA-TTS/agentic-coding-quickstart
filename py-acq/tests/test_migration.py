@@ -1,6 +1,6 @@
-"""Tier-2 implementation tests for the state-migration slice (ADR-0041m).
+"""Tier-2 implementation tests for the state-migration slice (ADR-0059).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly, drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly, drive
 ``migration.migrate_tree()`` and ``cli.main`` in-process, and inspect the
 host-authoritative state records and the tree-level generation marker. Contract
 evidence lives only in the vector corpus (``test/vectors``); the
@@ -270,7 +270,7 @@ def test_config_newer_schema_refused(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Security-exception recreation (ADR-0035 / ADR-0041m).
+# Security-exception recreation (ADR-0035 / ADR-0059).
 # ---------------------------------------------------------------------------
 
 _SEC_RECORD = {

@@ -8,13 +8,13 @@ last_updated: "2026-11-29"
 
 # acq-py — Python implementation of acq v1
 
-This directory is the Python implementation of the `acq` wrapper (ADR-0038m).
+This directory is the Python implementation of the `acq` wrapper (ADR-0056).
 It implements every subcommand the Bash `acq help` lists and all documented
 `run`/`create` flags (`--clone` among them) on both backends (msb and sbx).
 Some intentional security and UX differences from Bash are documented; for
 example, a kit outside the pinned built-in bundle is applied only when its ref
 is pinned to a full commit, and a local kit directory is copied into acq's
-private cache and checked there before it is applied. ADR-0047m and ADR-0048m
+private cache and checked there before it is applied. ADR-0065 and ADR-0066
 record the remaining non-CLI behavioural differences and the Tier-3
 qualification state across platforms (`msb/linux-x86_64` is currently
 Tier-3-qualified; remaining cells await host re-qualification). On macOS and
@@ -32,7 +32,7 @@ The new code lives under `py-acq/` (package `acq_py`, console script `acq-py`);
 the language-neutral test corpus lives under `test/vectors/`; the Bash vector
 runner is `scripts/run-vectors`. The Python code keeps out of the legacy tree.
 The Bash implementation is still maintained beside it, and the `ACQ_IMPL` switch
-in `acq` (ADR-0047m, described below) selects between the two:
+in `acq` (ADR-0065, described below) selects between the two:
 
 | Path | Legacy | New (Python v1) |
 |------|--------|-----------------|
@@ -44,11 +44,11 @@ in `acq` (ADR-0047m, described below) selects between the two:
 
 The Python console script is named `acq-py` during coexistence. When the Python
 implementation reaches feature parity, the `acq` name transfers to it and the
-Bash wrapper is retired (the "cutover" slice). ADR-0041m is explicit that v1
+Bash wrapper is retired (the "cutover" slice). ADR-0059 is explicit that v1
 replaces Bash and maintains no coexistence guarantee; this naming defers that
 rename so the two can never collide on a user's `PATH`.
 
-The coexistence mechanism (ADR-0047m) adds a runtime switch on the repo-root
+The coexistence mechanism (ADR-0065) adds a runtime switch on the repo-root
 Bash `acq`: `ACQ_IMPL=python` resolves and execs this Python implementation, so
 the two can coexist behind one `acq` name. The Python implementation also has a
 distinct, installer-linked identity — an `acq-python` launcher that runs the
@@ -75,12 +75,12 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
 
 ## The CLI
 
-* `acq-py version` — human version/identity output (ADR-0042m): the acq
+* `acq-py version` — human version/identity output (ADR-0060): the acq
   version and source revision, the active backend (resolved as for every other
   verb, `--backend` included) with its detected version, and the pinned
   control-plane ref. Read-only: it never applies the version floor, and an
   unknown backend pinned in config.yaml is a warning.
-* `acq-py doctor` — human diagnostic output (ADR-0038m §doctor): an overall
+* `acq-py doctor` — human diagnostic output (ADR-0056 §doctor): an overall
   `status` plus a check list, each with a stable `id`, `status`, `message`, and
   optional `remediation`. Checks cover runtime, active adapter, both installed
   backend versions and accepted floors (including MSB's blocked releases),
@@ -96,23 +96,23 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   nonfatal; missing sandboxes and failed guest execution return failure.
   JSON retains the same status/check-record envelope.
 * `acq-py version --json` and `acq-py doctor --json` (and `acq-py --json version`
-  / `acq-py --json doctor`) — the structured-output envelope (ADR-0038m §2):
+  / `acq-py --json doctor`) — the structured-output envelope (ADR-0056 §2):
   `{"schema_version", "command", "data"}` on success,
   `{"schema_version", "command", "error": {"code", "message", "remediation?"}}`
   on failure. One document on stdout; diagnostics on stderr.
 * `acq-py backend list [--json]` — detected backends (sbx/msb) with
   `active_backend` plus per-backend `name`/`installed`/`version` records
-  (ADR-0038m §2). Read-only: an unknown/unparseable version reports `"unknown"`
+  (ADR-0056 §2). Read-only: an unknown/unparseable version reports `"unknown"`
   and never fails the query.
 * `acq-py backend check NAME [--json]` — the version floor, fail closed
-  (ADR-0040m): exit `0` when `NAME` is installed and supported, else exit `1`
+  (ADR-0058): exit `0` when `NAME` is installed and supported, else exit `1`
   with `backend_not_found`, `backend_version_unsupported`, or
   `backend_version_unknown`. No mutation occurs.
 * `acq-py create AGENT PATH[:ro] [PATH[:ro]...] [--name N] [--image REF] [--json]` — create a sandbox
   (detached) through the MSB adapter, wait for exec-readiness, and record a
-  host-authoritative state record carrying `schema=N` (ADR-0041m).
+  host-authoritative state record carrying `schema=N` (ADR-0059).
 * `acq-py create --recreate NAME [--yes] [--json]` — the security-exception
-  recreation (ADR-0035/0041m): recreate a sandbox whose read-only trusted-config
+  recreation (ADR-0035/0059): recreate a sandbox whose read-only trusted-config
   mount is missing. Explicit and consent-gated — a non-interactive run without
   `--yes` refuses with `consent_required`; host records and secrets are
   preserved, only the guest filesystem is lost.
@@ -185,7 +185,7 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   On Windows the colon of a drive letter (`C:\...`) is allowed, because msb's
   `--volume` source accepts it.
 * `acq-py ls [--json]` — list sandboxes with `name`/`backend`/`state`
-  (ADR-0038m §2). A backend listing that fails makes `ls` fail (`failure`);
+  (ADR-0056 §2). A backend listing that fails makes `ls` fail (`failure`);
   only a successful empty listing reports no sandboxes.
 * `acq-py stop NAME [--json]` and `acq-py rm NAME [--json]` — stop (state
   preserved) or remove a sandbox and its record.
@@ -204,13 +204,13 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   `unsupported_capability` and point to `acq run NAME`.
 * `acq-py [--json] exec NAME -- CMD...` — run a command non-interactively inside
   a sandbox as the unprivileged `agent` user; the child's exit status is acq's
-  exit status (ADR-0038m §1). In `--json` mode the child's stdout is routed to
+  exit status (ADR-0056 §1). In `--json` mode the child's stdout is routed to
   stderr and one success envelope carrying `exit_code` is emitted on stdout.
   acq's own flags go before `NAME`: everything after it, including `--json` or
   `--backend`, is the guest command.
 * `acq-py attach NAME [--json]` — attach to an existing sandbox, launching the
   recorded agent. The agent is read from host-authoritative state only; there is
-  no agent-to-shell fallback (ADR-0038m §48). The non-interactive contract is
+  no agent-to-shell fallback (ADR-0056 §48). The non-interactive contract is
   deterministic: fail closed on a missing sandbox or a missing/unreadable host
   record, propagate status.
 * `acq-py shell NAME [--json]` — open a shell in a sandbox: on msb the agent
@@ -256,16 +256,16 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   verb, where everything is forwarded to the backend.
 * `acq-py cp SRC DST [--json]` — copy between a native host path and a POSIX
   guest path. Exactly one side is a `NAME:/guest/path` reference; host and guest
-  types stay distinct (ADR-0038m §4). The host side is forwarded verbatim to the
+  types stay distinct (ADR-0056 §4). The host side is forwarded verbatim to the
   backend, which resolves it natively on the host, so a UNC/network host path
   (`\\server\share\...` / `//server/share/...`) is accepted the same way a
   plain-drive path is — consistent with the UNC workspace mount (ADR-0029).
   The `msb copy` status is preserved.
 * `acq-py ports NAME [--json]` — report a sandbox's *declared* host/guest port
   mappings with origin (`create` for a create-time `-p` mapping, `post-hoc` for
-  a tunnel `ports --publish` opened), never listener health (ADR-0038m §2). A
+  a tunnel `ports --publish` opened), never listener health (ADR-0056 §2). A
   failed or unreadable `msb inspect` fails closed rather than reporting an empty
-  list (ADR-0038m §48).
+  list (ADR-0056 §48).
 * Published ports (ADR-0014, ADR-0034, `acq_py/publish.py`). On msb, every
   kit's `publishedPorts` become `msb create -p HOST:GUEST` flags, unioned by
   guest port (last wins). A kit port with no `host:` gets a free loopback port
@@ -315,9 +315,9 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   Bash `acq` (`acq_py/secretstore.py`: macOS keychain, `secret-tool`, Windows
   DPAPI, or a 0600 file that is never used on Windows), then feed it to the
   backend on its stdin. The value never appears in argv or output; the success
-  envelope reports `scope`/`scope_kind`/`service`/`value_state` only (ADR-0038m
+  envelope reports `scope`/`scope_kind`/`service`/`value_state` only (ADR-0056
   §secret set; `scope_kind` is described below).
-  A scope-less `secret set` is a usage error (ADR-0038m §48 drops scope-less
+  A scope-less `secret set` is a usage error (ADR-0056 §48 drops scope-less
   secret set). An empty or whitespace-only value, a value with a newline or tab
   (after one terminal newline, plus a CRLF `\r`, is stripped), or input that is
   not valid UTF-8 is a `validation_failed` failure (exit 1) and nothing is
@@ -368,7 +368,7 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
 * `acq-py secret rm (-g | SANDBOX) SERVICE [--accept-unconfirmed NAME[,NAME]]
   [--json]` — remove a secret. An absent secret fails closed with the
   `secret_missing` code; a backend that cannot answer fails closed with its
-  accurate code (`backend_not_found`/`failure`) and never deletes (ADR-0040m).
+  accurate code (`backend_not_found`/`failure`) and never deletes (ADR-0058).
   On msb the secret is first unbound from every sandbox acq recorded as holding
   it, and swept best-effort from sandboxes acq has no record for (created by the
   Bash `acq` or by `msb` directly). If a binding cannot be removed, or an
@@ -386,9 +386,9 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   confirm prompt never waits unseen.
 * `acq-py secret ls [(-g | SANDBOX)] [--json]` — list secrets with
   `scope`/`scope_kind`/`service`/`value_state` (set/unset) only, never a value
-  (ADR-0038m §2 secret ls required data). On sbx a custom secret is listed by its
+  (ADR-0056 §2 secret ls required data). On sbx a custom secret is listed by its
   env var. An unreadable, wrong-shape document, or wrong-shape *entry* fails closed
-  with `secret_unreadable` — never silently dropped (ADR-0040m, ADR-0038m §48).
+  with `secret_unreadable` — never silently dropped (ADR-0058, ADR-0056 §48).
 * **`scope_kind`** (added alongside `scope` in the `secret set`/`rm`/`ls`/`import`
   JSON; `scope` itself is unchanged): `scope` reads `global` both for the global
   scope and for a sandbox named `global`, so `scope_kind` says which: `global` or
@@ -399,7 +399,7 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   `secret set`'s existence check fail closed where they would need to tell those
   two scopes apart (a native entry is still removed, by an argv that names the
   scope). Rename such a sandbox to avoid the ambiguity.
-* `acq-py secret has (-g | SANDBOX) SERVICE` — a silent predicate (ADR-0038m):
+* `acq-py secret has (-g | SANDBOX) SERVICE` — a silent predicate (ADR-0056):
   exit `0` when the secret is present, `1` when absent, `2` on a usage error. On
   sbx "present" means sbx can inject it: a built-in by its native entry, any other
   service by its custom secret's env var (`usai` by `USAI_API_KEY`), and a sandbox
@@ -413,10 +413,10 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   `docs/spec/acq-v1.md`).
   Everything after the verb is forwarded, so acq's `--json`/`--backend` must
   come before it.
-* Exit codes (ADR-0038m §1): `0` success, `2` usage, `1` operational. A
+* Exit codes (ADR-0056 §1): `0` success, `2` usage, `1` operational. A
   well-formed command acq cannot carry out (for example `doctor NAME` while no
   backend adapter is present) fails closed with exit `1` and the
-  `unsupported_capability` code (ADR-0040m). The lifecycle verbs add
+  `unsupported_capability` code (ADR-0058). The lifecycle verbs add
   `sandbox_not_found`, `sandbox_exists`, `validation_failed`, and `timeout`; the
   secret verbs add `secret_missing`, `secret_unreadable` and `unbind_failed`; the state-migration
   slice adds `state_schema_unsupported` (a newer/unparseable/`min_reader`
@@ -479,7 +479,7 @@ precedence, so `--json` reports `"honoured_by_python": true` for each:
 Deliberate differences from Bash:
 
 * **Schema marker.** A `config.yaml` that Python creates starts with `schema: 1`
-  (ADR-0041m); Bash's writer never adds it. An existing file is changed only in
+  (ADR-0059); Bash's writer never adds it. An existing file is changed only in
   the keys written, and only after the forward migration, which runs just before
   the first write (so cancelling leaves a legacy file untouched) and refuses a
   newer schema up front.
@@ -524,7 +524,7 @@ when `extra_kits` names an unknown kit (the create then refuses it, as Bash
 does before its picker). `--kit` refs are added either way. Unlike Bash, it is
 not shown for a `create` of a sandbox that already exists.
 
-## State migration (ADR-0041m)
+## State migration (ADR-0059)
 
 acq owns migration of acq-hosted state records; backend-native state is never
 migrated, and guest-writable state is never trusted. Before any mutating verb,
@@ -546,7 +546,7 @@ absent) is honoured everywhere; `"1"` and a forced version are honoured only
 while that backend's `ACQ_*_BIN` is `__stub__`, so they can never skip the floor
 for a real binary.
 
-## Managed runtime (ADR-0042m)
+## Managed runtime (ADR-0060)
 
 **Supplier (settled):** Python.org embedded on Windows; python-build-standalone
 install-only archives on macOS and Linux. An IT-approved base interpreter is the
@@ -563,7 +563,7 @@ macOS and Windows. On pull requests and `workflow_dispatch` it runs as a dry
 run (uploading workflow artifacts only); `.github/workflows/release.yml` calls
 it at the release tag (`sign: true`), runs secret-gated signing, attests every
 file in `dist`, and publishes the complete asset set to the GitHub Release
-(ADR-0050m).
+(ADR-0068).
 
 **Patch cadence (PROPOSAL — pending developer decision, not yet settled):**
 re-verify and re-pin the managed runtime and dependency wheelhouse on the
@@ -580,7 +580,7 @@ control plane at `CONTROL_PLANE_REF` (`src/acq_py/kits.py`, equal to
 `PATTERNS_KIT_REF` in `acq.backends/common.sh`). `kitbundle/MANIFEST.json`
 records the ref and each file's git blob id and size; `upstream_mode` is
 informational. `src/acq_py/kitspec.py` parses and selects kits from it, so acq
-never fetches a built-in kit during ordinary operation (ADR-0042m).
+never fetches a built-in kit during ordinary operation (ADR-0060).
 
 On msb, acq applies each kit itself (`src/acq_py/kit_msb.py`). On sbx,
 `src/acq_py/kit_sbx.py` translates each kit into an sbx-v2 kit directory under
@@ -797,7 +797,7 @@ out until it times out.
 ## Testing
 
 Two runners consume the same `test/vectors/` corpus and must agree on the
-sentinel golden set (ADR-0043m):
+sentinel golden set (ADR-0061):
 
 ```text
 python -m pytest py-acq/tests -q      # pytest runner + coverage manifest
@@ -822,7 +822,7 @@ Without the override, roughly 30 failures in `test_qualification_host.py` and
 test.
 
 See `../test/vectors/README.md` for the vector schema, assertion modes, and
-normalisation transforms. Contract evidence is subprocess-only (ADR-0039m);
+normalisation transforms. Contract evidence is subprocess-only (ADR-0057);
 the sentinel set covers every assertion mode (`exact`/`contains`/`json`) and
 every normalisation transform (`abspath`/`tmpdir`/`crlf`/`timing`/`order`/`json`).
 
@@ -831,8 +831,8 @@ every normalisation transform (`abspath`/`tmpdir`/`crlf`/`timing`/`order`/`json`
 `.github/workflows/python-quality.yml` runs ruff, mypy and bandit on `src/`
 and fails when pytest's in-process branch coverage drops below the
 `fail_under` floor in `pyproject.toml` after combining four whole-file workers
-(ADR-0055m). The tools are CI-only, pinned with hashes in
-`requirements-quality.txt` (policy: ADR-0049m). To run the same gates locally,
+(ADR-0073). The tools are CI-only, pinned with hashes in
+`requirements-quality.txt` (policy: ADR-0067). To run the same gates locally,
 use a throwaway virtual environment and run from the repository root:
 
 ```sh

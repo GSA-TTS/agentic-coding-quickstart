@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-rm-clears-kit-record",
-  "oracle": "ADR-0040m msb remove capability / ADR-0030 create-time install: rm treats a leftover applied-kit record as host state it owns and clears it (exit 0, backend_absent true), so re-creating the name re-installs the agent kit",
+  "oracle": "ADR-0058 msb remove capability / ADR-0030 create-time install: rm treats a leftover applied-kit record as host state it owns and clears it (exit 0, backend_absent true), so re-creating the name re-installs the agent kit",
   "tier": 1,
   "backend": null,
   "platform": "any",

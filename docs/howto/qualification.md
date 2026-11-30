@@ -1,12 +1,12 @@
 ---
 title: "Cross-Platform Qualification How-To (Tier-3)"
-description: "How to run the six ADR-0044m Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
+description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
 last_updated: "2026-11-14"
 audience: "developers"
-keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0044m", "matrix"]
-related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0044m-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0041m-configuration-and-state-migration-behavior.md"]
+keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
+related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
 load_priority: "on-demand"
 review_cycle: "quarterly"
 ---
@@ -14,7 +14,7 @@ review_cycle: "quarterly"
 # Cross-Platform Qualification How-To (Tier-3)
 
 > This is the **Tier-3 live-qualification** runbook for the Python `acq` v1
-> replacement (ADR-0044m). It is the downstream consumer of the
+> replacement (ADR-0062). It is the downstream consumer of the
 > [`qualification/`](../../qualification/README.md) harness. It tells a human —
 > or an agent on a macOS, Linux or Windows x64 host — exactly how to run the six host-enforced
 > oracles, compute the transcript identity fields honestly, and record the
@@ -86,7 +86,7 @@ URLs (ssh host aliases and enterprise hosts are refused).
 Exit status: `0` every selected backend passed or was already current, `1` a
 `FAIL`/`FLAKY`, `2` anything else (a skipped or blocked backend, or a precondition
 failed and nothing ran). Alpine/musl hosts and an x86_64 Python under Rosetta are
-refused, since they would mislabel the cell, and so is a backend below the ADR-0044m
+refused, since they would mislabel the cell, and so is a backend below the ADR-0062
 floors (msb below 0.7.7 or in 0.7.0–0.7.2, sbx below 0.39.0), since a run on it is not
 evidence.
 
@@ -121,7 +121,7 @@ debugging a single step.
 
 ## What this is
 
-The runbook for producing Tier-3 evidence for each claimed cell of the ADR-0044m
+The runbook for producing Tier-3 evidence for each claimed cell of the ADR-0062
 matrix. The ledger (`docs/qualification-ledger.json`) is the record of which cells
 hold a current green transcript; `python3 -m qualification matrix` (or
 `python3 -m qualification.gate check`) prints it.
@@ -135,7 +135,7 @@ holds the release gate.
 
 ## The matrix and version floors
 
-The qualified matrix (ADR-0044m `QUALIFIED`):
+The qualified matrix (ADR-0062 `QUALIFIED`):
 
 | Backend | Claimed cells | Version floor | Windows x64 |
 |---------|---------------|---------------|-------------|
@@ -174,7 +174,7 @@ musl libc, macOS x86_64 (Intel Mac, every backend), and sbx on Linux aarch64.
 ### Oracle 1 — read-only trusted-config mount
 
 On msb cells the cell oracle checks, in the cell's **own** guest, the effect of the
-read-only trusted-config mount (ADR-0035/ADR-0041m):
+read-only trusted-config mount (ADR-0035/ADR-0059):
 
 - `/proc/mounts` lists `/var/lib/acq/host` (where acq mounts the sandbox's host-config
   directory) with the `ro` option;
@@ -185,7 +185,7 @@ read-only trusted-config mount (ADR-0035/ADR-0041m):
   implementations use) is byte-identical after the attempt.
 
 On Windows acq never requests this mount, because msb's Windows filesystem backend
-has not been reviewed for read-only enforcement (ADR-0048m). The oracle reports that
+has not been reviewed for read-only enforcement (ADR-0066). The oracle reports that
 as `BLOCKED` with the reason, not `FAIL`: the windows-x64 msb cell cannot qualify until
 that review is done or the cell is waived.
 
@@ -327,7 +327,7 @@ create/ls/exec/rm boot contract (the exec probe prints a number the guest comput
 so a backend that echoes the command instead of running it cannot pass) and
 **kit apply**: the guest must have the file the pinned usai-provider kit places
 (`/home/agent/usai-config/model-catalog-snapshot.json`), which shows the built-in
-kits were applied at create (on sbx this needs the usai key described above). ADR-0044m's oracle 3 also names **attach** and
+kits were applied at create (on sbx this needs the usai key described above). ADR-0062's oracle 3 also names **attach** and
 **version fail-closed**, which the cell oracle does **not** exercise:
 
 - **version fail-closed** — Tier-1 subprocess vectors (`test/vectors`,
@@ -362,7 +362,7 @@ done
 > `--image` in these snippets is only the transcript's `image=` label; the cell
 > creates from acq's default base image. Keep the label equal to
 > `common.OPENCODE_DEVENV_IMAGE` (`qualification.host` does this automatically;
-> ADR-0051m).
+> ADR-0069).
 
 > **Note on the oracle invocation.** The committed oracle is a shebang-executable
 > Python script (`#!/usr/bin/env python3`), so the bare `scripts/qualify-backend-cell`
@@ -382,7 +382,7 @@ offline asset set alone, then smoke" transcript has not been fabricated. See the
 transcript must assert and the release-automation unblock trigger. Record this
 cell **blocked**, never a pass.
 
-### Oracle 5 — security-exception recreation (ADR-0041m)
+### Oracle 5 — security-exception recreation (ADR-0059)
 
 Proves that a sandbox missing its host-enforced read-only trusted-config mount
 fails closed, and that recreation preserves host records and secrets. The
@@ -413,7 +413,7 @@ sandbox-control review noted under Oracle 1 above.
 ## Computing the identity fields honestly
 
 Every transcript records a commit SHA, artifact SHA-256, backend version, OS
-build, arch, and hypervisor state (ADR-0044m). Compute them on the target host —
+build, arch, and hypervisor state (ADR-0062). Compute them on the target host —
 never copy them from another host:
 
 | Field | Command |
@@ -440,7 +440,7 @@ relevant, else omit).
 
 ## Attaching and recording transcripts
 
-Transcripts are **not committed** (ADR-0044m): the durable reference is the
+Transcripts are **not committed** (ADR-0062): the durable reference is the
 release/PR artifact plus its hashes and attestations.
 
 1. Run each cell with `--transcript-dir <dir>`; the harness writes

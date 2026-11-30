@@ -144,7 +144,7 @@ function Invoke-AcqProcess {
 
 $launcherArgs = Get-AcqLauncherArgs -Self $PSCommandPath
 
-# ACQ_IMPL runtime switch — the coexistence seam (ADR-0047m), with the Windows
+# ACQ_IMPL runtime switch — the coexistence seam (ADR-0065), with the Windows
 # M1 default from ADR-0053. Unset (or empty) runs Bash; `python` runs the Python
 # implementation natively, with the interpreter resolved below. Nothing falls back
 # from an explicitly selected Python implementation
