@@ -1688,6 +1688,19 @@ preview_receipt_valid() {
     && grep -Fxq "root=$INSTALL_DIR" "$PREVIEW_RECEIPT" \
     && grep -Fxq "command=$BIN_DIR/acq-python" "$PREVIEW_RECEIPT"
 }
+
+# GNU and BSD/macOS mv both support -n, but a skipped move may return zero.
+# Always pass the existing parent, not the desired directory path: a destination
+# created just before mv must never turn a rename into a nested installation.
+# The source basename must already equal the intended destination basename.
+# This handles concurrent creation, not hostile mutation of private staging.
+preview_move_directory() {
+  pmd_source="$1" pmd_parent="$2"
+  [ -d "$pmd_source" ] && [ ! -L "$pmd_source" ] || return 1
+  [ -d "$pmd_parent" ] && [ ! -L "$pmd_parent" ] || return 1
+  mv -n "$pmd_source" "$pmd_parent/" || return 1
+  [ ! -e "$pmd_source" ] && [ ! -L "$pmd_source" ]
+}
 if [ "$PREVIEW_REMOVE" -eq 0 ] && { [ -e "$PREVIEW_BACKUP" ] || [ -L "$PREVIEW_BACKUP" ]; }; then
   preview_real_path "$PREVIEW_BACKUP"
   die "preview recovery backup retained; inspect and move it aside before reinstalling"
@@ -2394,8 +2407,12 @@ done < "$tmpdir/preview-links" >> "$tmpdir/preview-files"
   printf 'checksums_sha256=%s\nprovenance_sha256=%s\n' "$(sha256_of "$tmpdir/$SHA256SUMS_NAME")" "$prov_actual"
   printf 'root=%s\ncommand=%s/acq-python\n' "$INSTALL_DIR" "$BIN_DIR"
 } > "$tmpdir/preview-receipt"
-publish="$stage_root/publish"
+preview_name="${INSTALL_DIR##*/}"
+preview_parent="${INSTALL_DIR%/*}"
+[ -n "$preview_parent" ] || preview_parent=/
 [ -n "$stage_root" ] || die "preview publication requires same-filesystem staging"
+mkdir "$stage_root/publication" || die "could not create preview publication parent"
+publish="$stage_root/publication/$preview_name"
 mkdir "$publish" || die "could not create preview publication staging"
 if [ -d "$INSTALL_DIR" ]; then
   for entry in "$INSTALL_DIR"/* "$INSTALL_DIR"/.[!.]* "$INSTALL_DIR"/..?*; do
@@ -2415,14 +2432,36 @@ mv "$tmpdir/preview-receipt" "$stage_root/.acq-python-preview-receipt" || die "c
 ln "$stage_root/.acq-python-preview-files" "$publish/" || die "could not publish preview file inventory"
 ln "$stage_root/.acq-python-preview-receipt" "$publish/" || die "could not publish preview receipt"
 mkdir -p "$BIN_DIR"
-if [ -d "$INSTALL_DIR" ]; then mv "$INSTALL_DIR" "$PREVIEW_BACKUP"; fi
-if ! mv "$publish" "$INSTALL_DIR"; then
-  [ ! -d "$PREVIEW_BACKUP" ] || mv "$PREVIEW_BACKUP" "$INSTALL_DIR"
-  die "preview publish failed; previous installation restored"
+preview_backed_up=0
+if [ -d "$INSTALL_DIR" ]; then
+  # Reserve a recovery parent exclusively. The old root retains its basename,
+  # so the same non-nesting move can be used in both directions.
+  mkdir "$PREVIEW_BACKUP" || die "could not reserve preview recovery backup"
+  if ! preview_move_directory "$INSTALL_DIR" "$PREVIEW_BACKUP"; then
+    if rmdir "$PREVIEW_BACKUP"; then
+      die "could not move previous preview; empty recovery reservation removed"
+    fi
+    die "could not move previous preview; recovery directory retained at $PREVIEW_BACKUP"
+  fi
+  preview_backed_up=1
 fi
-# The backup consists only of the exact previous root copied above; it is not
-# a wildcard sweep. Unknown files were retained in the newly published tree.
-[ ! -d "$PREVIEW_BACKUP" ] || rm -rf "$PREVIEW_BACKUP"
+if ! preview_move_directory "$publish" "$preview_parent"; then
+  if [ "$preview_backed_up" -eq 1 ]; then
+    if preview_move_directory "$PREVIEW_BACKUP/$preview_name" "$preview_parent"; then
+      rmdir "$PREVIEW_BACKUP" || die "preview publish failed; restored installation but recovery directory retained"
+      die "preview publish failed; previous installation restored"
+    fi
+    die "preview publish failed; previous installation retained at $PREVIEW_BACKUP/$preview_name"
+  fi
+  die "preview publish failed; destination preserved and no command installed"
+fi
+# Remove only the previous root held by this run's reserved recovery parent;
+# rmdir preserves any additional entry rather than sweeping the whole parent.
+# Unknown files were retained in the newly published tree.
+if [ "$preview_backed_up" -eq 1 ]; then
+  rm -rf "${PREVIEW_BACKUP:?}/${preview_name:?}"
+  rmdir "$PREVIEW_BACKUP" || die "preview installed; additional recovery contents retained at $PREVIEW_BACKUP"
+fi
 if [ ! -L "$BIN_DIR/acq-python" ]; then ln -s "$INSTALL_DIR/acq-python" "$BIN_DIR/acq-python"; fi
 ok "  installed Python preview; run $BIN_DIR/acq-python version"
 info "  PATH and shell profiles were not changed. Back out with --channel python --remove-preview."

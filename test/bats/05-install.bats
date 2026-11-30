@@ -268,7 +268,7 @@ _fixture_with_extra_entry() {
 @test "preview: interrupted first publication is retryable" {
 
   local shim="$STUBDIR/fail-mv"; mkdir "$shim"
-  printf '#!/bin/sh\ncase "$1" in */publish) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$shim/mv"
+  printf '#!/bin/sh\nfor arg do case "$arg" in */publish|*/publication/*) exit 1 ;; esac; done\nexec /bin/mv "$@"\n' > "$shim/mv"
   chmod +x "$shim/mv"
   PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
   assert_failure
@@ -277,6 +277,173 @@ _fixture_with_extra_entry() {
   run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
   assert_success
   [ -f "$(_install_dir)/.acq-python-preview-receipt" ]
+}
+
+@test "preview: destination created immediately before real mv cannot nest publication" {
+  local shim="$STUBDIR/race-mv" dir; dir="$(_install_dir)"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do
+  case "$arg" in */publish|*/publication/*)
+    mkdir -p "$XDG_DATA_HOME/acq-python-preview"
+    printf 'concurrent\n' > "$XDG_DATA_HOME/acq-python-preview/user-file"
+    ;;
+  esac
+done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  [ "$(cat "$dir/user-file")" = concurrent ]
+  [ ! -e "$dir/publish" ]
+  [ ! -e "$dir/acq-python-preview" ]
+  [ ! -e "$dir/.acq-python-preview-receipt" ]
+  [ ! -L "$HOME/.local/bin/acq-python" ]
+}
+
+@test "preview: empty custom-named destination is not clobbered by real mv" {
+  local shim="$STUBDIR/race-empty" dir="$STUBDIR/custom-preview"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do
+  case "$arg" in */publication/*) mkdir "$RACE_DESTINATION" ;; esac
+done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" RACE_DESTINATION="$dir" run sh "$REPO_ROOT/install.sh" \
+    --source "$REPO_ROOT/test/fixtures/installer" --install-dir "$dir" --yes
+  assert_failure
+  [ -d "$dir" ]
+  [ -z "$(ls -A "$dir")" ]
+  [ ! -L "$HOME/.local/bin/acq-python" ]
+}
+
+@test "preview: raced replacement preserves valid command and previous recovery tree" {
+  local dir shim="$STUBDIR/race-update"; dir="$(_install_dir)"
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
+  printf 'previous\n' > "$dir/user-file"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do
+  case "$arg" in */publication/*)
+    root="$XDG_DATA_HOME/acq-python-preview"
+    cp -R "$root.acq-python-preview-previous/acq-python-preview" "$root"
+    printf 'concurrent\n' > "$root/user-file"
+    ;;
+  esac
+done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  assert_output --partial 'previous installation retained at'
+  [ "$(cat "$dir/user-file")" = concurrent ]
+  [ "$(cat "$dir.acq-python-preview-previous/acq-python-preview/user-file")" = previous ]
+  [ -e "$HOME/.local/bin/acq-python" ]
+  [ -f "$dir/.acq-python-preview-receipt" ]
+  [ ! -e "$dir/acq-python-preview" ]
+  [ ! -e "$dir/publish" ]
+}
+
+@test "preview: backup child created before real mv cannot nest or remove previous root" {
+  local dir shim="$STUBDIR/race-backup"; dir="$(_install_dir)"
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
+  printf 'previous\n' > "$dir/user-file"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do
+  case "$arg" in *.acq-python-preview-previous/)
+    mkdir "$arg/acq-python-preview"
+    printf 'concurrent\n' > "$arg/acq-python-preview/user-file"
+    ;;
+  esac
+done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  assert_output --partial 'could not move previous preview'
+  [ "$(cat "$dir/user-file")" = previous ]
+  [ "$(cat "$dir.acq-python-preview-previous/acq-python-preview/user-file")" = concurrent ]
+  [ ! -e "$dir.acq-python-preview-previous/acq-python-preview/acq-python-preview" ]
+  [ -e "$HOME/.local/bin/acq-python" ]
+}
+
+@test "preview: destination created at rollback preserves recovery without nesting" {
+  local dir shim="$STUBDIR/race-rollback"; dir="$(_install_dir)"
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
+  printf 'previous\n' > "$dir/user-file"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do
+  case "$arg" in
+    */publication/*) exit 1 ;;
+    *.acq-python-preview-previous/acq-python-preview)
+      root="$XDG_DATA_HOME/acq-python-preview"
+      cp -R "$arg" "$root"
+      printf 'concurrent\n' > "$root/user-file"
+      ;;
+  esac
+done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  assert_output --partial 'previous installation retained at'
+  [ "$(cat "$dir/user-file")" = concurrent ]
+  [ "$(cat "$dir.acq-python-preview-previous/acq-python-preview/user-file")" = previous ]
+  [ ! -e "$dir/acq-python-preview" ]
+  [ -e "$HOME/.local/bin/acq-python" ]
+}
+
+@test "preview: failed replacement restores previous root when destination is absent" {
+  local dir shim="$STUBDIR/fail-update"; dir="$(_install_dir)"
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
+  printf 'previous\n' > "$dir/user-file"
+  mkdir "$shim"
+  printf '#!/bin/sh\nfor arg do case "$arg" in */publication/*) exit 1 ;; esac; done\nexec /bin/mv "$@"\n' > "$shim/mv"
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  assert_output --partial 'previous installation restored'
+  [ "$(cat "$dir/user-file")" = previous ]
+  [ ! -e "$dir.acq-python-preview-previous" ]
+  [ -e "$HOME/.local/bin/acq-python" ]
+}
+
+@test "preview: failed move-aside removes only its empty recovery reservation" {
+  local dir shim="$STUBDIR/fail-backup"; dir="$(_install_dir)"
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
+  printf 'previous\n' > "$dir/user-file"
+  mkdir "$shim"
+  cat > "$shim/mv" <<'SHIM'
+#!/bin/sh
+for arg do case "$arg" in *.acq-python-preview-previous/) exit 1 ;; esac; done
+exec /bin/mv "$@"
+SHIM
+  chmod +x "$shim/mv"
+  PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_failure
+  [ "$(cat "$dir/user-file")" = previous ]
+  [ ! -e "$dir.acq-python-preview-previous" ]
+  [ -e "$HOME/.local/bin/acq-python" ]
+  run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
+  assert_success
 }
 
 @test "preview: preserves unknown legacy leftover .acq-previous.mine" {
@@ -415,7 +582,7 @@ _fixture_with_extra_entry() {
 @test "preview: failed atomic publication leaves no public command" {
 
   local shim="$STUBDIR/fail-mv"; mkdir "$shim"
-  printf '#!/bin/sh\ncase "$1" in */publish) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$shim/mv"
+  printf '#!/bin/sh\nfor arg do case "$arg" in */publish|*/publication/*) exit 1 ;; esac; done\nexec /bin/mv "$@"\n' > "$shim/mv"
   chmod +x "$shim/mv"
   PATH="$shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
   assert_failure
@@ -516,7 +683,7 @@ _plant_logging_mv() {
   mkdir -p "$STUBDIR/mv-log-shim"
   cat > "$STUBDIR/mv-log-shim/mv" <<SHIM
 #!/bin/sh
-printf '%s\n' "\$1" >> "$STUBDIR/mv.log"
+printf '%s\n' "\$@" >> "$STUBDIR/mv.log"
 exec /bin/mv "\$@"
 SHIM
   chmod +x "$STUBDIR/mv-log-shim/mv"
@@ -527,7 +694,7 @@ SHIM
   _plant_logging_mv
   PATH="$STUBDIR/mv-log-shim:$PATH" run sh "$REPO_ROOT/install.sh" --source "$REPO_ROOT/test/fixtures/installer" --yes
   assert_success
-  grep -Eq '^.*/\.acq-stage\.[0-9]+\.[A-Za-z0-9]+/publish$' "$STUBDIR/mv.log"
+  grep -Eq '^.*/\.acq-stage\.[0-9]+\.[A-Za-z0-9]+/publication/acq-python-preview$' "$STUBDIR/mv.log"
   [ -f "$(_install_dir)/.acq-python-preview-receipt" ]
   [ -e "$(_install_dir)/py-acq/runtime/bin/python3" ]
 }
