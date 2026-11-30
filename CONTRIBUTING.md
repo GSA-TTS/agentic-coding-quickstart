@@ -3,7 +3,7 @@ title: "Contributing to Agentic Coding Quickstart"
 description: "Development, verification, and contribution workflow for acq"
 status: canonical
 tier: 2
-last_updated: "2026-11-05"
+last_updated: "2026-11-30"
 ---
 
 # Contributing to Agentic Coding Quickstart
@@ -78,7 +78,7 @@ This project operates under professional standards of conduct. All contributors:
 | ----------------------------------- | ---------------------------------------------------------- |
 | `acq`                               | Entry point — pluggable-backend wrapper (msb by default, or sbx) |
 | `acq.backends/`                     | Backend adapters (`common.sh`, `sbx.sh`, `msb.sh`, `kit-translate.sh`, `secret-store.sh`, `progress.sh`, `prompt.sh`) |
-| `install.sh`, `install.ps1`         | acq v1 installers (ADR-0042m): install a checksum-verified per-platform release archive and `provenance.json` (or an offline asset set with `--source`/`-Source`), link `acq` (`and acq-python` on POSIX), check sandbox prerequisites, and interactively offer to install the pinned `msb`; they never install from the current checkout or pick brew/npm/clone (see `docs/howto/acq.md`, "acq v1 installers") |
+| `install.sh`, `install.ps1`         | Bash-default dual-channel installers (ADR-0053). Ordinary invocation retains the stable Bash route; an explicit pinned Python preview uses an isolated root and preview-named commands. The preview verifies the release archive and provenance, supports offline assets, and never installs the current checkout (see `docs/howto/acq.md`, "acq v1 installers"). |
 | `scripts/rotate-apikey`             | Rotate your USAi API key secret (`acq usai-rotate-api-key`) |
 | `scripts/test-acq-bats`             | Offline unit suite for acq (bats-core) |
 | `scripts/test-acq-bash32`           | Same suite, or a syntax preflight, under a verified Bash 3.2.57 (helpers: `scan-heredoc-subst.py`, `fetch-bash32-oci.py`) |
@@ -143,8 +143,9 @@ npm ci --prefix .github/linters
 > [!NOTE]
 > `npm run check` auto-fixes some issues (markdown, whitespace, EOF) — review and stage the changes it makes.
 
-This repo carries almost no application code, so it has no broad test suite. The
-kits it applies — and their tests (permission-matrix, model-sync, per-kit
+This repository carries Bash and Python implementations with offline Bats,
+pytest, vector and qualification-evaluator suites. The community kits it
+applies — and their tests (permission-matrix, model-sync, per-kit
 `scripts/verify`) — live in the
 [agentic-coding-patterns](https://github.com/GSA-TTS/agentic-coding-patterns)
 repo under `integrations/isolation/acq-kits/`. Changes to provider config,
@@ -581,7 +582,19 @@ For code contributions:
 
 ## Release Process
 
-Releases are **fully automated** via GitHub Actions and release-please:
+ADR-0053 separates integration, preview publication and the later default flip.
+Bash's stable 4.x release line remains independent. Python previews use manually
+authorized `v5.0.0-rc.N` releases from accepted `main` revisions; merging code or
+passing offline checks does not authorize publication.
+
+The checked-in `release.yml` separates Bash's guarded main/4.x PR, tag and
+stable asset path from the Python builder and Tier-3 evidence. The Python
+builder remains nonpublishing `rc.0` fixture infrastructure, not a real preview
+publisher. Administrator activation, manual RC inputs and required-check policy
+remain separately gated. Intel Mac support/assets are not required. See
+[release gate setup](docs/howto/release-gate-setup.md).
+
+The release-please version-management contract is:
 
 1. Commits to `main` are analyzed for conventional commit types
 2. Version bump is determined automatically:
@@ -590,7 +603,7 @@ Releases are **fully automated** via GitHub Actions and release-please:
    - `BREAKING CHANGE:` → Major version bump
 3. CHANGELOG.md is auto-updated
 4. Git tag is created (`vX.Y.Z`)
-5. GitHub release is published with release notes
+5. Publication follows the separately approved channel, signing and evidence policy
 
 **No manual version bumping is required** — just use correct commit types!
 

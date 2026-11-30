@@ -1,18 +1,19 @@
 ---
 title: "Tier-3 evaluator introduction"
-description: "Inactive evaluator foundation, provenance, trust contract, and offline validation"
+description: "Evaluator provenance, base-branch trust contract and offline validation"
 status: proposed
 tier: 2
-last_updated: "2026-11-16"
+last_updated: "2026-11-30"
 ---
 
 # Tier-3 evaluator introduction
 
-This package introduces the evaluator separately from the Python CLI integration,
-so later pull requests can be judged by the base branch's rules rather than
-their own evaluator code. It does not enable a release gate, publish a release, or
-provide qualification evidence. With no ledger, `qualification.gate check`
-fails; absence is not a passing qualification result.
+The evaluator was introduced separately so candidate pull requests can be judged
+by the base branch's rules rather than their own evaluator code. This integrated
+checkout includes the broader CLI and `tier3-release-gate.yml`; that workflow
+evaluates committed evidence, not live qualification. Neither importing this
+package nor an offline pass authorizes publication. With no ledger,
+`qualification.gate check` fails; absence is not a passing result.
 
 ## Provenance
 
@@ -51,8 +52,9 @@ PYTHONPATH="$TRUSTED_EVALUATOR" "$TRUSTED_PYTHON" -B -s -P -m qualification.gate
 ```
 
 The variables above are trusted absolute paths supplied by the reviewed job,
-not candidate inputs. The available bootstrap command is `qualification.gate`;
-the broader `python -m qualification` CLI is not included here.
+not candidate inputs. `qualification.gate` is the narrow evaluator command;
+the integrated `python -m qualification` CLI and host publisher are separate
+surfaces, not evidence that the gate holds.
 
 Ledger entries and waivers remain reviewed assertions. A waived cell is not a
 qualified cell. Old or nonancestor transcript revisions must not be relabeled
@@ -64,8 +66,8 @@ Run `python3 -B -s -m unittest discover -s qualification/tests -v` inside an
 independently isolated sandbox, not merely a separate checkout. The
 `test-qualification` pre-commit hook runs that same suite and is selected for
 evaluator/resolver/config changes. The existing hosted Pre-commit workflow runs
-all hooks on all files, so it also executes these tests without activating a
-release qualification gate.
+all hooks on all files, so it also executes these tests. Offline evaluator tests
+do not establish qualification of any live backend cell.
 Tests use synthetic data and temporary directories, including a Git-backed
 qualification/surface-change/ancestry check, real recording and base-relative
 same-hash mutation rejection. They check canonical attempts, derived outcomes,

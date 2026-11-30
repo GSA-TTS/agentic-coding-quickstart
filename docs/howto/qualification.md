@@ -555,20 +555,23 @@ but is reported as `waived` in the job summary, and a waiver that has expired bl
 again. Waivers lower the bar; keep them short and remove each one as its cell is
 recorded.
 
-Making it hold a release (maintainer setup is collected in
-[`docs/howto/release-gate-setup.md`](release-gate-setup.md)): `release.yml` already
-consults the gate when `ENABLE_RELEASES` is `true`; otherwise the release jobs
-do not run. `Release PR` and the release gate are directly gated on that repository
-variable, and the remaining jobs depend on them. It is split into `Release PR` -> `Tier-3 release gate (release)`
--> `Release Tag`, so a stale cell leaves no tag and no GitHub Release.
+ADR-0053 scopes this evidence to Python publication, not independent Bash 4.x
+releases. The stable `release.yml` PR/tag/asset route does not call the Python
+gate or builder. A real manual `5.0.0-rc.N` publisher is separately held: it
+must enforce current accepted-main evidence and exact staged-byte approval.
+The nonpublishing builder's `rc.0` fixtures are not publishable qualification.
+See [release gate setup](release-gate-setup.md).
 
-Making it a **required status check** on `main` is a separate step, and the order
-matters. A release PR opened with the default `GITHUB_TOKEN` may not get
+Making it a **required status check** on `main` is an administrator decision,
+not authorized by this integration. Reconcile ADR-0053's opt-in-safe
+merge-before-publication sequence while preserving the visible red evidence
+check and independent Bash release route. A release PR opened with the default
+`GITHUB_TOKEN` may not get
 `pull_request` checks at all, or may get them held for approval (both have been seen
-upstream), and a required check that never reports leaves the PR unmergeable. Set the
-`RELEASE_PLEASE_TOKEN` secret first (`release.yml` already prefers it over
-`github.token`), watch one real release PR report the check, and only then require
-it. See [`release-gate-setup.md`](release-gate-setup.md).
+upstream), and a required check that never reports leaves the PR unmergeable.
+Token/check activation remains separately approved; `release.yml` prefers
+`RELEASE_PLEASE_TOKEN` over `github.token`. See
+[`release-gate-setup.md`](release-gate-setup.md).
 
 ## Honest BLOCKED handling
 

@@ -3,7 +3,7 @@ title: "Agentic Coding Quickstart - Agent Rules"
 description: "Behavioral rules for AI coding agents operating with a sandboxing backend (SBX or MSB) + USAi"
 status: canonical
 tier: 1
-last_updated: "2026-10-29"
+last_updated: "2026-11-30"
 audience: "developers"
 keywords: ["AGENTS.md", "acq", "sbx", "msb", "usai", "sandbox", "agent-rules", "workspace"]
 related_files: ["docs/howto/acq.md", "docs/BACKEND_GUIDE.md", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0001-sbx-usai-agent-execution-architecture.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0038-local-bash32-test-runner.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
@@ -13,9 +13,8 @@ review_cycle: "quarterly"
 
 # AGENTS.md — Agentic Coding Quickstart
 
-> **Fork history:** [`AGENTS.fork.md`](AGENTS.fork.md) preserves the development
-> rules for `mogul/agentic-coding-quickstart`. Those fork-only permissions do not
-> apply to this upstream integration branch or authorize upstream actions.
+> **Provenance:** [`AGENTS.fork.md`](AGENTS.fork.md) is a non-operative archive.
+> Current authorization comes from this file and applicable maintainer instructions.
 
 > **System:** Agentic Coding Quickstart | **Environment:** Local development (build Low/Moderate-impact code) | **Agency:** GSA
 >
