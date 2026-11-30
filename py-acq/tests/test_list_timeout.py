@@ -1,6 +1,6 @@
 """Tier-2 tests for the bounded backend listing calls (``timeouts.list_timeout_s``).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` and the adapters
+Non-contract evidence (ADR-0057): these drive ``cli.main`` and the adapters
 in-process against the deterministic ``__stub__`` backends, with
 ``subprocess.run`` patched to time out on the listing calls. A backend whose
 listing hangs must make ``acq ls`` fail with a clear ``timeout`` error, never

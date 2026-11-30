@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-ls-unreachable",
-  "oracle": "ADR-0038m §48 / ADR-0038m §46: unreachable kit-source discovery returns 0 with an explicit discovery_status (not an operational failure)",
+  "oracle": "ADR-0056 §48 / ADR-0056 §46: unreachable kit-source discovery returns 0 with an explicit discovery_status (not an operational failure)",
   "tier": 1,
   "backend": null,
   "platform": "any",

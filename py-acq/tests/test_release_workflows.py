@@ -1,4 +1,4 @@
-"""Offline contracts for release publishing and optional signing (ADR-0050m)."""
+"""Offline contracts for release publishing and optional signing (ADR-0068)."""
 import json
 import os
 import re

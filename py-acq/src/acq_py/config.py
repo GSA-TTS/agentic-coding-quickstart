@@ -1,15 +1,15 @@
-"""Host-authoritative ``config.yaml``: flat keys and the schema marker (ADR-0038m §config, ADR-0041m).
+"""Host-authoritative ``config.yaml``: flat keys and the schema marker (ADR-0056 §config, ADR-0059).
 
 The legacy Bash ``acq`` persists user configuration at
 ``${XDG_CONFIG_HOME:-$HOME/.config}/acq/config.yaml`` with no version marker.
-ADR-0041m adds a flat ``schema:`` key as the first line so a reader can detect the
+ADR-0059 adds a flat ``schema:`` key as the first line so a reader can detect the
 version before touching any other key, and migrates a schema-less (legacy v0)
 config forward in place. This module owns that marker, the forward migration, and
 the flat-key reader/writer the ``backend set``/``unset`` verbs and backend
 resolution use.
 
 There is deliberately **no** YAML dependency: keys are read and written line-wise,
-so ordinary operation stays stdlib-only and offline (ADR-0042m). Bash and Python
+so ordinary operation stays stdlib-only and offline (ADR-0060). Bash and Python
 share this one file, so :func:`read_field` and :func:`write_field` mirror the Bash
 ``_acq_config_read_field`` / ``_acq_config_write_field`` byte for byte: the same
 top-level key match, the same comment and quote handling, the same "last
@@ -25,7 +25,7 @@ Every write is a temp file, fsync, and atomic rename, so a crash at any point
 leaves either the old file or the new one, never neither.
 
 ``config.yaml`` lives in the config tree (``XDG_CONFIG_HOME``), distinct from the
-state tree the record/generation machinery migrates (ADR-0041m: orchestrator-owned
+state tree the record/generation machinery migrates (ADR-0059: orchestrator-owned
 state). Both carry their own ``schema`` marker; the two never share a number space
 with the structured-output ``schema_version`` in ``envelope.py``.
 
@@ -64,7 +64,7 @@ SEED_ENV = "ACQ_CONFIG_SEED"
 # A flat ``schema:`` key: column 0, a single integer token, optional trailing
 # comment. Nested/indented keys and ``schema_version:`` are deliberately NOT
 # matched — this marker is the flat top-level key, not the result-schema version.
-_SCHEMA_LINE_RE = re.compile(r"^schema:\s*([0-9]+)\s*(?:#.*)?$")
+_SCHEMA_LINE_RE = re.compile(r"^schema[ \t]*:\s*([0-9]+)\s*(?:#.*)?$")
 
 # Key names the Bash reader/writer accept; anything else is refused so a key can
 # never smuggle regex syntax into the line match.
@@ -162,9 +162,9 @@ def config_lock() -> Iterator[None]:
 
 
 class ConfigSchemaError(Exception):
-    """``config.yaml`` carries a schema this reader cannot read (ADR-0041m).
+    """``config.yaml`` carries a schema this reader cannot read (ADR-0059).
 
-    Raised for a newer-than-this-reader marker. A schema-less (legacy v0) config
+    Raised for an unsupported, malformed or conflicting marker. A schema-less (legacy v0) config
     is the one tolerated case and is migrated forward rather than misread.
     """
 
@@ -181,7 +181,7 @@ class ConfigMigrationError(ConfigSchemaError):
 
 
 def config_path() -> Path:
-    """Resolve the acq config file (ADR-0038m §config path).
+    """Resolve the acq config file (ADR-0056 §config path).
 
     An empty or relative ``XDG_CONFIG_HOME`` is ignored as the XDG Base Directory
     specification requires, falling back to ``$HOME/.config`` (see
@@ -291,22 +291,30 @@ def config_schema() -> int | None:
     """The flat ``schema`` marker: its value, :data:`LEGACY_SCHEMA` for an existing
     file with no marker, or ``None`` when there is no config file.
 
-    Raises :class:`ConfigSchemaError` for a newer marker (fail-closed, ADR-0041m).
+    Raises :class:`ConfigSchemaError` for unsupported or malformed markers.
+    Every top-level marker is checked; duplicate supported values are tolerated,
+    but a valid first marker never hides a later conflicting or malformed one.
     """
     raw = _read_bytes()
     if raw is None:
         return None
+    found = LEGACY_SCHEMA
     for line in _lines(raw):
+        if not _key_pattern("schema").match(line):
+            continue
         match = _SCHEMA_LINE_RE.match(line.decode("utf-8", "surrogateescape"))
-        if match:
+        if match is None:
+            raise ConfigSchemaError("config.yaml carries a malformed schema marker")
+        try:
             value = int(match.group(1))
-            if value != CONFIG_SCHEMA:
-                raise ConfigSchemaError(
-                    f"config.yaml carries schema {value}; this reader understands "
-                    f"schema {CONFIG_SCHEMA}"
-                )
-            return value
-    return LEGACY_SCHEMA
+        except ValueError:
+            raise ConfigSchemaError("config.yaml carries a malformed schema marker") from None
+        if value != CONFIG_SCHEMA:
+            raise ConfigSchemaError(
+                f"config.yaml carries schema {value}; this reader understands schema {CONFIG_SCHEMA}"
+            )
+        found = value
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -472,11 +480,12 @@ def migrate_config() -> str:
 def _migrate_config_locked() -> str:
     path = config_path()
     backup = path.with_name(path.name + ".bak.0")
-    _remove_stale_temps(path)
     raw = _read_bytes()
     if raw is None:
         return "none"
-    if config_schema() == CONFIG_SCHEMA:
+    schema = config_schema()
+    _remove_stale_temps(path)
+    if schema == CONFIG_SCHEMA:
         _remove_leftover_backup(backup)
         return "none"
 

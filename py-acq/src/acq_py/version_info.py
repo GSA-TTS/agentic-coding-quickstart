@@ -1,4 +1,4 @@
-"""Version/identity assembly for ``acq version`` (ADR-0042m).
+"""Version/identity assembly for ``acq version`` (ADR-0060).
 
 ``version`` reports: ``impl`` (the implementation marker, always "python" here),
 ``acq_version`` (SemVer), ``source_revision`` (the baked release commit SHA),
@@ -10,7 +10,7 @@ The two baked values may be overridden via the ``ACQ_VERSION`` and
 They are identity overrides, never secrets. A generated ``_build_info`` module
 provides the release defaults before any checkout fallback. ``source_revision``
 falls back to ``git rev-parse HEAD`` when run from a checkout; that lookup is local and never
-reaches the network (ADR-0042m: ordinary operation never downloads acq's own
+reaches the network (ADR-0060: ordinary operation never downloads acq's own
 assets).
 """
 
@@ -91,10 +91,10 @@ def _backend_identity(backend_override: str | None) -> tuple[str | None, str | N
 
 
 def version_data(backend_override: str | None = None) -> dict:
-    """Assemble the ``version`` command's required result data (ADR-0038m).
+    """Assemble the ``version`` command's required result data (ADR-0056).
 
     ``impl`` is the implementation marker ("python") so a bug report is
-    unambiguous about which implementation produced the output (ADR-0047m).
+    unambiguous about which implementation produced the output (ADR-0065).
     ``kit_control_plane_ref`` is the control-plane commit this build pins.
     """
     backend, backend_version = _backend_identity(backend_override)
@@ -113,7 +113,7 @@ def run_version(emit_json: bool, backend_override: str | None = None) -> int:
 
     Lives here, beside :func:`version_data`, so a change to the ``version`` output
     fields touches only this module and never ``cli.py``. That keeps the
-    ``version`` command off the Tier-3 surface (ADR-0044m): no live oracle asserts
+    ``version`` command off the Tier-3 surface (ADR-0062): no live oracle asserts
     its exact output, so a version-output-only change must not expire a recorded
     transcript. ``cli.py`` delegates to this handler for ``version``/``--version``.
 

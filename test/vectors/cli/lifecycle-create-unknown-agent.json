@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-create-unknown-agent",
-  "oracle": "ADR-0038m §1 usage exit 2: create validates the agent token against the known-agent set",
+  "oracle": "ADR-0056 §1 usage exit 2: create validates the agent token against the known-agent set",
   "tier": 1,
   "backend": null,
   "platform": "any",

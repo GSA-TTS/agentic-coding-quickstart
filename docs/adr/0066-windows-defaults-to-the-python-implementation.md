@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0048m: Historical Windows Python-default decision, superseded by the M1 preview
+# ADR-0066: Historical Windows Python-default decision, superseded by the M1 preview
 
 ## M1 amendment (2026-11-28)
 
@@ -26,7 +26,7 @@ the ordinary command default again.
 
 ## Context and Problem Statement
 
-ADR-0047m keeps the Bash `acq` as the default on every platform, and selects the
+ADR-0065 keeps the Bash `acq` as the default on every platform, and selects the
 Python implementation only when `ACQ_IMPL=python` is set. On Windows, "the Bash
 `acq`" means running it under Git Bash (MSYS). A Windows 11 review found that this
 path depends on Unix tools Git Bash does not provide:
@@ -45,7 +45,7 @@ Windows CI exists to catch the next one.
 
 Windows ships no Python. Its `python.exe` App Execution Alias is on the user
 `PATH` by default. Run with arguments, as acq runs it, the alias only prints a
-hint to install Python from the Microsoft Store and exits 9009. ADR-0042m makes
+hint to install Python from the Microsoft Store and exits 9009. ADR-0060 makes
 acq own an app-private runtime on each platform: python.org's embedded
 distribution on Windows. A pending release change stages that runtime and acq's
 source into the Windows archive, so an installed acq can run the Python
@@ -59,7 +59,7 @@ that needs a Unix emulation layer.
 On Windows, `acq.cmd` and `acq.ps1` treat an unset `ACQ_IMPL` as `python`.
 `ACQ_IMPL=bash` stays available as an explicit opt-in during the transition. On
 macOS and Linux, and when the Bash `acq` script is run directly from a Git Bash
-prompt, the ADR-0047m default (Bash) is unchanged.
+prompt, the ADR-0065 default (Bash) is unchanged.
 
 Whenever the Python implementation is selected (explicitly today, and by default
 once the gates below hold), the Windows launchers resolve the interpreter in this
@@ -80,7 +80,7 @@ Python 3.12+ on `PATH`, set `ACQ_RUNTIME`, or set `ACQ_IMPL=bash`). They never
 silently fall back to Bash.
 
 The default flips only when every gate below holds. Until then this ADR stays
-`proposed`, and an unset `ACQ_IMPL` keeps the ADR-0047m behaviour.
+`proposed`, and an unset `ACQ_IMPL` keeps the ADR-0065 behaviour.
 
 1. **Runtime:**
    - an archive built by the release workflow's Windows build steps contains the
@@ -90,7 +90,7 @@ The default flips only when every gate below holds. Until then this ADR stays
      `acq doctor` reports the app-private runtime as present.
 
    This is checkable on the fork, which cuts no releases. The runtime's patch
-   cadence, which ADR-0042m leaves to a separate decision and `py-acq/README.md`
+   cadence, which ADR-0060 leaves to a separate decision and `py-acq/README.md`
    marks as a pending proposal, is settled and has an owner.
 2. **Known gaps closed:** the open credential, kit/bootstrap/config and
    state/lifecycle issues for the Python implementation (see Links) are closed,
@@ -152,7 +152,7 @@ The default flips only when every gate below holds. Until then this ADR stays
 - Windows users no longer need Git Bash for acq. The class of bugs that come from
   running Bash code under MSYS stops being reachable by default.
 - Windows becomes the first platform where the Python implementation is the
-  default. This stages the cutover described in `py-acq/README.md` (ADR-0041m: v1
+  default. This stages the cutover described in `py-acq/README.md` (ADR-0059: v1
   replaces Bash), starting where the Bash path is weakest, rather than a flag day
   across all platforms.
 - Bash-path fixes that only matter under Git Bash become lower priority once the
@@ -163,7 +163,7 @@ The default flips only when every gate below holds. Until then this ADR stays
 - The default path runs the runtime's PSF-signed `python.exe`, DLLs and `.pyd`
   modules, plus acq's unsigned Python and PowerShell sources, from a user-writable
   directory (`%LOCALAPPDATA%`). AppLocker's default path rules block executables
-  there whatever their signature (ADR-0042m), so managed fleets need a publisher
+  there whatever their signature (ADR-0060), so managed fleets need a publisher
   rule for the PSF certificate, or an IT-approved base runtime selected through
   `ACQ_RUNTIME`. Where AppLocker script rules are enforced, `acq.ps1` in
   `%LOCALAPPDATA%` also needs its own allowance.
@@ -204,11 +204,11 @@ open follow-ups, tracked under Links.
 | 1. Runtime | Historical evidence; current M1 native acceptance pending | `.github/workflows/build-assets.yml` stages the managed runtime, preview launchers, and validator wheelhouse into `acq-windows-x64.zip`, emits `provenance.json` and `SHA256SUMS`, then runs an explicit pinned preview offline install and its generated `bin\acq-python.cmd` shim on Windows. Historical VM evidence used unset `ACQ_IMPL`; M1 requires renewed evidence through the explicit preview command. Leftover: the runtime patch cadence is still a proposal in `py-acq/README.md`, with no owner. |
 | 2. Known gaps closed | Met | The findings this gate names are fixed in the Python implementation: secrets are bound to their hosts on both backends (msb `--secret ENV@HOST`, including binding newly added secrets on stopped sandboxes before `msb start`; sbx custom secrets); the built-in kits are applied (`kit_msb.py`, `kit_sbx.py`); the persisted backend is honoured; and Bash-created state is read and imported (`legacy_bash.py`, `migration.py`, reported by `acq doctor`). The three parity gap issues are closed; remaining live hardware checks are tracked with the re-qualification checklist (Links). |
 | 3. Sandbox-control parity | Open | No Tier-3 oracle assertion has been run live on a Windows backend for credential binding, network policy, the read-only trusted-config mount or kits. The read-only mount is not requested on Windows by either implementation (KNOWN_FAILURE_MODES §54). Needs live Tier-3 runs; tracked with the re-qualification checklist (Links). |
-| 4. Command parity | Met, with accepted gaps | Every subcommand the Bash `acq help` lists is implemented in the Python CLI (ADR-0047m, correction and its 2026-11-10 update), including clone mode, port publishing, the update check, the first-run offer and the kit picker. `start` and `restart` run on msb and refuse on sbx, as in Bash. The gaps a 2026-11-10 capability audit found are now ported: extra workspace paths with `:ro`, `acq run ... -- AGENT_ARGS`, `--image` before the verb, backend and named-sandbox `acq doctor`, external-ref `kit apply`, kit `volumes` on msb, the msb memory/CPU, pull-policy, DNS, upstream-proxy-CA and workspace overrides, and `ACQ_DEBUG` tracing. Two accepted gaps remain, each with `ACQ_IMPL=bash` as the replacement: passing sbx-native (non-neutral) kits through unchanged, and `ACQ_ACTIVATE_PROJECT_ENV` (waiting on direnv in the substrate). On Windows the Bash replacement is subject to the Git Bash limits in KNOWN_FAILURE_MODES §89. |
+| 4. Command parity | Met, with accepted gaps | Every subcommand the Bash `acq help` lists is implemented in the Python CLI (ADR-0065, correction and its 2026-11-10 update), including clone mode, port publishing, the update check, the first-run offer and the kit picker. `start` and `restart` run on msb and refuse on sbx, as in Bash. The gaps a 2026-11-10 capability audit found are now ported: extra workspace paths with `:ro`, `acq run ... -- AGENT_ARGS`, `--image` before the verb, backend and named-sandbox `acq doctor`, external-ref `kit apply`, kit `volumes` on msb, the msb memory/CPU, pull-policy, DNS, upstream-proxy-CA and workspace overrides, and `ACQ_DEBUG` tracing. Two accepted gaps remain, each with `ACQ_IMPL=bash` as the replacement: passing sbx-native (non-neutral) kits through unchanged, and `ACQ_ACTIVATE_PROJECT_ENV` (waiting on direnv in the substrate). On Windows the Bash replacement is subject to the Git Bash limits in KNOWN_FAILURE_MODES §89. |
 | 5a. Windows CI job | Configured; current native acceptance pending | `.github/workflows/windows.yml` tests ordinary launchers with Bash-default unset/empty behavior and explicit Python preview launchers. `.github/workflows/build-assets.yml` installs and executes the generated `bin\acq-python.cmd` shim. Native rename/backout tests are selected by the Windows lane; source checks and local non-Windows runs are not evidence that those tests pass. |
 | 5b. Tier-3 `windows-x64` transcript | Open | Needs a live Tier-3 run from an explicit pinned preview install. Tracked with the re-qualification checklist (Links). |
-| 5c. Tier-3 surface | Open | `TIER3_SURFACE` in `qualification/matrix.py` does not list the launchers, `install.ps1` or `scripts/stage-windows-runtime`, and `TIER3_SURFACE_EXCLUSIONS` excludes `runtime.py` under ADR-0044m's rule for modules reached only through `doctor`. The surface applies to every cell, so adding Windows-only files would also expire the macOS and Linux cells. Changing that is a qualification decision of its own, tracked with the re-qualification checklist (Links). |
-| 6. Documentation | Met | The README, `docs/howto/acq.md`, `docs/CONCEPTS.md`, `py-acq/README.md` and ADR-0047m describe M1's Bash ordinary default, explicit Python preview, `ACQ_RUNTIME` and the `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` prerequisite. |
+| 5c. Tier-3 surface | Open | `TIER3_SURFACE` in `qualification/matrix.py` does not list the launchers, `install.ps1` or `scripts/stage-windows-runtime`, and `TIER3_SURFACE_EXCLUSIONS` excludes `runtime.py` under ADR-0062's rule for modules reached only through `doctor`. The surface applies to every cell, so adding Windows-only files would also expire the macOS and Linux cells. Changing that is a qualification decision of its own, tracked with the re-qualification checklist (Links). |
+| 6. Documentation | Met | The README, `docs/howto/acq.md`, `docs/CONCEPTS.md`, `py-acq/README.md` and ADR-0065 describe M1's Bash ordinary default, explicit Python preview, `ACQ_RUNTIME` and the `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` prerequisite. |
 
 The Verification section is met in part:
 
@@ -228,7 +228,7 @@ The Verification section is met in part:
 
 ## Links
 
-- ADR-0041m (v1 replaces Bash), ADR-0042m (runtime ownership), ADR-0047m
+- ADR-0059 (v1 replaces Bash), ADR-0060 (runtime ownership), ADR-0065
   (coexistence)
 - Credential gaps (closed): mogul/agentic-coding-quickstart#107
 - Kit, bootstrap and trusted-config gaps (closed): mogul/agentic-coding-quickstart#108

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/attach-json",
-  "oracle": "ADR-0038m §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
+  "oracle": "ADR-0056 §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
   "tier": 1,
   "backend": null,
   "platform": "any",

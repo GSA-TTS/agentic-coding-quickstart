@@ -1,4 +1,4 @@
-"""Git side of ``python -m qualification.host`` (ADR-0044m): checkout checks, remote
+"""Git side of ``python -m qualification.host`` (ADR-0062): checkout checks, remote
 selection, and the ledger PR.
 
 Safety rules, all enforced here: the only remote ever pushed to is the upstream

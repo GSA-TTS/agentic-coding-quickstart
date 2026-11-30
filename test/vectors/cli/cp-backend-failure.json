@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/cp-backend-failure",
-  "oracle": "ADR-0038m §1 cp preserves the backend copy status (exit 3, not acq's 0/1) and emits a stable failure envelope",
+  "oracle": "ADR-0056 §1 cp preserves the backend copy status (exit 3, not acq's 0/1) and emits a stable failure envelope",
   "tier": 1,
   "backend": null,
   "platform": "any",

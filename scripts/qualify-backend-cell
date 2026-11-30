@@ -4,7 +4,7 @@
 Drives the SHIPPED CLI (``python -m acq_py``) as subprocesses against a real
 msb or sbx backend and returns 0 (PASS), 2 (BLOCKED), or 1 (FAIL). A human, or
 ``python -m qualification.host``, runs it under the qualification harness, which
-emits the verbatim ``RESULT`` transcript line (ADR-0044m):
+emits the verbatim ``RESULT`` transcript line (ADR-0062):
 
     python -m qualification run --backend msb \\
         --backend-version "$(msb --version)" --os Linux --os-build … --arch … \\
@@ -12,7 +12,7 @@ emits the verbatim ``RESULT`` transcript line (ADR-0044m):
         -- scripts/qualify-backend-cell --backend msb
 
 The oracle itself only reports an exit status and never emits the ``RESULT``
-line; that is the harness's job. What it checks, per ADR-0044m (oracle numbers
+line; that is the harness's job. What it checks, per ADR-0062 (oracle numbers
 are the ADR's):
 
     * boot contract (3)   — create/ls/exec/rm round trip against acq's default
@@ -120,7 +120,7 @@ BLOCKED, not FAIL). Teardown always tries to remove the nonce-named sandbox,
 canary sandbox, secret and provider binding, whether or not this run saw them
 created.
 
-Exit codes (mirroring ``scripts/qualify-msb-ro-mount`` and ADR-0044m): 0 PASS,
+Exit codes (mirroring ``scripts/qualify-msb-ro-mount`` and ADR-0062): 0 PASS,
 2 BLOCKED (a prerequisite or a conclusion is missing), 1 FAIL. The throwaway
 secret value is ``TIER3_MARKER_<hex>`` and is never printed; captured output is
 only searched for it.
@@ -156,12 +156,12 @@ CRED_HOST = "qualify.invalid"
 # root is ``$XDG_STATE_HOME/acq/provenance``; it does not follow ACQ_STATE_DIR.
 HOST_CONFIG_GUEST_DIR = "/var/lib/acq/host"
 # acq never requests the read-only trusted-config mount on Windows: msb's Windows
-# filesystem backend has not been reviewed for read-only enforcement (ADR-0048m,
+# filesystem backend has not been reviewed for read-only enforcement (ADR-0066,
 # py-acq ``security.ro_mount_platform_problem``). Oracle 1 cannot pass there, and
 # that is a known platform exception, not a defect this run found.
 WINDOWS_RO_MOUNT = ("acq does not request the read-only trusted-config mount on Windows "
                     "(msb's Windows filesystem backend is not reviewed for read-only enforcement, "
-                    "ADR-0048m); this cell needs that review, or a waiver")
+                    "ADR-0066); this cell needs that review, or a waiver")
 HOST_CONFIG_GLOB = "{backend}/{sandbox}.*.config"
 
 # A file the pinned usai-provider kit places in the guest (its ``files`` list).
@@ -679,7 +679,7 @@ class Cell:
         n = self.names
         # No ``--image``: the cell creates from acq's own default base image
         # (``common.OPENCODE_DEVENV_IMAGE``), not a template this oracle pins, so it
-        # qualifies what acq actually ships (ADR-0051m).
+        # qualifies what acq actually ships (ADR-0069).
         created = self.call(self._b("create", "shell", self.workspace, "--name", n.sandbox, "--json"),
                             timeout=CREATE_TIMEOUT)
         if created is None and self.backend == "msb":
@@ -1030,7 +1030,7 @@ def _restore_signals(previous: dict[int, object]) -> None:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="qualify-backend-cell",
-        description="Per-cell Tier-3 qualification oracle (ADR-0044m): boot contract, credential binding "
+        description="Per-cell Tier-3 qualification oracle (ADR-0062): boot contract, credential binding "
         "and non-exposure, kit apply, and (msb) the read-only trusted-config mount.",
     )
     parser.add_argument("--backend", required=True, choices=["msb", "sbx"], help="backend to qualify")

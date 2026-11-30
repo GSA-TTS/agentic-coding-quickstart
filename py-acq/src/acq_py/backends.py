@@ -1,12 +1,12 @@
-"""Backend detection and version-floor checking (ADR-0040m read side).
+"""Backend detection and version-floor checking (ADR-0058 read side).
 
 This module is the read half of the transport-neutral adapter seam: it discovers
 the SBX and MSB sandbox backends, reports their installed state and detected
 version, and enforces the version floor *fail closed* before any mutating verb
-runs (ADR-0038m: "unsupported/unparseable backend versions fail before
+runs (ADR-0056: "unsupported/unparseable backend versions fail before
 mutation"). It never mutates host or backend state itself.
 
-Version floors follow the ADR-0044m qualified matrix:
+Version floors follow the ADR-0062 qualified matrix:
 
     * sbx  >= 0.39.0
     * msb  >= 0.6.9, refusing 0.7.0-0.7.2 (one-way state migration; ADR-0032),
@@ -54,7 +54,7 @@ from . import errors
 # this module free of adapter imports at load time).
 STUB_SENTINEL = "__stub__"
 
-# Version floors (ADR-0044m). Represented as (major, minor, patch) triples.
+# Version floors (ADR-0062). Represented as (major, minor, patch) triples.
 SBX_MIN_VERSION = (0, 39, 0)
 MSB_MIN_VERSION = (0, 6, 9)
 MSB_BLOCKED_MIN = (0, 7, 0)
@@ -164,7 +164,7 @@ BACKENDS: dict[str, BackendSpec] = {
 # Deterministic reporting order (matches the legacy `acq backend list` order).
 BACKEND_ORDER = ("sbx", "msb")
 
-# Per-capability version floors (ADR-0040m §version floor). A capability listed
+# Per-capability version floors (ADR-0058 §version floor). A capability listed
 # here requires a NEWER backend than the global ``min_version``; requesting it on
 # an older backend fails closed with ``backend_version_unsupported`` BEFORE the
 # backend is invoked (the global floor is the base; these are additive).
@@ -200,7 +200,7 @@ class BackendStatus:
 
 @dataclass(frozen=True)
 class VersionProblem:
-    """A fail-closed version-floor refusal (ADR-0040m error vocabulary)."""
+    """A fail-closed version-floor refusal (ADR-0058 error vocabulary)."""
 
     code: str
     message: str
@@ -325,7 +325,7 @@ def detect_all() -> list[BackendStatus]:
 
 
 def check_version(spec: BackendSpec) -> VersionProblem | None:
-    """Enforce the version floor for one backend, fail closed (ADR-0040m).
+    """Enforce the version floor for one backend, fail closed (ADR-0058).
 
     Returns ``None`` when the backend is installed and supported, else a
     :class:`VersionProblem` carrying a stable error code. No mutation occurs.
@@ -380,7 +380,7 @@ def check_version(spec: BackendSpec) -> VersionProblem | None:
 
 
 def check_capability_floor(spec: BackendSpec, capability: str) -> VersionProblem | None:
-    """Enforce a per-capability version floor, fail closed (ADR-0040m).
+    """Enforce a per-capability version floor, fail closed (ADR-0058).
 
     Returns ``None`` when the capability has no floor, the backend is absent or
     its version is unknown (the global ``check_version`` floor already refuses

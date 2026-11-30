@@ -766,7 +766,7 @@ def test_the_re_drive_says_it_could_not_verify_when_inspect_keeps_failing(tmp_pa
     err = capsys.readouterr().err
     assert "could not verify the ssh-agent --vsock route for 'rbox' (msb inspect failed)" in err
     assert "has no ssh-agent --vsock route" not in err
-    assert "raw backend failure detail" not in err  # backend text is never surfaced (ADR-0040m)
+    assert "raw backend failure detail" not in err  # backend text is never surfaced (ADR-0058)
     assert _bridges(seen) == []
 
 

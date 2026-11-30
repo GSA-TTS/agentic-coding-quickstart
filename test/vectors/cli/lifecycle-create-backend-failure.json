@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-create-backend-failure",
-  "oracle": "ADR-0040m raw backend text is never a portable field: a backend-native failure surfaces stable prose, not raw stderr (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
+  "oracle": "ADR-0058 raw backend text is never a portable field: a backend-native failure surfaces stable prose, not raw stderr (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
   "tier": 1,
   "backend": null,
   "platform": "any",

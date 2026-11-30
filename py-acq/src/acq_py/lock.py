@@ -1,4 +1,4 @@
-"""Portable OS advisory migration lock (ADR-0041m).
+"""Portable OS advisory migration lock (ADR-0059).
 
 The tree-level migration is a synchronized pre-step guarded by an exclusive OS
 advisory lock: ``fcntl.flock`` on POSIX, ``msvcrt.locking`` on Windows. Both are

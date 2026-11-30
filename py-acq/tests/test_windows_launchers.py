@@ -1,6 +1,6 @@
 """acq.cmd and acq.ps1 forward argv and select an implementation as documented.
 
-ADR-0047m promises that the Windows launchers forward argv verbatim and fail
+ADR-0065 promises that the Windows launchers forward argv verbatim and fail
 closed (exit 2) on any ACQ_IMPL other than ``bash`` or ``python``, compared as
 the Bash ``acq`` compares it. M1 leaves an unset ACQ_IMPL on Bash; explicitly
 selected Python uses a fixed interpreter order (an absolute ``ACQ_RUNTIME``, the

@@ -42,7 +42,7 @@ _DEFAULT_DIR = "none"  # no evidence directory written unless --transcript-dir g
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qualification",
-        description="Qualification harness (ADR-0044m): RESULT transcript, matrix, reproduction.",
+        description="Qualification harness (ADR-0062): RESULT transcript, matrix, reproduction.",
     )
     sub = parser.add_subparsers(dest="subcommand", required=True)
 

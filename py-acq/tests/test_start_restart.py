@@ -1,6 +1,6 @@
-"""Tier-2 tests for ``acq start`` / ``acq restart`` on msb (ADR-0017, ADR-0040m).
+"""Tier-2 tests for ``acq start`` / ``acq restart`` on msb (ADR-0017, ADR-0058).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` in-process against
+Non-contract evidence (ADR-0057): these drive ``cli.main`` in-process against
 the deterministic ``__stub__`` msb, whose ``start`` refuses a bound variable that
 is missing from its environment or whose value appears in any argv element (as
 the real msb needs the value in its environment after a stop). Every msb child

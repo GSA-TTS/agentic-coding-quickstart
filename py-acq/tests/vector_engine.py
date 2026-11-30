@@ -1,4 +1,4 @@
-"""Pytest vector-runner engine (ADR-0043m).
+"""Pytest vector-runner engine (ADR-0061).
 
 This is the "how" half of the language-neutral test-vector corpus: it loads a
 vector JSON file, drives the CLI-under-test as a subprocess, applies the declared
@@ -36,7 +36,7 @@ ABSPATH_RE = re.compile(r"/[^ \t\n\r\v\f\"']+")
 TIMING_RE = re.compile(r"[0-9]+(?:\.[0-9]+)?(?:ms|us|µs|s)")
 
 # Throwaway redirects applied to every vector so an oracle can never read or
-# mutate the developer's real HOME/XDG state (ADR-0039m).
+# mutate the developer's real HOME/XDG state (ADR-0057).
 DEFAULT_REDIRECTS = (
     "HOME",
     "XDG_CONFIG_HOME",
@@ -57,7 +57,7 @@ MODES = ("exact", "contains", "json", "absent")
 # Every field the schema defines, per object. Anything else is a typo (an
 # assertion under ``expect.stdot`` would otherwise never run) or a feature this
 # runner does not have, so the vector is invalid rather than silently weaker.
-# ``invoke.fixtures`` and ``isolation.no_live_refeed`` are defined by ADR-0043m
+# ``invoke.fixtures`` and ``isolation.no_live_refeed`` are defined by ADR-0061
 # but not implemented; they pass validation and are then refused.
 TOP_FIELDS = ("schema", "id", "oracle", "tier", "invoke", "expect", "isolation", "backend", "platform")
 INVOKE_FIELDS = ("argv", "env", "unset", "stdin", "timeout_ms", "fixtures")
@@ -157,7 +157,7 @@ def apply_transforms(text: str, transforms: list[str]) -> str:
 
 def _is_subset(expected, actual) -> bool:
     """Structural subset: every key/value of ``expected`` must be present in
-    ``actual``, recursively. Extra fields in ``actual`` are allowed (ADR-0038m:
+    ``actual``, recursively. Extra fields in ``actual`` are allowed (ADR-0056:
     unknown fields are additive). Scalars compare by equality; lists compare
     element-wise by length. A JSON boolean equals only a boolean: Python's
     ``True == 1`` would otherwise accept ``{"ok": 1}`` for ``{"ok": true}``,
@@ -311,11 +311,11 @@ def _validate_specs(declared, label: str) -> None:
 def _refuse_unsupported(vector: dict, invoke: dict, isolation: dict) -> None:
     """Fail closed on any vector requirement this runner cannot honour.
 
-    ADR-0043m: a runner that cannot honour a vector's isolation fails closed,
+    ADR-0061: a runner that cannot honour a vector's isolation fails closed,
     and enumerated-but-unimplemented fields (``invoke.fixtures``,
     ``isolation.no_live_refeed``) are rejected rather than silently ignored.
     A non-null ``backend`` requests a capability this foundation slice does not
-    provide (ADR-0040m unsupported-capability fail-closed).
+    provide (ADR-0058 unsupported-capability fail-closed).
     """
     vid = vector["id"]
     if "fixtures" in invoke:
@@ -356,13 +356,13 @@ def run_vector(
     stdin = invoke.get("stdin") or ""
     timeout = (invoke.get("timeout_ms") or 5000) / 1000.0
 
-    # Capture raw bytes and decode UTF-8 ourselves. "Byte-exact" (ADR-0043m)
+    # Capture raw bytes and decode UTF-8 ourselves. "Byte-exact" (ADR-0061)
     # means no universal-newlines translation; the `crlf` transform exists
     # precisely so runners normalize line endings explicitly.
     #
     # The subprocess runs from the repository ROOT, matching the Bash runner
     # (scripts/run-vectors), so a relative path in ``invoke.argv`` resolves the
-    # same under both runners (ADR-0043m: the two runners must agree). The corpus
+    # same under both runners (ADR-0061: the two runners must agree). The corpus
     # root is ``<repo>/test/vectors``, so its grandparent is the repo root.
     #
     # stdin is always a pipe carrying exactly ``invoke.stdin``, empty included,

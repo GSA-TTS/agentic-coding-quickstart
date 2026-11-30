@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-ls",
-  "oracle": "ADR-0038m §2 kit-source ls required data: repository/ref/directory/provider-kits/discovery-status",
+  "oracle": "ADR-0056 §2 kit-source ls required data: repository/ref/directory/provider-kits/discovery-status",
   "tier": 1,
   "backend": null,
   "platform": "any",

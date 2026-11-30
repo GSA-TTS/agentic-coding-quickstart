@@ -1,4 +1,4 @@
-# Dry-run contract (ADR-0042m): build and verify the complete offline asset set.
+# Dry-run contract (ADR-0060): build and verify the complete offline asset set.
 # Only workflow artifacts are uploaded; this workflow never tags or publishes.
 name: Build assets
 

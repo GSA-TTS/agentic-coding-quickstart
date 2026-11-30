@@ -57,7 +57,7 @@ msb 0.7.11 has NO ``secret``/``kit-apply``/``substrate-provision``/
 ``provider-credential``/``github-scope``/``rotate`` subcommands, so the stub models
 none of them: any such token is an "unrecognized subcommand" (exit 1), matching the
 real CLI. The catalog is backend-native state, not acq authority: acq never reads
-it as configuration (ADR-0040m §trust ownership). It is never a secret and never
+it as configuration (ADR-0058 §trust ownership). It is never a secret and never
 written to acq output.
 """
 
@@ -75,7 +75,7 @@ INSPECT_RAW_ENV = "ACQ_MSB_STUB_INSPECT_RAW"
 
 # ``exec`` prints this marker to its own stdout to simulate a real agent writing
 # to stdout; the adapter's json-mode launch must route it to acq's stderr so the
-# CLI stdout stays a single JSON document (ADR-0038m §2).
+# CLI stdout stays a single JSON document (ADR-0056 §2).
 EXEC_MARKER = "[stub exec]"
 COPY_MARKER = "[stub copy]"
 
@@ -86,7 +86,7 @@ FAIL_ENV = "ACQ_MSB_STUB_FAIL"
 RAW_FAIL_STDERR = "raw backend failure detail: 7f3a2c1"
 
 # Per-subcommand exit-status knobs so contract vectors can assert child/backend
-# status propagation (ADR-0038m §1) without a real guest. Each defaults to 0.
+# status propagation (ADR-0056 §1) without a real guest. Each defaults to 0.
 EXEC_EXIT_ENV = "ACQ_MSB_STUB_EXEC_EXIT"
 # The answer to acq's in-guest provider key probe: ``<http code>|<curl exit>``
 # (e.g. ``401|0``, ``000|7``, ``|6``). Defaults to an accepted key.

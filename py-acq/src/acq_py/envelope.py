@@ -1,4 +1,4 @@
-"""Structured-output envelope (ADR-0038m section 2).
+"""Structured-output envelope (ADR-0056 section 2).
 
 Every explicitly-requested JSON result is a single document on stdout:
 
@@ -6,7 +6,7 @@ Every explicitly-requested JSON result is a single document on stdout:
     failure: {"schema_version", "command", "error": {"code", "message", "remediation?"}}
 
 ``schema_version`` here is the result-schema version. It is distinct from the
-state-schema version that durable records carry (ADR-0041m); the two never share
+state-schema version that durable records carry (ADR-0059); the two never share
 a number space. Unknown fields are additive; removing a required field or
 changing its meaning/type bumps ``SCHEMA_VERSION``.
 """

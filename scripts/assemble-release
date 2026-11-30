@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the enumerated offline archive without publishing anything (ADR-0042m).
+# Build the enumerated offline archive without publishing anything (ADR-0060).
 set -eu
 [ "$#" -eq 5 ] || [ "$#" -eq 7 ] || { echo 'usage: assemble-release <platform-key> <runtime-archive> <runtime-sha256> <wheelhouse-dir> <out-dir> [--stage|--pack <tree>]' >&2; exit 1; }
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -41,7 +41,7 @@ with tempfile.TemporaryDirectory(prefix='.assemble-', dir=out) as tmp:
         shutil.copytree(repo / 'acq.backends', tree / 'acq.backends')
         shutil.copytree(wheels, tree / 'wheelhouse')
         (tree / 'py-acq/src/acq_py/_build_info.py').write_text(
-            f'# Generated release identity (ADR-0042m).\nACQ_VERSION = {version!r}\nSOURCE_REVISION = {revision!r}\n',
+            f'# Generated release identity (ADR-0060).\nACQ_VERSION = {version!r}\nSOURCE_REVISION = {revision!r}\n',
             encoding='utf-8')
     if mode == '--stage':
         sys.exit(0)

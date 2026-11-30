@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/security-exception-unprobed",
-  "oracle": "ADR-0035/0041m security exception: an unprobed read-only mount (seam unset) fails closed on a trusted operation",
+  "oracle": "ADR-0035/0059 security exception: an unprobed read-only mount (seam unset) fails closed on a trusted operation",
   "tier": 1,
   "backend": null,
   "platform": "any",

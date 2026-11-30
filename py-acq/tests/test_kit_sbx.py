@@ -483,7 +483,7 @@ def test_run_opencode_creates_with_every_kit(monkeypatch, tmp_path, capsys):
     assert (doc["data"]["kit"], doc["data"]["entrypoint"]) == ("opencode", "opencode")
     argv = _create_argv(seen)
     # sbx starts from acq's own base kit, not a built-in agent: the built-in agents are
-    # v3 kits, which do not mix with acq's translated v2 kits (ADR-0051m). OpenCode still
+    # v3 kits, which do not mix with acq's translated v2 kits (ADR-0069). OpenCode still
     # comes from the pinned kit, not sbx's own.
     base = Path(argv[1])
     assert base.is_relative_to(tmp_path / "state" / kit_sbx.KIT_DIR_NAME / "generated")
@@ -592,7 +592,7 @@ def test_opencode_on_a_custom_image_uses_acq_s_base_kit_and_launches_generic(mon
                       "--image", "localhost/agent-base:v1", "--json")
     assert rc == 0, doc
     # The base kit is the positional (so the create is all-v2), and the pinned opencode
-    # kit still installs OpenCode (ADR-0051m).
+    # kit still installs OpenCode (ADR-0069).
     argv = _create_argv(seen)
     assert Path(argv[1]).name.startswith("acq-base.")
     assert "opencode" in doc["data"]["kits"]

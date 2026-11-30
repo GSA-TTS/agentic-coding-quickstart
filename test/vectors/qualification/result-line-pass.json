@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "qualification/result-line-pass",
-  "oracle": "ADR-0044m verbatim RESULT transcript signature (PASS) and BLOCKED/pass separation",
+  "oracle": "ADR-0062 verbatim RESULT transcript signature (PASS) and BLOCKED/pass separation",
   "tier": 1,
   "backend": null,
   "platform": "any",

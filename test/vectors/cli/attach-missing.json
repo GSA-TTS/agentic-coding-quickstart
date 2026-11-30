@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/attach-missing",
-  "oracle": "ADR-0038m §1 attach fails closed (sandbox_not_found, exit 1) on a missing sandbox",
+  "oracle": "ADR-0056 §1 attach fails closed (sandbox_not_found, exit 1) on a missing sandbox",
   "tier": 1,
   "backend": null,
   "platform": "any",

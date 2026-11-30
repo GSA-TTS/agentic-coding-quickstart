@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-unknown-backend",
-  "oracle": "ADR-0040m unknown-backend validation: kit-source rm rejects --backend bogus with a usage error (exit 2), matching the other mutating verbs",
+  "oracle": "ADR-0058 unknown-backend validation: kit-source rm rejects --backend bogus with a usage error (exit 2), matching the other mutating verbs",
   "tier": 1,
   "backend": null,
   "platform": "any",

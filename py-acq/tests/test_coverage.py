@@ -1,4 +1,4 @@
-"""Coverage-manifest validation (ADR-0043m).
+"""Coverage-manifest validation (ADR-0061).
 
 The manifest maps every contract row to at least one vector id. This test
 validates the manifest against the actual corpus: a missing or renamed vector

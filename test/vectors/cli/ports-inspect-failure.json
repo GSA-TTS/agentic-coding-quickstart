@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/ports-inspect-failure",
-  "oracle": "ADR-0038m §48 drop inspection-failure-as-empty: a failed inspect fails closed (failure), not an empty list",
+  "oracle": "ADR-0056 §48 drop inspection-failure-as-empty: a failed inspect fails closed (failure), not an empty list",
   "tier": 1,
   "backend": null,
   "platform": "any",

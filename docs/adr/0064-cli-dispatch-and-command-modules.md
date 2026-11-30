@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0046m: CLI dispatch layer and command modules
+# ADR-0064: CLI dispatch layer and command modules
 
 ## Context and Problem Statement
 
@@ -19,7 +19,7 @@ supersedes: []
 argparse surface, every command handler, and the helpers those handlers share.
 Two costs followed. Reviewing a one-verb change meant reading the whole file, and
 the file's size defeated the size limits the coding practices ask for. More
-sharply, the whole of `py-acq/src/acq_py/` is on the Tier-3 surface (ADR-0044m),
+sharply, the whole of `py-acq/src/acq_py/` is on the Tier-3 surface (ADR-0062),
 so *any* edit to *any* verb expired every live qualification transcript and
 forced a re-run on every host in the fleet — the surface narrowing could not help
 while one file held everything.
@@ -52,7 +52,7 @@ one in a test means patching it there. The adapter modules are imported in `cli`
 for the same addressing reason.
 
 `doctor` and `version_info` stay **lazily imported** inside their handlers. That
-is the ADR-0044m surface closure: they are the only `acq_py` modules off the
+is the ADR-0062 surface closure: they are the only `acq_py` modules off the
 Tier-3 surface, so importing either at startup would let a break in them kill the
 contract commands the live oracle drives while the gate still called the
 transcripts current.
@@ -84,7 +84,7 @@ which is the evidence that the refactor altered no behaviour.
 `python -m pytest py-acq/tests -q` (501 tests) and
 `scripts/run-vectors --acq "python -m acq_py"` (150 contract vectors) pass
 unchanged from before the split. `test_cli.py` carries the dispatch and
-re-export guards; `test_off_surface_modules_are_not_loaded_by_cli` (ADR-0044m)
+re-export guards; `test_off_surface_modules_are_not_loaded_by_cli` (ADR-0062)
 asserts the lazy-import closure in a fresh interpreter.
 
 ## Correction (2026-11-09): two statements above are inaccurate

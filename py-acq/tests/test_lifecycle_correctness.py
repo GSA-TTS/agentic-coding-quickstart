@@ -1,4 +1,4 @@
-"""Tier-2 tests for sandbox lifecycle correctness (ADR-0040m, ADR-0041m).
+"""Tier-2 tests for sandbox lifecycle correctness (ADR-0058, ADR-0059).
 
 Covers the host-record and in-guest execution rules the create/rm/recreate
 verbs must keep:

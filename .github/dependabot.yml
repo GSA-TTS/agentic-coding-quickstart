@@ -86,7 +86,7 @@ updates:
 
   # py-acq's pinned dev and CI tools: requirements-dev.txt (pytest) and the
   # hash-locked requirements-quality.txt (ruff, mypy, bandit, pytest-cov and their
-  # dependencies). acq has no runtime dependencies (ADR-0042m); see ADR-0049m.
+  # dependencies). acq has no runtime dependencies (ADR-0060); see ADR-0067.
   # Keep the pytest pin in requirements-dev.txt, requirements-quality.txt and
   # pyproject.toml equal when merging an update.
   - package-ecosystem: "pip"

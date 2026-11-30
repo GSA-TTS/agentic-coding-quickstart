@@ -1,7 +1,7 @@
-# Python acq v1 vectors — runs the language-neutral test-vector corpus (ADR-0043m)
+# Python acq v1 vectors — runs the language-neutral test-vector corpus (ADR-0061)
 # through both runners and validates the coverage manifest.
 #
-# The managed runtime (ADR-0042m) is pinned here to Python 3.12 via setup-python
+# The managed runtime (ADR-0060) is pinned here to Python 3.12 via setup-python
 # (the "IT-approved base interpreter" fallback; the app-private bundle is laid
 # down by the installer slice). jq is pinned to an exact release and
 # SHA256-verified so the Bash runner's dependency is declared, not opportunistic.
@@ -51,7 +51,7 @@ jobs:
         with:
           python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
 
-      # jq, pinned to 1.7.1 and SHA256-verified (declared in CI per ADR-0043m).
+      # jq, pinned to 1.7.1 and SHA256-verified (declared in CI per ADR-0061).
       - name: Install jq (pinned, SHA256-verified)
         run: |
           set -euo pipefail
@@ -67,7 +67,7 @@ jobs:
       # processes get the same PYTHONPATH from conftest.py, and the Bash runner
       # step sets it below. Installing would build a wheel, and pip's build
       # isolation would download setuptools without a hash check. The test
-      # tools are the hash-locked set (ADR-0049m), wheels only, so every
+      # tools are the hash-locked set (ADR-0067), wheels only, so every
       # package installed here is hash-verified; pytest has the same pin as
       # requirements-dev.txt and pyproject.toml.
       - name: Install pinned test tools
@@ -127,7 +127,7 @@ jobs:
 
   corpus:
     # The independent source and installed-wheel corpora run once, and only
-    # after every pytest worker succeeded (ADR-0054m).
+    # after every pytest worker succeeded (ADR-0072).
     needs: [pytest-shards]
     runs-on: ubuntu-latest
     timeout-minutes: 30

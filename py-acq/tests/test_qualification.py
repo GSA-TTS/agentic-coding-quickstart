@@ -1,4 +1,4 @@
-"""Qualification harness tests (ADR-0044m) — the transcript RESULT signature,
+"""Qualification harness tests (ADR-0062) — the transcript RESULT signature,
 the BLOCKED first-class verdict, the 3-attempt reproduction rule, and the
 qualified/unqualified/blocked matrix.
 
@@ -187,7 +187,7 @@ def test_diverging_binding_identity_is_flaky():
 
 
 def test_non_binding_fields_may_differ_without_flaky():
-    # transcript_dir is not a binding field (ADR-0044m): it may differ.
+    # transcript_dir is not a binding field (ADR-0062): it may differ.
     def run_once(attempt: int) -> Transcript:
         env = make_env(transcript_dir=f"/tmp/qualify-{attempt}")
         return make_transcript(Verdict.FAIL, env)
@@ -338,7 +338,7 @@ def test_touches_surface_distinguishes_release_commits():
 
 
 def test_touches_surface_version_output_is_not_surface():
-    # ADR-0044m: the `version` command is off the surface — its data + human/JSON
+    # ADR-0062: the `version` command is off the surface — its data + human/JSON
     # output live together in version_info.py (run_version split out of cli.py and
     # imported lazily). A version-output-only change must not expire a transcript.
     assert not touches_surface(["py-acq/src/acq_py/version_info.py"])

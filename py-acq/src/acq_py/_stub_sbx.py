@@ -29,7 +29,7 @@ Mirrors the real sbx 0.51.0 CLI surface:
   startup commands ran.
 
 The catalog and secret store are backend-native state, not acq authority: acq never
-reads them as configuration (ADR-0040m §trust ownership). They are never secrets and
+reads them as configuration (ADR-0058 §trust ownership). They are never secrets and
 never written to acq output.
 """
 

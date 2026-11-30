@@ -11,16 +11,16 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0050m: Release signing scaffolding
+# ADR-0068: Release signing scaffolding
 
 Accepted on 2026-11-11: the project lead chose secret-gated signing scaffolding
 that upstream can switch on, as recorded here.
 
 ## Context and Problem Statement
 
-ADR-0042m supplies checksums, pinned runtimes and GitHub artifact attestations.
+ADR-0060 supplies checksums, pinned runtimes and GitHub artifact attestations.
 Users need provenance stronger than checksums downloaded beside an archive.
-ADR-0048m also identifies platform policy restrictions on unsigned launchers.
+ADR-0066 also identifies platform policy restrictions on unsigned launchers.
 Upstream owns release identities; the fork must build without those credentials.
 
 ## Decision

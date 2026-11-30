@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/cp-no-ref",
-  "oracle": "ADR-0038m §4 exactly one side of cp must be a NAME:/guest reference (usage error otherwise)",
+  "oracle": "ADR-0056 §4 exactly one side of cp must be a NAME:/guest reference (usage error otherwise)",
   "tier": 1,
   "backend": null,
   "platform": "any",

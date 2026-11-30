@@ -1,4 +1,4 @@
-"""Read the Bash acq's host state, for the forward migration (ADR-0041m).
+"""Read the Bash acq's host state, for the forward migration (ADR-0059).
 
 The Bash acq keeps per-sandbox state as small files under its provenance root
 (:func:`state.provenance_dir`), keyed by backend and by the sandbox name's
@@ -33,7 +33,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import config, kits, lock, provider_creds, userdirs
+from . import config, kits, lock, provider_creds, state, userdirs
 
 # The suffixes of the per-sandbox files, as Bash names them.
 ENV_SUFFIX = ".env"
@@ -202,11 +202,26 @@ def read_cli_kits(
 
     A relative local ref left by an older Bash acq would resolve against the
     current directory, so it is skipped (with ``warn``), as Bash does.
+    Schema-less legacy and schema=1 records are accepted; unsupported markers,
+    malformed lines and unreadable existing records fail closed before healing.
     """
+    path = cli_kits_file(backend, name)
     try:
-        text = cli_kits_file(backend, name).read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        if not path.is_symlink():
+            return None
+        raise state.StateSchemaError(f"kit record {str(path)!r} is unreadable") from None
     except (OSError, UnicodeDecodeError):
-        return None
+        raise state.StateSchemaError(f"kit record {str(path)!r} is unreadable") from None
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        key, separator, value = line.partition("=")
+        if not separator or "\x00" in line or not _CONFIG_KEY_RE.fullmatch(key):
+            raise state.StateSchemaError(f"kit record {str(path)!r} is malformed")
+        if key == "schema" and (not separator or value != "1"):
+            raise state.StateSchemaError(f"kit record {str(path)!r} carries an unsupported schema marker")
     cli: list[str] = []
     extras: list[str] = []
     for line in text.splitlines():

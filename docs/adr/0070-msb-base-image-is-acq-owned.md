@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0052m: msb's `shell` agent and the ro-mount canary use acq's base image
+# ADR-0070: msb's `shell` agent and the ro-mount canary use acq's base image
 
 ## Context and Problem Statement
 
@@ -24,7 +24,7 @@ shell` meant a different image on `ACQ_IMPL=bash` than on the Python acq, and
 the msb ro-mount canary defaulted to Docker's `shell-docker` while its own
 comments described "acq's default msb image".
 
-The Tier-3 oracle now creates from acq's default image (ADR-0051m), so the
+The Tier-3 oracle now creates from acq's default image (ADR-0069), so the
 qualification and the Bash backend disagreed about what acq's base is.
 
 ## Decision
@@ -63,5 +63,5 @@ agent's template being unavailable, not about the `shell` base.
 ## Links
 
 - Issue: `mogul/agentic-coding-quickstart#247`
-- Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0051m (sbx
+- Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0069 (sbx
   base kit and the oracle's image), ADR-0022 (image precedence).

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-set-unknown",
-  "oracle": "ADR-0038m drop invalid persisted backends: `backend set` refuses a name that is not sbx or msb (usage, exit 2) before writing",
+  "oracle": "ADR-0056 drop invalid persisted backends: `backend set` refuses a name that is not sbx or msb (usage, exit 2) before writing",
   "tier": 1,
   "backend": null,
   "platform": "any",

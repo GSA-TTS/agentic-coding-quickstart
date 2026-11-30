@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/ls-list-failure-msb",
-  "oracle": "ADR-0038m §48 drop inspection-failure-as-empty: ls whose msb listing exits non-zero fails closed (failure, stable prose, no raw backend text), never an empty sandbox list",
+  "oracle": "ADR-0056 §48 drop inspection-failure-as-empty: ls whose msb listing exits non-zero fails closed (failure, stable prose, no raw backend text), never an empty sandbox list",
   "tier": 1,
   "backend": null,
   "platform": "any",

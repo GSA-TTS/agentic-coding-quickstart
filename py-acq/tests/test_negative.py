@@ -1,4 +1,4 @@
-"""Negative-oracle conformance (ADR-0043m): a vector that requires something the
+"""Negative-oracle conformance (ADR-0061): a vector that requires something the
 foundation runner cannot honour must be refused (fail closed) with a stable
 error code, not silently ignored or skipped.
 

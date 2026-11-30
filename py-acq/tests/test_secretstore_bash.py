@@ -330,7 +330,7 @@ def test_secret_import_matches_bash(tmp_path, args, tokens, seed, expected):
     diag += "".join(f"\n--- {impl} rc={p.returncode} stderr:\n{p.stderr}" for impl, p in procs.items())
     assert stores["python"] == stores["bash"], diag
     assert stores["python"] == expected, diag
-    # Bash exits 1 on a usage error; Python's contract uses 2 (ADR-0038m).
+    # Bash exits 1 on a usage error; Python's contract uses 2 (ADR-0056).
     assert (procs["python"].returncode == 0) == (procs["bash"].returncode == 0), diag
     if procs["bash"].returncode != 0:
         # Both refuse the flag as a usage error, never for a missing backend.
