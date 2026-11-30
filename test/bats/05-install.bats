@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# Tests for the acq v1 installer (install.sh) — ADR-0042m. The installer is the
+# Tests for the acq v1 installer (install.sh) — ADR-0060. The installer is the
 # Python-v1 front door: a checksum-verified, user-scoped install of the enumerated
 # offline asset set (readable source + bundled managed runtime + wheelhouse), with
 # dry-run, consent, and update-by-reinstall. These tests run the real script

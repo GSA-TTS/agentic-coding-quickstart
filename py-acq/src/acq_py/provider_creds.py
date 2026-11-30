@@ -1,5 +1,5 @@
 """Provider-credential bindings, GitHub per-sandbox scoping, and rotation data
-(ADR-0038m §provider-credential, ADR-0012, ADR-0013, ADR-0041m).
+(ADR-0056 §provider-credential, ADR-0012, ADR-0013, ADR-0059).
 
 This module owns the **host-authoritative** records for two credential concerns:
 
@@ -8,7 +8,7 @@ This module owns the **host-authoritative** records for two credential concerns:
   host(s) that credential may be sent to (``hosts``), plus the precedence layer
   it came from (``source_layer``). The *binding* is durable, user-owned, and
   recorded host-side as a ``schema=N`` record; the credential *value* is a
-  backend secret and is never stored or surfaced here (ADR-0038m, and
+  backend secret and is never stored or surfaced here (ADR-0056, and
   ordinary-user story 7 "no secret exposure" in docs/spec/acq-v1.md).
 * **GitHub per-sandbox scope** — a per-sandbox (never global) record of the
   workspace, owner and GitHub repositories a sandbox's own GitHub token was
@@ -21,7 +21,7 @@ Both record families carry their own ``schema`` marker (distinct from the
 sandbox-record schema in ``state.py`` and from the structured-output
 ``schema_version`` in ``envelope.py``). They live in sibling directories under
 the state root so sandbox-state migration never rewrites or rejects them
-(ADR-0041m type-awareness).
+(ADR-0059 type-awareness).
 
 The US Ai provider is the shipped trust anchor (``usai|USAI_API_KEY|api.gsa.usai.gov``),
 mirroring the legacy ``ACQ_PROVIDER_TRUSTED_DEFAULTS``: its (key_env, host) pair
@@ -38,7 +38,7 @@ from pathlib import Path
 
 from . import state
 
-# State-schema version of the records this module writes (ADR-0041m). Distinct
+# State-schema version of the records this module writes (ADR-0059). Distinct
 # from the sandbox-record schema and from ``envelope.SCHEMA_VERSION``.
 CREDS_SCHEMA = 1
 
@@ -48,7 +48,7 @@ CREDS_SCHEMA = 1
 # ``ACQ_PROVIDER_CREDENTIAL_BINDINGS`` environment layer. The Bash acq kept
 # bindings in the ``config.yaml`` ``provider_credential_bindings:`` key; the
 # forward migration imports that key into these records once (see
-# :func:`import_binding` and ``migration.py``, ADR-0041m).
+# :func:`import_binding` and ``migration.py``, ADR-0059).
 CONFIG_LAYER = "provider-credentials"
 ENV_LAYER = "env"
 
@@ -122,7 +122,7 @@ def _checksum(token: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Validation (ADR-0038m: malformed entries fail closed).
+# Validation (ADR-0056: malformed entries fail closed).
 # ---------------------------------------------------------------------------
 
 def provider_id_ok(provider: str) -> bool:
@@ -190,7 +190,7 @@ def parse_hosts(values: list[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Host-side record storage (ADR-0041m: orchestrator-owned, schema-versioned).
+# Host-side record storage (ADR-0059: orchestrator-owned, schema-versioned).
 # ---------------------------------------------------------------------------
 
 def _binding_dir() -> Path:
@@ -210,10 +210,14 @@ def _scope_path(backend: str, sandbox: str) -> Path:
 
 
 def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
-    """Read one schema-versioned record (mirrors ``state._record_from_path``)."""
+    """Read one schema-versioned record; strict reads distinguish failure from absence."""
     try:
         raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except OSError:
+        if strict:
+            raise  # an unreadable destination pin is not permission to use the default
         return None
     try:
         doc = json.loads(raw)
@@ -235,7 +239,7 @@ def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
                 f"this reader understands schema {CREDS_SCHEMA}"
             )
         return None
-    # A record may declare a minimum reader schema (ADR-0041m): a reader below it
+    # A record may declare a minimum reader schema (ADR-0059): a reader below it
     # must refuse rather than misread, even though the record's own schema is one
     # this reader can parse (mirrors ``state._record_from_path``).
     min_reader = doc.get("min_reader")
@@ -303,7 +307,7 @@ def import_binding(provider: str, key_env: str, hosts: list[str]) -> bool:
 
 
 def get_binding(provider: str) -> dict | None:
-    """Read one binding (strict). Raises on newer/unparseable.
+    """Read one binding (strict). Raises on unreadable/newer/unparseable.
 
     Honors the ``ACQ_PROVIDER_CREDENTIAL_SEED`` seam first so a single-invocation
     contract vector can exercise ``rm`` against a pre-seeded config-layer binding.
@@ -365,7 +369,7 @@ def _env_bindings() -> list[dict]:
     """Parse the per-invocation ``ACQ_PROVIDER_CREDENTIAL_BINDINGS`` env layer.
 
     A malformed entry is an error: this raises ``ValueError`` so the caller
-    refuses rather than silently dropping the binding (ADR-0038m fail-closed).
+    refuses rather than silently dropping the binding (ADR-0056 fail-closed).
     """
     raw = os.environ.get(BINDINGS_ENV)
     if raw is None:
@@ -427,7 +431,7 @@ def list_bindings() -> list[dict]:
 
     Reports ``provider``/``key_env``/``hosts``/``source_layer`` only — never a
     value. A malformed env-layer entry raises ``ValueError`` (the caller refuses
-    rather than silently dropping a binding, ADR-0038m fail-closed).
+    rather than silently dropping a binding, ADR-0056 fail-closed).
     """
     seeded = _seeded_bindings()
     if seeded is not None:

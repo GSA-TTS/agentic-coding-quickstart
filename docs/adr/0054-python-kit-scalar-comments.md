@@ -18,7 +18,7 @@ related_files: ["py-acq/src/acq_py/kitspec.py", "py-acq/src/acq_py/kits.py", "py
 
 The Python kit parser copied Bash's treatment of hashes and command metadata.
 That loses quoted hashes and URL fragments, leaves comments in argv and metadata,
-and silently turns flow-style argv into an empty command. ADR-0038m preserves
+and silently turns flow-style argv into an empty command. ADR-0056 preserves
 deliberate behavior, not those accidents.
 
 ## Proposed decision

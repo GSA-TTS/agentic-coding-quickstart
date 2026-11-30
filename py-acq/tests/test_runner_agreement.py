@@ -1,6 +1,6 @@
 """The two vector runners agree on the edge cases the sentinel set does not reach.
 
-ADR-0043m wants a diverging runner to fail on the feature. Each sentinel shows
+ADR-0061 wants a diverging runner to fail on the feature. Each sentinel shows
 that a mode or transform works on one easy input, so the runners could still
 disagree at the edges: a quote ending an absolute path, a lone CR, ``true``
 against ``1``, several JSON documents, a regex character in TMPDIR, an unknown

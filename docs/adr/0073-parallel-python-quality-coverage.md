@@ -13,16 +13,16 @@ risk_treatment: mitigate
 related_files: [".github/workflows/python-quality.yml", "scripts/coverage_shards.py", "py-acq/tests/test_coverage_shards.py"]
 ---
 
-# ADR-0055m: Parallel Python quality coverage
+# ADR-0073: Parallel Python quality coverage
 
 ## Context and Decision
 
 The serial quality suite takes roughly fourteen minutes. Use the existing
-whole-file partitioner from ADR-0054m for four coverage workers, and run the
+whole-file partitioner from ADR-0072 for four coverage workers, and run the
 unchanged static checks independently. Retain the required check name
 `ruff, mypy, bandit and coverage`, the Linux-neutral marker selection, shipped
 Python 3.14.10, hash-locked tools, measured source, omissions and branch floor
-from ADR-0049m. One shared runner owns static checks, worker invocation, bounded
+from ADR-0067. One shared runner owns static checks, worker invocation, bounded
 local fan-out and aggregation; CI only sets up workers and transports evidence.
 
 Only successful workers upload coverage. The final gate runs even after failed,

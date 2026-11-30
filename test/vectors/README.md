@@ -1,4 +1,4 @@
-# Test-vector corpus (ADR-0043m)
+# Test-vector corpus (ADR-0061)
 
 One immutable UTF-8 JSON file per vector, at `test/vectors/<section>/<id>.json`.
 A vector records a single CLI invocation, its expected observable result, and the
@@ -10,7 +10,7 @@ runner and `scripts/run-vectors`) carry the *how*.
 ## Sections
 
 * `cli/` — contract vectors driving the CLI-under-test (`{acq}`).
-* `coexistence/` — coexistence-mechanism vectors (ADR-0047m): drive the Bash `acq`
+* `coexistence/` — coexistence-mechanism vectors (ADR-0065): drive the Bash `acq`
   dispatcher directly (`bash acq …`) to prove the `ACQ_IMPL` runtime switch —
   unset/`bash` runs the Bash body, `python` dispatches to the Python
   implementation, and any other value fails closed.
@@ -18,7 +18,7 @@ runner and `scripts/run-vectors`) carry the *how*.
   mode and normalisation transform. A diverging runner fails on the feature.
 * `negative/` — negative oracles: vectors that require something the foundation
   runner cannot honour and must be *refused* (fail closed) with a stable code.
-* `qualification/` — the qualification harness (ADR-0044m): the verbatim `RESULT`
+* `qualification/` — the qualification harness (ADR-0062): the verbatim `RESULT`
   transcript signature, the first-class `BLOCKED` verdict, the 3-attempt
   reproduction rule, and the honest unqualified-cell matrix. These drive
   `{python} -m qualification` (repo-root tooling, not the `acq` CLI).
@@ -72,7 +72,7 @@ it is reported as an invalid vector rather than run with part of its oracle
 silently ignored. A missing `value`, an unknown mode or transform, and an empty
 assertion list are invalid too.
 
-`invoke.fixtures` and `isolation.no_live_refeed` are enumerated by ADR-0043m but
+`invoke.fixtures` and `isolation.no_live_refeed` are enumerated by ADR-0061 but
 not implemented; a vector that declares either is refused (fail closed) rather
 than silently ignored.
 
@@ -95,7 +95,7 @@ Placeholders in `invoke.argv`: `{acq}` splices the CLI-under-test command list;
 * `exact` — byte-exact equality (after transforms). The default.
 * `contains` — the expected value is a substring of the output.
 * `json` — the output is parsed as exactly one JSON document; `value` must be a
-  *structural subset* of it (extra fields are allowed, per ADR-0038m "unknown
+  *structural subset* of it (extra fields are allowed, per ADR-0056 "unknown
   fields are additive"). Booleans equal only booleans (`true` is not `1`). This
   is how a vector asserts the stable envelope fields (`code`, `command`) without
   pinning prose.
@@ -143,7 +143,7 @@ probe vectors under `py-acq/tests/runner-probes/`, which
 ## Isolation
 
 `redirect` names environment variables redirected to throwaway directories, so an
-oracle can never read or mutate the developer's real state (ADR-0039m); the
+oracle can never read or mutate the developer's real state (ADR-0057); the
 runner always redirects `HOME` and the `XDG_*` set. Both runners also remove
 `SSH_AUTH_SOCK` before a vector's own `unset` and `env` apply, so a developer's
 ssh-agent is never forwarded into a stub sandbox and never changes an oracle

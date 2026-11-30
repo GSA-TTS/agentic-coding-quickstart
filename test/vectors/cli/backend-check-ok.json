@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-check-ok",
-  "oracle": "ADR-0040m version capability: a supported backend version passes the floor check",
+  "oracle": "ADR-0058 version capability: a supported backend version passes the floor check",
   "tier": 1,
   "backend": null,
   "platform": "any",

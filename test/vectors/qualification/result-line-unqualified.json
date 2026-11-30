@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "qualification/result-line-unqualified",
-  "oracle": "ADR-0044m an unqualified cell records BLOCKED, never a pass, never silently skipped",
+  "oracle": "ADR-0062 an unqualified cell records BLOCKED, never a pass, never silently skipped",
   "tier": 1,
   "backend": null,
   "platform": "any",

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-sbx-shared-owner",
-  "oracle": "ADR-0040m sbx kit_source_revoked: removing one source keeps the shared owner prefix in sbx's kit.allowedSources while another registered source still needs it (the stub refuses every settings write, so any revocation attempt fails the command)",
+  "oracle": "ADR-0058 sbx kit_source_revoked: removing one source keeps the shared owner prefix in sbx's kit.allowedSources while another registered source still needs it (the stub refuses every settings write, so any revocation attempt fails the command)",
   "tier": 1,
   "backend": null,
   "platform": "any",

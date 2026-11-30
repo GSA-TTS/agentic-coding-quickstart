@@ -1,12 +1,12 @@
 #!/bin/sh
-# install.sh — user-scoped installer for the acq v1 Python replacement (ADR-0042m).
+# install.sh — user-scoped installer for the acq v1 Python replacement (ADR-0060).
 #
 # Downloads a checksum-verified, per-platform release archive — the enumerated
 # offline asset set (readable source + bundled managed CPython runtime + exact-hash
 # wheelhouse + launcher scripts + SHA256SUMS + provenance manifest) — extracts it
 # under your home directory, and links a launcher onto a user-writable PATH dir.
 #
-# Guarantees (ADR-0042m, ADR-0038m):
+# Guarantees (ADR-0060, ADR-0056):
 #   * dry-run       --dry-run            prints actions, makes no writes, no network
 #   * consent       PATH edits are consent-gated (default NO; --yes skips the prompt)
 #   * checksum      the archive is verified against SHA256SUMS; a mismatch fails
@@ -16,7 +16,7 @@
 #                   only update path — there is no `acq update` command and ordinary
 #                   operation never reaches the network for acq's own assets
 #
-# Exit codes mirror acq (ADR-0038m §1): 0 success, 2 usage error, 1 failure.
+# Exit codes mirror acq (ADR-0056 §1): 0 success, 2 usage error, 1 failure.
 #
 # Usage:
 #   curl -fsSL <release>/install.sh | sh            # interactive (prompts for PATH)
@@ -1612,7 +1612,7 @@ if [ "$SHA256_PIN_GIVEN" -eq 1 ]; then
   SHA256_PIN="$(printf '%s' "$SHA256_PIN" | tr 'A-F' 'a-f')"
 fi
 
-# The `--channel` flag is the update-channel seam (ADR-0047m). On this fork the
+# The `--channel` flag is the update-channel seam (ADR-0065). On this fork the
 # only channel is `python` (the default), so any other value fails closed.
 case "$NON_INTERACTIVE" in
   0|1) : ;;
@@ -1759,7 +1759,7 @@ if ! is_abs_path "$BIN_DIR"; then
 fi
 
 # ---------------------------------------------------------------------------
-# Platform -> release archive name (the enumerated offline asset set, ADR-0042m).
+# Platform -> release archive name (the enumerated offline asset set, ADR-0060).
 #
 # Supported: macOS arm64 (Apple Silicon), Linux x86_64 + aarch64. Windows x64 is
 # served by install.ps1; Windows ARM64 and musl are out of scope. Intel Macs are
@@ -1830,7 +1830,7 @@ sha256_expected() {
 # ---------------------------------------------------------------------------
 # Prompt helper — yes/no, honoring --yes and non-interactive stdin.
 # Returns 0 for yes, 1 for no. Default is NO when there is no way to ask
-# (fail-closed: a non-interactive run never infers consent, ADR-0038m §50).
+# (fail-closed: a non-interactive run never infers consent, ADR-0056 §50).
 # ---------------------------------------------------------------------------
 
 confirm() {
@@ -2309,7 +2309,7 @@ if [ ! -e "$staging/acq" ] && [ ! -e "$staging/py-acq" ]; then
 fi
 
 # Verify every enumerated component of the offline asset set is present before
-# writing (ADR-0042m). A release that passes SHA256SUMS but is missing the source
+# writing (ADR-0060). A release that passes SHA256SUMS but is missing the source
 # tree, the bundled runtime, the wheelhouse, or the launcher would otherwise
 # "install" and fail later — so each is a fail-closed gate. (The provenance
 # manifest was fetched alongside SHA256SUMS above.)

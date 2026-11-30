@@ -3,7 +3,7 @@ resolution, workspace/guest-path handling, and the secret-scope parsers.
 
 Every ``commands/*`` module routes through here, so the usage/operational failure
 vocabulary and the exit-code contract (0 success, 2 usage, 1 operational) live in
-exactly one place (ADR-0038m §2). ``cli`` re-exports these names, so the dispatch
+exactly one place (ADR-0056 §2). ``cli`` re-exports these names, so the dispatch
 layer and the Tier-2 tests keep addressing them as ``cli.<name>``.
 """
 
@@ -72,7 +72,7 @@ def _adapter(backend: str):
 
 
 def _supports(backend: str, capability: str) -> bool:
-    """Consult the adapter's declared capability record (ADR-0040m).
+    """Consult the adapter's declared capability record (ADR-0058).
 
     A capability the adapter declares ``unsupported`` fails closed; an adapter
     without a ``capability_record`` (the pre-record msb adapter) supports whatever
@@ -121,7 +121,7 @@ def _operational_failure(
     not be carried out. The JSON form puts the failure envelope on stdout; the
     human form writes diagnostics to stderr. ``exit_code`` defaults to 1 and is
     overridden only where the contract requires preserving a backend's own status
-    (e.g. ``cp`` forwarding ``msb copy``'s exit, ADR-0038m §1).
+    (e.g. ``cp`` forwarding ``msb copy``'s exit, ADR-0056 §1).
     """
     if emit_json:
         doc = envelope.error(command, code, message, remediation=remediation)
@@ -136,10 +136,13 @@ def _operational_failure(
 def with_recorded_selection(command: str, backend: str, name: str, emit_json: bool, body: Callable[[], int]) -> int:
     """Run ``body`` under the provider selection ``name`` was created with
     (:func:`kits.recorded_provider_selection`), as start, recreate and ``kit
-    update`` must. An unreadable recorded value fails closed before anything
+    update`` must. Kit refs are validated here too, before restart can stop a
+    guest or recreate can remove it. An unreadable recorded value fails closed before anything
     runs, as Bash ``acq_provider_selection_load`` does."""
     scope = contextlib.ExitStack()
     try:
+        from .. import legacy_bash
+        legacy_bash.read_cli_kits(backend, name)
         scope.enter_context(kits.recorded_provider_selection(backend, name))
     except kits.ProviderSelectionError as exc:
         return _operational_failure(
@@ -164,8 +167,8 @@ def _resolve_active_backend(explicit: str | None) -> str | None:
     auto-detects past a broken pin. Mutating callers refuse first through
     :func:`_invalid_persisted_backend_failure`, as Bash does when its adapter
     lookup fails; read-only reporting (``backend list``, ``doctor``) warns and
-    goes on. This replaces the earlier lenient reading of ADR-0038m's "drop
-    invalid persisted backends", which silently ignored the value: ADR-0038m drops
+    goes on. This replaces the earlier lenient reading of ADR-0056's "drop
+    invalid persisted backends", which silently ignored the value: ADR-0056 drops
     Bash's *acceptance* of an invalid backend (``backend set`` now refuses one),
     and a value that still reaches config.yaml by hand is surfaced, not hidden.
 
@@ -848,7 +851,7 @@ def _trusted_gate(record: dict | None, backend: str, command: str, name: str, em
     """Refuse a trusted operation on a sandbox missing its read-only mount.
 
     Returns an emitted exit code when the record requires the mount and the probe
-    reports it missing (ADR-0035/0041m), or when the record says the sandbox's
+    reports it missing (ADR-0035/0059), or when the record says the sandbox's
     kits were never confirmed (a create stopped before its startup barrier and
     the sandbox could not be removed), else ``None`` to proceed.
     """
@@ -868,7 +871,7 @@ def _trusted_gate(record: dict | None, backend: str, command: str, name: str, em
 def _sandbox_ref(token: str) -> tuple[str, str] | None:
     """Return ``(name, guest_path)`` when ``token`` is a ``NAME:/guest/path`` ref.
 
-    Host and guest path types are distinct (ADR-0038m §4): only a bare ``NAME:``
+    Host and guest path types are distinct (ADR-0056 §4): only a bare ``NAME:``
     prefix followed by a POSIX-absolute path is a guest ref. A Windows drive
     (``C:/…``) is a single-letter host path, never a guest ref, so a host mount
     source is never misread as a guest path implicitly.
@@ -892,7 +895,7 @@ def _workspace_from_record(backend: str, name: str) -> str:
     record is absent or legacy v0 (a missing record is a starting-directory
     default, not an authority decision). A newer/unknown-schema or unparseable
     record raises :class:`state.StateSchemaError` so the caller fails closed
-    rather than running in a guessed cwd (ADR-0041m).
+    rather than running in a guessed cwd (ADR-0059).
     """
     record = state.record_read(backend, name)  # raises StateSchemaError
     if record and record.get("workspace"):

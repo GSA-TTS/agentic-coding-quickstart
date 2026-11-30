@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-order",
-  "oracle": "ADR-0043m normalisation transform: order (sort lines)",
+  "oracle": "ADR-0061 normalisation transform: order (sort lines)",
   "tier": 1,
   "backend": null,
   "platform": "any",

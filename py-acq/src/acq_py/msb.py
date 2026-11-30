@@ -1,4 +1,4 @@
-"""MSB backend adapter — subprocess-calling lifecycle side (ADR-0040m).
+"""MSB backend adapter — subprocess-calling lifecycle side (ADR-0058).
 
 The read side (detection + version floor) lives in ``backends.py``; this module
 owns the mutating/lifecycle verbs the seam drives — ``create``, ``list``,
@@ -6,7 +6,7 @@ owns the mutating/lifecycle verbs the seam drives — ``create``, ``list``,
 ``ports`` — plus the in-guest ``kit_exec``/``provision_substrate`` (both driven
 via ``msb exec``) — by invoking the ``msb`` CLI as a subprocess. The adapter reports
 outcomes and never decides trust: sandbox identity, agent, and workspace
-authority stay host-side in the seam (``cli.py`` + ``state.py``), per ADR-0040m
+authority stay host-side in the seam (``cli.py`` + ``state.py``), per ADR-0058
 §trust ownership.
 
 Reconciliation with the real msb 0.7.11 CLI: the image is *positional* on
@@ -178,7 +178,7 @@ class MsbError(Exception):
     """A backend-native failure the seam maps to a stable error code.
 
     ``remediation`` (when present) is stable acq-authored prose only. Raw backend
-    stderr is never stored or surfaced: ADR-0040m makes raw backend text a
+    stderr is never stored or surfaced: ADR-0058 makes raw backend text a
     non-portable field, and the envelope forbids it entirely.
     """
 
@@ -200,7 +200,7 @@ def msb_command() -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Capability record (ADR-0040m). A declaration, not a proof: conformance is
+# Capability record (ADR-0058). A declaration, not a proof: conformance is
 # asserted by the Tier-1 subprocess vectors and, for host-enforcement
 # capabilities, by a Tier-3 live transcript.
 # ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ def _run(
         return hostexec.run_captured([*msb_command(), *argv], timeout=timeout, input_text=input_text, env=env)
     except OSError as exc:
         # A missing (or non-executable) msb binary must never surface as an
-        # uncaught traceback (ADR-0040m stable error vocabulary): fail closed with
+        # uncaught traceback (ADR-0058 stable error vocabulary): fail closed with
         # a code the seam can map, not a raw OSError.
         raise cli_unavailable() from exc
 
@@ -360,7 +360,7 @@ def exists(name: str) -> bool:
 
 
 # ---------------------------------------------------------------------------
-# Create-time egress policy (ADR-0018, ADR-0019, ADR-0038m §46). msb fixes a
+# Create-time egress policy (ADR-0018, ADR-0019, ADR-0056 §46). msb fixes a
 # sandbox's network rules at create, so the policy is computed here, before
 # `msb create` runs, and any failure to compute it refuses the create. This
 # mirrors the Bash adapter (acq.backends/msb.sh, acq_backend_provision):
@@ -577,7 +577,7 @@ def create(
     the same path twice), the start directory is ``-w`` (the same POSIX guest
     form), and memory/cpus are ``-m``/``-c``. ``workspace`` is a native host path;
     ``guest_workspace`` overrides the derived POSIX guest form (ADR-0029,
-    ADR-0038m §4 host/guest path types are distinct).
+    ADR-0056 §4 host/guest path types are distinct).
 
     ``egress_kits`` names the kits whose allowlists form the egress policy, or
     carries a fetched kit's own allowlist (see :func:`egress_flags`). It is required so no caller can create a sandbox
@@ -634,8 +634,8 @@ def create(
     finally:
         secret_env.clear()
     if proc.returncode != 0:
-        # `failure` is the ADR-0038m usage/failure minimum's generic
-        # operational-failure code (no ADR-0040m code describes a backend command
+        # `failure` is the ADR-0056 usage/failure minimum's generic
+        # operational-failure code (no ADR-0058 code describes a backend command
         # returning nonzero); the raw backend stderr is deliberately not surfaced.
         raise MsbError(
             errors.FAILURE,
@@ -697,7 +697,7 @@ def kit_exec(name: str, flags: list[str], argv: list[str]) -> bool:
     kit environment and the git prompt guards. As for every kit step, stdin is
     the null device, output is captured, and the step is bounded by
     :func:`kit_timeout_s`; an overrun raises :class:`MsbError` (``timeout``).
-    acq never runs kit code on the host (ADR-0038m §46): the argv is pinned kit
+    acq never runs kit code on the host (ADR-0056 §46): the argv is pinned kit
     data that msb runs in the guest.
     """
     budget = kit_timeout_s()
@@ -826,7 +826,7 @@ def _run_stream(argv: list[str], *, json_mode: bool) -> int:
     """Run a backend command in the foreground; return its shell-style exit status.
 
     In ``json_mode`` the child's stdout is routed to stderr (fd 2) so the CLI's
-    stdout stays a single JSON document (ADR-0038m §2); otherwise stdio is
+    stdout stays a single JSON document (ADR-0056 §2); otherwise stdio is
     inherited so the child renders directly. Passing the fd directly keeps this
     working when ``sys.stderr`` has been replaced by a harness object without a
     usable fileno(). A child killed by a signal reports ``128 + N``, and Ctrl-C
@@ -948,7 +948,7 @@ def launch(
 
     Runs as the unprivileged ``agent`` user in the recorded workspace (ADR-0011),
     with the child's exit status as this function's return value (child-status
-    propagation, ADR-0038m §1). When stdin is a terminal (or ``tty`` says so) the
+    propagation, ADR-0056 §1). When stdin is a terminal (or ``tty`` says so) the
     session gets a PTY (``msb exec -t``) and the host's TERM/COLORTERM; without
     one it runs without a PTY, as a pipe or CI job needs. ``env`` is the
     seam's session environment (git identity, a forwarded ssh-agent socket).
@@ -977,7 +977,7 @@ def exec_command(
     """Run an explicit command non-interactively (``acq exec``); returns its status.
 
     Like :func:`launch` but without a PTY, forwarding ``command`` verbatim after
-    the ``--`` separator (ADR-0038m §4 "exec argv after ``--`` is opaque").
+    the ``--`` separator (ADR-0056 §4 "exec argv after ``--`` is opaque").
     """
     session = [f"HOME={AGENT_HOME}", *(env or [])]
     return _session(name, command, workspace=workspace, env=session, tty=False, json_mode=json_mode)
@@ -988,7 +988,7 @@ def copy(src: str, dst: str) -> int:
 
     The two arguments are forwarded verbatim — the seam (``cli.py``) has already
     validated the host/guest path types, so the adapter never re-interprets which
-    side is the sandbox reference (ADR-0040m: the adapter translates, the seam
+    side is the sandbox reference (ADR-0058: the adapter translates, the seam
     validates).
     """
     proc = _run(["copy", src, dst])
@@ -996,14 +996,14 @@ def copy(src: str, dst: str) -> int:
 
 
 def ports(name: str) -> list[dict]:
-    """Return a sandbox's *declared* host/guest port mappings (ADR-0038m §ports).
+    """Return a sandbox's *declared* host/guest port mappings (ADR-0056 §ports).
 
     Reads create-time mappings from ``msb inspect NAME --format json`` (backend
     authority, host-side). This reports declarations, never listener health. An
     inspect that *succeeds* with no ``ports`` key is a legitimate empty result; an
     inspect that *fails* (non-zero exit), returns unparseable output, or returns a
     wrong-shape document raises :class:`MsbError` so the seam fails closed rather
-    than swallowing the backend status as an empty list (ADR-0038m §48 drops
+    than swallowing the backend status as an empty list (ADR-0056 §48 drops
     "inspection-failure-as-empty").
     """
     proc = _run(["inspect", name, "--format", "json"])
@@ -1234,7 +1234,7 @@ def ro_mount_guest_probe(name: str, guest_dir: str) -> int:
 # reads ENV from its own environment and swaps the guest's placeholder for the
 # value on the wire to HOST. So a value only ever travels in the msb child's
 # environment mapping; argv carries the variable name and host, never the value,
-# and no function here returns, logs or raises with a value (ADR-0038m, and
+# and no function here returns, logs or raises with a value (ADR-0056, and
 # ordinary-user story 7 "no secret exposure" in docs/spec/acq-v1.md).
 #
 # Which sandbox holds which binding is recorded host-side (one small record per
@@ -1322,7 +1322,7 @@ def service_binding(service: str, sandbox: str | None = None) -> SecretBinding |
         except ValueError as exc:
             raise _unsafe_credential_env(service) from exc
         except (OSError, state.StateSchemaError):
-            pin = None  # preserve the existing unreadable-pin resolver contract
+            return None  # a failed pin read must not be retried as default-destination absence
         key = pin.get("key_env") if pin is not None else None
         if isinstance(key, str) and not provider_creds.key_env_ok(key):
             raise _unsafe_credential_env(service)
@@ -2077,7 +2077,7 @@ def secret_ls(scope: Scope | str | None = None) -> list[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Provider-credential / github-scope / rotation verbs (ADR-0040m secret-write,
+# Provider-credential / github-scope / rotation verbs (ADR-0058 secret-write,
 # key-rotate; ADR-0012, ADR-0013). The destination pin (key_env + hosts) and the
 # per-sandbox scope are host-side authority (``provider_creds``).
 # ---------------------------------------------------------------------------

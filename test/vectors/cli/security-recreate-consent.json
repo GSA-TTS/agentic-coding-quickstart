@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/security-recreate-consent",
-  "oracle": "ADR-0041m security-exception recreation is consent-gated: a non-interactive recreate without --yes refuses (consent_required)",
+  "oracle": "ADR-0059 security-exception recreation is consent-gated: a non-interactive recreate without --yes refuses (consent_required)",
   "tier": 1,
   "backend": null,
   "platform": "any",

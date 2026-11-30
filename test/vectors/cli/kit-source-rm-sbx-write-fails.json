@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-sbx-write-fails",
-  "oracle": "ADR-0040m sbx kit_source_revoked fails closed when sbx refuses the allowlist write: kit-source rm exits 1, keeps the source registered, and prints a shell-quoted 'sbx settings set kit.allowedSources' recovery command that round-trips an entry containing a single quote",
+  "oracle": "ADR-0058 sbx kit_source_revoked fails closed when sbx refuses the allowlist write: kit-source rm exits 1, keeps the source registered, and prints a shell-quoted 'sbx settings set kit.allowedSources' recovery command that round-trips an entry containing a single quote",
   "tier": 1,
   "backend": null,
   "platform": "any",

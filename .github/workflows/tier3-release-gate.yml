@@ -1,4 +1,4 @@
-# Tier-3 release gate (ADR-0044m): every claimed platform/backend cell must hold a
+# Tier-3 release gate (ADR-0062): every claimed platform/backend cell must hold a
 # current green live transcript in docs/qualification-ledger.json, or an unexpired
 # maintainer waiver. Evaluated from the committed ledger alone on a hosted runner,
 # so no live run happens here and merging a release PR needs no manual step when

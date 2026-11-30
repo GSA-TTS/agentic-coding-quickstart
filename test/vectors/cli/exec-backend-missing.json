@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/exec-backend-missing",
-  "oracle": "ADR-0040m backend_not_found at the command boundary: a session verb (exec) with the backend CLI missing exits 1 with an envelope, not a traceback",
+  "oracle": "ADR-0058 backend_not_found at the command boundary: a session verb (exec) with the backend CLI missing exits 1 with an envelope, not a traceback",
   "tier": 1,
   "backend": null,
   "platform": "any",

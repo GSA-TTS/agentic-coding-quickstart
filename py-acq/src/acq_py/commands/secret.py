@@ -136,7 +136,7 @@ def run_secret_set(parsed, emit_json: bool, backend: str) -> int:
     if not value.strip():
         # Empty (or whitespace-only) input is a validation failure (exit 1), not
         # a usage error (exit 2): the invocation was well-formed but supplied no
-        # storable value (ADR-0038m §1 "validation" class).
+        # storable value (ADR-0056 §1 "validation" class).
         return common._operational_failure(
             command,
             errors.VALIDATION_FAILED,
@@ -225,7 +225,7 @@ def _set_apply(backend: str, scope: secretstore.Scope, service: str, value: str,
 
 
 def run_secret_rm_raw(adapter, placeholder: str, emit_json: bool) -> int:
-    """Raw-placeholder removal from a backend's own proxy table (ADR-0038m §48).
+    """Raw-placeholder removal from a backend's own proxy table (ADR-0056 §48).
 
     The acq store is left unchanged (never rewrites host-held records). The
     placeholder is never a secret value.
@@ -278,7 +278,7 @@ def run_secret_rm(parsed, emit_json: bool, backend: str) -> int:
 
     Present means stored in the acq store for exactly this scope, or held in
     the backend's own table. An absent secret fails closed with
-    ``secret_missing`` (ADR-0040m); a backend or store that cannot answer fails
+    ``secret_missing`` (ADR-0058); a backend or store that cannot answer fails
     closed with its own accurate code and never deletes. The backend is unbound
     first, then the store value and its endpoint sidecar are deleted.
     """
@@ -359,7 +359,7 @@ def run_secret_ls(parsed, emit_json: bool, backend: str) -> int:
     """``acq secret ls [(-g | SANDBOX)]`` — scope/scope_kind/service/value_state, never a value.
 
     An unreadable or unparseable listing fails closed with ``secret_unreadable``
-    (ADR-0040m) rather than being reported as empty. A backend whose capability
+    (ADR-0058) rather than being reported as empty. A backend whose capability
     record declares ``secret-list`` unsupported fails closed with
     ``unsupported_capability``.
     """
@@ -390,7 +390,7 @@ def run_secret_ls(parsed, emit_json: bool, backend: str) -> int:
 
 
 def run_secret_has(parsed, backend_override: str | None) -> int:
-    """``acq secret has (-g | SANDBOX) SERVICE`` — silent predicate (ADR-0038m).
+    """``acq secret has (-g | SANDBOX) SERVICE`` — silent predicate (ADR-0056).
 
     Exit 0 (present), 1 (absent or fail-closed), 2 (usage). ``--json`` is inert:
     there is never a stdout body — the answer is the exit status alone, and

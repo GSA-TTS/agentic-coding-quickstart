@@ -1,4 +1,4 @@
-"""Managed-runtime resolution (ADR-0042m).
+"""Managed-runtime resolution (ADR-0060).
 
 The managed Python runtime is an app-private, prebuilt CPython that sits beside
 the acq source; the user never manages Python. The supplier is settled:
@@ -17,7 +17,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-# Settled suppliers (ADR-0042m), recorded so provenance is inspectable.
+# Settled suppliers (ADR-0060), recorded so provenance is inspectable.
 SUPPLIER_WINDOWS = "python.org-embedded"
 SUPPLIER_POSIX = "python-build-standalone"
 SUPPLIER_FALLBACK = "it-approved-base"

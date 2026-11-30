@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# Tests for the acq v1 Windows installer (install.ps1) — ADR-0042m. Windows x64
+# Tests for the acq v1 Windows installer (install.ps1) — ADR-0060. Windows x64
 # only: a checksum-verified acq-windows-x64.zip installed under LOCALAPPDATA, with
 # consent-gated user PATH and no elevation. The functional install path needs a
 # Windows host; these tests assert the source invariants and exercise -Help and
@@ -221,7 +221,7 @@ teardown() {
   done
 }
 
-# On Windows an unset ACQ_IMPL selects the Python implementation (ADR-0048m),
+# On Windows an unset ACQ_IMPL selects the Python implementation (ADR-0066),
 # never the Bash one. The selection and the interpreter checks that come before
 # any Windows-only step run under pwsh on any host: a relative ACQ_RUNTIME is
 # refused, and with no managed runtime and no drive-rooted PATH entry the

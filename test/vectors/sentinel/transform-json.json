@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-json",
-  "oracle": "ADR-0043m normalisation transform: json (canonical re-serialisation)",
+  "oracle": "ADR-0061 normalisation transform: json (canonical re-serialisation)",
   "tier": 1,
   "backend": null,
   "platform": "any",

@@ -803,7 +803,7 @@ def test_written_config_matches_bash(monkeypatch, tmp_path, capsys, seed, script
 
     if seed is None:
         # The one deliberate difference: a config Python creates starts with the
-        # schema marker (ADR-0041m); Bash's writer never adds it.
+        # schema marker (ADR-0059); Bash's writer never adds it.
         assert python_bytes is not None and python_bytes.startswith(b"schema: 1\n")
         python_bytes = python_bytes[len(b"schema: 1\n"):]
     assert python_bytes == bash_bytes

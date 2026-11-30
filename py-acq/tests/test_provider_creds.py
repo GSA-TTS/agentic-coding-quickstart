@@ -1,7 +1,7 @@
 """Tier-2 implementation tests for the provider-credential / github-scope /
-usai-rotate-api-key slice (ADR-0038m §provider-credential, ADR-0012, ADR-0013).
+usai-rotate-api-key slice (ADR-0056 §provider-credential, ADR-0012, ADR-0013).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` msb. Contract
 evidence lives only in the vector corpus (``test/vectors``). The paramount
 assertion is that no credential VALUE ever appears in argv or output — it flows
@@ -162,7 +162,7 @@ def _write_binding_record(tmp_path, provider, doc):
 
 def test_provider_credential_rm_newer_schema_fails_closed(monkeypatch, tmp_path, capsys):
     # A newer/unknown-schema binding record fails closed with the stable
-    # state_schema_unsupported code, never a raw traceback (ADR-0041m).
+    # state_schema_unsupported code, never a raw traceback (ADR-0059).
     _env(monkeypatch, tmp_path)
     _write_binding_record(
         tmp_path, "usai",
@@ -673,7 +673,7 @@ def test_github_scope_records_per_sandbox(monkeypatch, tmp_path, capsys):
         "repos": ["alpha/app", "alpha/lib"], "stored": True,
     }
 
-    # The scope is recorded host-side (ADR-0041m), never carrying a value.
+    # The scope is recorded host-side (ADR-0059), never carrying a value.
     record = provider_creds.github_scope_read("sbx", "mybox")
     assert record is not None
     assert record["sandbox"] == "mybox"

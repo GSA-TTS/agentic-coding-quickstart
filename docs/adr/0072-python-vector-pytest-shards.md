@@ -13,7 +13,7 @@ risk_treatment: mitigate
 related_files: [".github/workflows/python-vectors.yml", "scripts/pytest_shard.py", "py-acq/tests/test_pytest_shards.py"]
 ---
 
-# ADR-0054m: Whole-file Python vectors CI shards
+# ADR-0072: Whole-file Python vectors CI shards
 
 ## Context and Problem Statement
 

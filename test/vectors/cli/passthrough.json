@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough",
-  "oracle": "ADR-0038m §1 / spec story #9: unknown subcommand forwarded verbatim with a stderr notice, status preserved",
+  "oracle": "ADR-0056 §1 / spec story #9: unknown subcommand forwarded verbatim with a stderr notice, status preserved",
   "tier": 1,
   "backend": null,
   "platform": "any",

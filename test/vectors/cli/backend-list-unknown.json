@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-list-unknown",
-  "oracle": "ADR-0040m unknown/unparseable version reports 'unknown' for read-only diagnostics without failing",
+  "oracle": "ADR-0058 unknown/unparseable version reports 'unknown' for read-only diagnostics without failing",
   "tier": 1,
   "backend": null,
   "platform": "any",

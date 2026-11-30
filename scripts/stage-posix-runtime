@@ -1,5 +1,5 @@
 #!/bin/sh
-# Stage the supplier's complete install-only tree, including notices (ADR-0042m).
+# Stage the supplier's complete install-only tree, including notices (ADR-0060).
 # Validation and extraction happen privately before either target is installed.
 set -eu
 [ "$#" -eq 3 ] || { echo 'usage: stage-posix-runtime <runtime.tar.gz> <sha256> <release-tree>' >&2; exit 1; }

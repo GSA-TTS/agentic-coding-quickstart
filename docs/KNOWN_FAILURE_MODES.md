@@ -3465,7 +3465,7 @@ Tracked follow-ups:
 - **Kit fetch on Windows.** The fetch itself has no POSIX-only step, but its
   repository-fixture tests (`py-acq/tests/test_kit_fetch.py`) commit symlinks and
   executable modes, so they skip on Windows, where only the ref-grammar tests
-  run. Unblock trigger: the Windows default flip (ADR-0048m) or the first
+  run. Unblock trigger: the Windows default flip (ADR-0066) or the first
   report of a fetched kit on Windows; then add a fixture without links and run
   it in the Windows lane. The flip took effect on 2026-11-10, so this is now
   due.
@@ -3796,7 +3796,7 @@ it) and add a Windows test that plants the DLL.
 
 ## 61. Bash acq on Windows: Provider-Input `current` Is a Pointer File, Not a Symlink
 
-**Status:** Fixed for the Bash `acq` under Git Bash (`ACQ_IMPL=bash`; ADR-0048m
+**Status:** Fixed for the Bash `acq` under Git Bash (`ACQ_IMPL=bash`; ADR-0066
 made Python the historical Windows default on 2026-11-10, superseded for M1 by
 ADR-0053). Verified on Windows 11 with
 stub backends and a stand-in for the pinned validator: the provider-input
@@ -3944,7 +3944,7 @@ today the pointer is written only once that lands.
 
 **Status:** deferred (tracked per AGENTS.md "Track Deferred Work").
 
-The acq v1 installer (ADR-0042m) enforces the enumerated offline asset set at
+The acq v1 installer (ADR-0060) enforces the enumerated offline asset set at
 install time: it checksum-verifies the release archive against `SHA256SUMS` and
 fails closed before publishing if the archive is missing the launcher, the
 bundled runtime, the source tree, or the wheelhouse, or if the provenance
@@ -3962,7 +3962,7 @@ unit assertion, and it has not been fabricated.
 3. A sandbox starts and runs a smoke command (e.g. `acq run opencode <dir>`).
 
 **Unblock trigger:** `.github/workflows/build-assets.yml` and
-`.github/workflows/release.yml` (ADR-0050m) now assemble and publish all five
+`.github/workflows/release.yml` (ADR-0068) now assemble and publish all five
 per-platform archives carrying the bundled managed runtime (Python.org embedded
 on Windows; python-build-standalone install-only archives on macOS/Linux), the
 exact-hash validator `wheelhouse/`, `provenance.json`, and `SHA256SUMS`, and
@@ -3979,7 +3979,7 @@ until the first v1 release tag is published.
 `scripts/qualify-backend-cell` checks the boot contract, credential binding and
 in-guest non-exposure, built-in kit application, host-side secret non-exposure,
 and (msb) the read-only trusted-config mount, including the committed
-`scripts/qualify-msb-ro-mount` canary. Four ADR-0044m facets have specific limits:
+`scripts/qualify-msb-ro-mount` canary. Four ADR-0062 facets have specific limits:
 
 1. **Swap-on-the-wire substitution.** Showing that the real credential (not the
    placeholder) reaches the bound host needs an endpoint that reports what it
@@ -3998,7 +3998,7 @@ and (msb) the read-only trusted-config mount, including the committed
    checks `ro` in `/proc/mounts`, an EROFS write, and an unchanged host directory
    in its own guest (passing live on `msb/linux-x86_64`), while attempts to
    remount read-write are made by the canary in a sandbox of its own. On Windows,
-   where `acq` does not request a read-only trusted-config mount (ADR-0048m),
+   where `acq` does not request a read-only trusted-config mount (ADR-0066),
    `scripts/qualify-backend-cell` detects `"platform": "windows"` in
    `acq doctor --json` and reports the `ro_mount` facet as `BLOCKED`.
 
@@ -4022,7 +4022,7 @@ reviewed live on Windows 11 under Windows PowerShell 5.1:
   `System.Diagnostics.Process`. The child inherits the console and standard
   handles and starts in the current PowerShell location.
 - **The Bash branch refuses what it cannot forward.** The Bash branch
-  (`ACQ_IMPL=bash`; before ADR-0048m it was also the default) still starts `bash.exe`
+  (`ACQ_IMPL=bash`; before ADR-0066 it was also the default) still starts `bash.exe`
   through the call operator. Where that passes arguments the legacy way
   (Windows PowerShell 5.1, PowerShell before 7.3, or
   `$PSNativeCommandArgumentPassing = 'Legacy'`), an argument that is empty or
@@ -4068,7 +4068,7 @@ directory, case-sensitive `ACQ_IMPL`, and the Bash branch's refusal.
 - **Bash branch quoting.** The Bash branch refuses an empty argument or one
   containing a double quote rather than forward it; use `ACQ_IMPL=python` for
   such a command. MSYS globs unquoted arguments, so switching this branch to an
-  exact command line needs its own analysis. ADR-0048m (default flipped on
+  exact command line needs its own analysis. ADR-0066 (default flipped on
   2026-11-10) keeps `ACQ_IMPL=bash` as an explicit opt-in during the
   transition, so the branch stays supported and this limitation stands.
   **Unblock trigger:** a decision to retire `ACQ_IMPL=bash` on Windows, or a
@@ -4155,7 +4155,7 @@ earlier order; the kit environment, ssh-agent and guest git config items are don
 
 The Python acq imports the Bash acq's state once per state tree, in the
 generation-2 step of the migration that runs before the first mutating verb
-(ADR-0041m; `py-acq/src/acq_py/legacy_bash.py`, `migration.py`). Four limits
+(ADR-0059; `py-acq/src/acq_py/legacy_bash.py`, `migration.py`). Four limits
 remain:
 
 1. **Once per tree.** State the Bash acq writes after that step (a sandbox it
@@ -5343,7 +5343,7 @@ messages are Bash's. These parts differ on purpose:
   release whose `--vsock` is documented for Windows host sockets.
 - **"could not verify the ssh-agent --vsock route"** names the failed
   `msb inspect` but not msb's own error text, which the Python acq never
-  surfaces (ADR-0040m).
+  surfaces (ADR-0058).
 - **Overrides are checked where they are used.** A bad
   `ACQ_MSB_SSH_AGENT_GUEST_SOCK` gets Bash's warning only when a forward runs
   (Bash warns on every msb command). An invalid `ACQ_MSB_SSH_AGENT_VSOCK_PORT`
@@ -5503,7 +5503,7 @@ existing binding is accepted, so a run could also leave a throwaway `USAI_API_KE
 stop and start them, or run `acq usai-rotate-api-key`, to bind the real key again.
 
 **Resolution:** an msb run now uses a private `MSB_HOME` and sets `ACQ_SECRET_NO_LIVE_REFEED=1`
-(ADR-0044m, "Amendment (2026-11-13)"; `docs/howto/qualification.md`). The private directory must be
+(ADR-0062, "Amendment (2026-11-13)"; `docs/howto/qualification.md`). The private directory must be
 short: msb derives a unix socket path about 48 bytes below it and macOS allows fewer than 104 bytes, so
 a path under the default `$TMPDIR` fails with `sandbox runtime socket path is too long`. It costs a
 fresh image pull (about 2 GB) per run, so a create that times out on a slow network is BLOCKED, not
@@ -5532,7 +5532,7 @@ every published `sbx/shell` tag back to 2026-10-26 is v3.
 translated to v2, and sbx refuses to mix kit formats in one sandbox. The Bash
 adapter still passes the built-in agent (`shell` / the agent name) as `sbx create`'s
 first positional and layers the v2 mixins on top. The Python implementation is
-fixed for `shell` and `opencode` (ADR-0051m): it generates a v2 `kind: sandbox`
+fixed for `shell` and `opencode` (ADR-0069): it generates a v2 `kind: sandbox`
 base kit from acq's own image and passes it as that positional. Other agents
 have no acq-owned base/install path, so Python refuses their fresh creates
 before `sbx create` rather than attempting the incompatible composition.

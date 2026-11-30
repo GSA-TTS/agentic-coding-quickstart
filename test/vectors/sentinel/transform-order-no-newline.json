@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-order-no-newline",
-  "oracle": "ADR-0043m normalisation transform: order (preserves absent trailing newline)",
+  "oracle": "ADR-0061 normalisation transform: order (preserves absent trailing newline)",
   "tier": 1,
   "backend": null,
   "platform": "any",

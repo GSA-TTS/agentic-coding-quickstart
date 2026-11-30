@@ -1,6 +1,6 @@
 """Tier-2 implementation tests for the kit-source registry + kit-inspection layer.
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` msb, then inspect
 the host-side records. Contract evidence lives only in the vector corpus
 (``test/vectors``); the stub and the ``ACQ_KIT_SOURCE_DISCOVERY`` seam are internal
@@ -659,7 +659,7 @@ def test_agent_kit_is_the_pinned_bundled_kit():
 
 def test_kit_apply_capability_maps_through_seam():
     # Mutation-proof guard: the kit-apply capability maps through the adapter
-    # seam (ADR-0040m) — both adapters declare it in their capability records
+    # seam (ADR-0058) — both adapters declare it in their capability records
     # (not the record_fn-is-None fallback): msb applies kits itself, sbx through
     # `sbx create --kit` and `sbx kit add`.
     rec = msb.capability_record("0.7.7")
@@ -706,7 +706,7 @@ def test_kit_apply_reapply_is_noop(monkeypatch, tmp_path, capsys):
 
 
 def test_kit_apply_backend_failure_fails_closed(monkeypatch, tmp_path, capsys):
-    # Raw backend text never reaches the envelope (ADR-0040m): a failing
+    # Raw backend text never reaches the envelope (ADR-0058): a failing
     # in-guest install (now driven via `msb exec`) maps to a stable code, not the
     # stub's raw stderr.
     _env(monkeypatch, tmp_path, catalog={"mybox": "running"})
@@ -715,7 +715,7 @@ def test_kit_apply_backend_failure_fails_closed(monkeypatch, tmp_path, capsys):
     rc, doc = _invoke(capsys, "--backend", "msb", "kit", "apply", "mybox", "opencode", "--json")
     assert rc == 1
     assert doc["error"]["code"] == "failure"
-    # The applied-kit record is written only on success (ADR-0038m §3 drops false
+    # The applied-kit record is written only on success (ADR-0056 §3 drops false
     # partial success).
     assert kits.kit_applied_read("msb", "mybox") is None
 

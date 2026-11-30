@@ -1,4 +1,4 @@
-"""Tier-2 tests for ``python -m qualification.host`` (ADR-0044m).
+"""Tier-2 tests for ``python -m qualification.host`` (ADR-0062).
 
 Offline: host facts, backend CLIs and the harness run are injected or stubbed; the
 git behaviour is exercised against throwaway repositories.
@@ -34,14 +34,14 @@ ORACLE_SHA = hashlib.sha256(ORACLE_BYTES).hexdigest()
 
 
 def test_host_image_label_is_acq_default_base_image():
-    """The transcript's ``image=`` label is the image the cell creates from (ADR-0051m)."""
+    """The transcript's ``image=`` label is the image the cell creates from (ADR-0069)."""
     from acq_py.commands import common
 
     assert host.IMAGE == common.OPENCODE_DEVENV_IMAGE
 
 
 def test_canary_default_image_is_acq_default_base_image():
-    """The ro-mount canary defaults to the base image acq creates from (ADR-0051m)."""
+    """The ro-mount canary defaults to the base image acq creates from (ADR-0069)."""
     from acq_py.commands import common
 
     canary = (REPO_ROOT / "scripts" / "qualify-msb-ro-mount").read_text(encoding="utf-8")

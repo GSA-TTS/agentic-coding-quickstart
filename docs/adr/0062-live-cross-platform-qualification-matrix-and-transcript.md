@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0044m: Live cross-platform qualification matrix and transcript
+# ADR-0062: Live cross-platform qualification matrix and transcript
 
 ## Context and Problem Statement
 
@@ -29,7 +29,7 @@ host-enforced read-only trusted-config mount (ADR-0035/ADR-0037); secret
 placeholder/proxy and swap-on-the-wire substitution and secret non-exposure;
 real backend behaviour (kit apply, attach, boot contract, version
 fail-closed); offline completeness (network-blocked install plus smoke);
-the security-exception recreation flow (ADR-0041m); and native-Windows
+the security-exception recreation flow (ADR-0059); and native-Windows
 ordinary-user operation.
 
 The qualified matrix is: msb on Linux x86_64, Linux aarch64, macOS arm64,
@@ -94,7 +94,7 @@ stale and the cell is blocked until regenerated:
   `package.json` etc., not this file.
 
   "No oracle asserts it" refers to the two *committed* oracles only: of
-  ADR-0044m's six, the cell oracle (boot contract, credential binding and
+  ADR-0062's six, the cell oracle (boot contract, credential binding and
   non-exposure, kit apply, and on msb the read-only trusted-config mount,
   `scripts/qualify-backend-cell`) and the ro-mount oracle
   (`scripts/qualify-msb-ro-mount`, which the cell oracle runs on msb) are committed; oracle 4 (offline
@@ -243,7 +243,7 @@ each ledger PR and auditing its inlined transcripts
 (`python3 -m qualification.gate verify-evidence`). No technical gate enforces
 that review. The technical checks listed above are unchanged.
 `docs/howto/release-gate-setup.md` (step 3) gives the settings that would make
-the review binding, and ADR-0045m's enforcement-status note records what the
+the review binding, and ADR-0063's enforcement-status note records what the
 repository enforces today.
 
 ## Amendment (2026-11-13): an msb run is isolated from the operator's msb state

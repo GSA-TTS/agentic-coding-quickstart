@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0051m: acq supplies the sbx sandbox base kit instead of a built-in agent
+# ADR-0069: acq supplies the sbx sandbox base kit instead of a built-in agent
 
 ## Context and Problem Statement
 
@@ -123,8 +123,8 @@ with the mixins it sits beside, and the collision Option 3 named does not arise.
 ## Links
 
 - Issue: `mogul/agentic-coding-quickstart#247`
-- Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0044m
-  (Tier-3 qualification), ADR-0048m (historical Windows Python default,
+- Related: ADR-0030 (agent kits on an agent-less devenv base), ADR-0062
+  (Tier-3 qualification), ADR-0066 (historical Windows Python default,
   implementation).
 - Evidence: v2 base kit validated with `sbx kit inspect --offline`; `acq create`
   and the sbx cell oracle both pass on sbx 0.51.0 with the default and the

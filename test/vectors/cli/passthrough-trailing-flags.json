@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-trailing-flags",
-  "oracle": "ADR-0038m §1 / spec story #9: passthrough forwards everything after the verb verbatim; acq reads --json/--backend only before the verb",
+  "oracle": "ADR-0056 §1 / spec story #9: passthrough forwards everything after the verb verbatim; acq reads --json/--backend only before the verb",
   "tier": 1,
   "backend": null,
   "platform": "any",

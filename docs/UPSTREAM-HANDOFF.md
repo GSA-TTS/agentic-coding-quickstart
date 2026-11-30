@@ -24,8 +24,8 @@ installers remain Bash, and Python publication requires separate approval of
 accepted-main source, staged bytes and current native evidence. It does not
 authorize a default flip, release activation or evidence-ledger changes.
 
-**ADR identifiers.** Eighteen imported decisions currently use `0038m` through
-`0055m`. Keep those identifiers until maintainers approve one combined mapping
+**ADR identifiers.** Eighteen imported decisions currently use `0056` through
+`0073`. Keep those identifiers until maintainers approve one combined mapping
 against the current main and reserved branch inventory. A rename touches code,
 tests, workflow references and the qualification surface; it requires fresh
 evidence, not relabeling old transcripts or rewriting ledger assertions.
@@ -36,7 +36,7 @@ evidence, not relabeling old transcripts or rewriting ledger assertions.
   [`py-acq`](../py-acq/README.md), versioned JSON results, backend adapters,
   host-held configuration and state migration, and bundled pinned kits.
   `ACQ_IMPL` selects the implementation; ordinary Windows launchers default to Bash during M1,
-  while the POSIX Bash entry point defaults to Bash (ADR-0047m/0048m).
+  while the POSIX Bash entry point defaults to Bash (ADR-0065/0066).
 - **Installers:** the explicit pinned Python preview routes in `install.sh` and
   `install.ps1` verify release archives and
   `provenance.json` against `SHA256SUMS`, accept an independent
@@ -63,15 +63,15 @@ evidence, not relabeling old transcripts or rewriting ledger assertions.
   `.github/workflows/release.yml` independently assembles Bash stable installer,
   Windows ZIP and validator-wheelhouse assets after a main/4.x guarded tag.
   Neither route requires Intel Mac assets. Preview publisher inputs, signing and
-  activation require separate authorization (ADR-0042m, ADR-0050m, ADR-0053).
+  activation require separate authorization (ADR-0060, ADR-0068, ADR-0053).
 
 ## Suggested review order
 
 1. Read [`docs/spec/acq-v1.md`](spec/acq-v1.md), its approval-status note,
-   [`GLOSSARY.md`](../GLOSSARY.md), and ADR-0038m through ADR-0045m (then 0051m and 0052m, the acq-owned sbx base kit and msb base image).
+   [`GLOSSARY.md`](../GLOSSARY.md), and ADR-0056 through ADR-0063 (then 0069 and 0070, the acq-owned sbx base kit and msb base image).
 2. Review migration and trust boundaries against ADR-0032/0035/0037, then the
    adapter capability contract and Python implementation notes. Read corrections
-   and amendments in ADR-0046m/0047m/0048m as well as their original decisions.
+   and amendments in ADR-0064/0065/0066 as well as their original decisions.
 3. Compare the vector manifest and
    [test-retirement inventory](test-retirement-inventory.md) with Tier-1 and
    Tier-2 checks; inspect the live transcript metadata and waivers separately.
@@ -91,39 +91,39 @@ record; sibling fork decisions are cited in the records themselves.
 
 | ADR and title | Status | Summary | Upstream relationship |
 |---|---|---|---|
-| [0038m — Portable acq v1 compatibility contract](adr/0038m-portable-acq-v1-compatibility-contract.md) | accepted | Preserves deliberate commands, state and security semantics while defining structured results. | None; defines the replacement contract. |
-| [0039m — Rewrite verification and test-retirement strategy](adr/0039m-rewrite-verification-and-test-retirement-strategy.md) | accepted | Separates subprocess contract evidence, implementation tests and live qualification. | Builds on the Bash suite adopted in ADR-0025; no formal supersession. |
-| [0040m — Backend adapter capability contract](adr/0040m-backend-adapter-capability-contract.md) | accepted | Declares transport-neutral capabilities, error codes and trust ownership. | Supersedes ADR-0010's Adapter contract section. |
-| [0041m — Configuration and state migration behavior](adr/0041m-configuration-and-state-migration-behavior.md) | accepted | Defines forward-only, atomic migration and consented security-exception recreation. | Extends ADR-0035 host authority; preserves ADR-0032 backend-state boundary. |
-| [0042m — v1 installation, runtime ownership, and update channels](adr/0042m-installation-runtime-ownership-and-update-channels.md) | accepted | Specifies app-private CPython, checksum-verified archives and the offline asset set. | Continues the installation subject of ADR-0026; no formal supersession. |
-| [0043m — Language-neutral test-vector format and runners](adr/0043m-language-neutral-test-vector-format-and-runners.md) | accepted | Defines JSON vectors, dual runners, normalization and sentinel conformance. | None. |
-| [0044m — Live cross-platform qualification matrix and transcript](adr/0044m-live-cross-platform-qualification-matrix-and-transcript.md) | accepted | Defines live oracles, currency, waivers and the ledger gate. | Qualifies ADR-0035/0037 host enforcement; no formal supersession. |
-| [0045m — Home-agent handoff and bounded autonomy contract](adr/0045m-home-agent-handoff-and-bounded-autonomy-contract.md) | accepted | Records fork-only authorization, retained gates, stop conditions and their enforcement limits. | None; fork governance. |
-| [0046m — CLI dispatch layer and command modules](adr/0046m-cli-dispatch-and-command-modules.md) | accepted | Separates Python dispatch from command handlers and records remaining size-limit debt. | None. |
-| [0047m — acq coexistence mechanism (ACQ_IMPL runtime switch and --channel installer seam)](adr/0047m-acq-coexistence-mechanism.md) | accepted | Defines implementation selection and installer channels; corrects earlier completeness claims. | None. |
-| [0048m — historical Windows Python-default decision](adr/0048m-windows-defaults-to-the-python-implementation.md) | accepted, M1-superseded | Records the managed runtime gates; ADR-0053 restores Bash as the ordinary command default. | ADR-0053 supersedes its default selection for M1. |
-| [0049m — CI-only Python quality tools, pinned with hashes](adr/0049m-ci-only-python-quality-tools.md) | accepted | Pins lint, typing, security and coverage tooling outside the runtime. | None. |
-| [0050m — Release signing scaffolding](adr/0050m-release-signing-scaffolding.md) | accepted | Secret-gated Sigstore, Authenticode and macOS signing that is a no-op until upstream configures credentials. | None; extends ADR-0042m's release provenance. |
-| [0051m — acq supplies the sbx sandbox base kit instead of a built-in agent](adr/0051m-sbx-base-kit-is-acq-owned.md) | accepted | Passes acq's own base kit to `sbx create` so a change in sbx's built-in agent kit format cannot break create. | Builds on ADR-0030 (acq's devenv base image). |
-| [0052m — msb's shell agent and the ro-mount canary use acq's base image](adr/0052m-msb-base-image-is-acq-owned.md) | accepted | The Bash msb backend and the canary use the same base image as the Python backend. | Builds on ADR-0030. |
-| [0053m — Fail-closed limited legacy transition](adr/0053m-quiescent-byte-key-transition.md) | proposed | Refuses ambiguous non-ASCII mutations without automatic legacy key migration. | Extends ADR-0041m. |
-| [0054m — Python vector pytest shards](adr/0054m-python-vector-pytest-shards.md) | proposed | Retains whole-file coverage and fail-closed aggregate checks. | None. |
-| [0055m — Parallel Python quality coverage](adr/0055m-parallel-python-quality-coverage.md) | proposed | Shares bounded local and hosted coverage partitions. | Extends ADR-0049m. |
+| [0056 — Portable acq v1 compatibility contract](adr/0056-portable-acq-v1-compatibility-contract.md) | accepted | Preserves deliberate commands, state and security semantics while defining structured results. | None; defines the replacement contract. |
+| [0057 — Rewrite verification and test-retirement strategy](adr/0057-rewrite-verification-and-test-retirement-strategy.md) | accepted | Separates subprocess contract evidence, implementation tests and live qualification. | Builds on the Bash suite adopted in ADR-0025; no formal supersession. |
+| [0058 — Backend adapter capability contract](adr/0058-backend-adapter-capability-contract.md) | accepted | Declares transport-neutral capabilities, error codes and trust ownership. | Supersedes ADR-0010's Adapter contract section. |
+| [0059 — Configuration and state migration behavior](adr/0059-configuration-and-state-migration-behavior.md) | accepted | Defines forward-only, atomic migration and consented security-exception recreation. | Extends ADR-0035 host authority; preserves ADR-0032 backend-state boundary. |
+| [0060 — v1 installation, runtime ownership, and update channels](adr/0060-installation-runtime-ownership-and-update-channels.md) | accepted | Specifies app-private CPython, checksum-verified archives and the offline asset set. | Continues the installation subject of ADR-0026; no formal supersession. |
+| [0061 — Language-neutral test-vector format and runners](adr/0061-language-neutral-test-vector-format-and-runners.md) | accepted | Defines JSON vectors, dual runners, normalization and sentinel conformance. | None. |
+| [0062 — Live cross-platform qualification matrix and transcript](adr/0062-live-cross-platform-qualification-matrix-and-transcript.md) | accepted | Defines live oracles, currency, waivers and the ledger gate. | Qualifies ADR-0035/0037 host enforcement; no formal supersession. |
+| [0063 — Home-agent handoff and bounded autonomy contract](adr/0063-home-agent-handoff-and-bounded-autonomy-contract.md) | accepted | Records fork-only authorization, retained gates, stop conditions and their enforcement limits. | None; fork governance. |
+| [0064 — CLI dispatch layer and command modules](adr/0064-cli-dispatch-and-command-modules.md) | accepted | Separates Python dispatch from command handlers and records remaining size-limit debt. | None. |
+| [0065 — acq coexistence mechanism (ACQ_IMPL runtime switch and --channel installer seam)](adr/0065-acq-coexistence-mechanism.md) | accepted | Defines implementation selection and installer channels; corrects earlier completeness claims. | None. |
+| [0066 — historical Windows Python-default decision](adr/0066-windows-defaults-to-the-python-implementation.md) | accepted, M1-superseded | Records the managed runtime gates; ADR-0053 restores Bash as the ordinary command default. | ADR-0053 supersedes its default selection for M1. |
+| [0067 — CI-only Python quality tools, pinned with hashes](adr/0067-ci-only-python-quality-tools.md) | accepted | Pins lint, typing, security and coverage tooling outside the runtime. | None. |
+| [0068 — Release signing scaffolding](adr/0068-release-signing-scaffolding.md) | accepted | Secret-gated Sigstore, Authenticode and macOS signing that is a no-op until upstream configures credentials. | None; extends ADR-0060's release provenance. |
+| [0069 — acq supplies the sbx sandbox base kit instead of a built-in agent](adr/0069-sbx-base-kit-is-acq-owned.md) | accepted | Passes acq's own base kit to `sbx create` so a change in sbx's built-in agent kit format cannot break create. | Builds on ADR-0030 (acq's devenv base image). |
+| [0070 — msb's shell agent and the ro-mount canary use acq's base image](adr/0070-msb-base-image-is-acq-owned.md) | accepted | The Bash msb backend and the canary use the same base image as the Python backend. | Builds on ADR-0030. |
+| [0071 — Fail-closed limited legacy transition](adr/0071-quiescent-byte-key-transition.md) | proposed | Refuses ambiguous non-ASCII mutations without automatic legacy key migration. | Extends ADR-0059. |
+| [0072 — Python vector pytest shards](adr/0072-python-vector-pytest-shards.md) | proposed | Retains whole-file coverage and fail-closed aggregate checks. | None. |
+| [0073 — Parallel Python quality coverage](adr/0073-parallel-python-quality-coverage.md) | proposed | Shares bounded local and hosted coverage partitions. | Extends ADR-0067. |
 
 ## Governance facts for upstream decision
 
 - **Specification approval:** the spec records its merge on 2026-11-02, but no
   human approval of its user stories. Implementation proceeded although
-  ADR-0045m deferred implementation until final specification approval. Upstream
+  ADR-0063 deferred implementation until final specification approval. Upstream
   decides how to resolve that recorded status.
-- **Historical red gates:** ADR-0045m's enforcement-status note records merges
+- **Historical red gates:** ADR-0063's enforcement-status note records merges
   touching the Tier-3 surface while its gate was red, followed by later or still
-  pending re-qualification. ADR-0048m records the project lead's Windows default
+  pending re-qualification. ADR-0066 records the project lead's Windows default
   approval before every original gate held. These records remain review inputs.
 - **Retired permissions:** [`AGENTS.fork.md`](../AGENTS.fork.md) is a deprecated,
   non-operative archive. Current authorization follows `AGENTS.md` and applicable
   maintainer instructions; archived permissions do not override them.
-- **ADR-0045m gates:** distinct-agent review, human-only merging and fresh live
+- **ADR-0063 gates:** distinct-agent review, human-only merging and fresh live
   evidence are recorded policy. Required checks and reviews are not enforced
   in the fork. The dated ADR note records PR-only, signed-commit, no-delete and
   no-force-push protections, but an empty required-check list and zero required
@@ -139,7 +139,7 @@ record; sibling fork decisions are cited in the records themselves.
   A fork experiment exercised the PR/gate/tag sequence but proposed `4.0.1`
   against a `4.1.1` manifest without release tags; that PR was closed. Upstream
   decides release enablement, version history, token ownership and permissions.
-- **Signing:** ADR-0050m adds release steps for Sigstore keyless signing of
+- **Signing:** ADR-0068 adds release steps for Sigstore keyless signing of
   `SHA256SUMS`, Windows Authenticode and macOS codesign plus notarization, each a
   no-op until its repository variable and credentials are set
   ([release signing](howto/release-signing.md)). Upstream decides whether to
@@ -157,7 +157,7 @@ Actions must be allowed to open PRs, and release PRs must reliably receive
 checks before a maintainer makes those checks required. No repository settings
 are changed by this documentation.
 
-ADR-0045m records these check contexts. They are candidates to reconcile with
+ADR-0063 records these check contexts. They are candidates to reconcile with
 upstream policy, not an enforced required-check list:
 
 | Check name | Role |
@@ -190,7 +190,7 @@ choose whether to require their reviews.
 
 `qualification.host` publishes a `chore/ledger-*` branch and PR to the upstream
 repository (the remote whose URLs are all `GSA-TTS/agentic-coding-quickstart`,
-normally `origin`), or to a personal fork named with `--remote` (ADR-0044m, amendment
+normally `origin`), or to a personal fork named with `--remote` (ADR-0062, amendment
 of 2026-11-14). It never pushes `main` or a tag and refuses any other `GSA-TTS`
 repository. Whether an agent may run it without per-run approval, and whether
 workflows should run on those branches, are maintainer decisions. Running the

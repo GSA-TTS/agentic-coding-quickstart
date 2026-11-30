@@ -1,6 +1,6 @@
 #!/bin/sh
 # acq-python — launcher for the Python acq v1 implementation (coexistence seam,
-# ADR-0047m).
+# ADR-0065).
 #
 # The Python implementation has a distinct, resolvable identity so it never
 # collides with the Bash `acq` name on a user's PATH. The Bash `acq` dispatcher
@@ -77,10 +77,20 @@ if [ -n "${ACQ_RUNTIME:-}" ]; then
     echo "acq-python: ACQ_RUNTIME must be an absolute path to a Python interpreter, got '$(printf '%s' "$ACQ_RUNTIME" | LC_ALL=C tr -c '[:print:]' '?')'" >&2
     exit 1
   fi
+  if [ ! -f "$ACQ_RUNTIME" ]; then
+    printf '%s\n' "acq-python: ACQ_RUNTIME does not name an existing file: '$(printf '%s' "$ACQ_RUNTIME" | LC_ALL=C tr -c '[:print:]' '?')'" >&2
+    printf '%s\n' "            set ACQ_RUNTIME to an existing Python executable, or unset ACQ_RUNTIME to use runtime discovery" >&2
+    exit 1
+  fi
+  if [ ! -x "$ACQ_RUNTIME" ]; then
+    printf '%s\n' "acq-python: ACQ_RUNTIME is not executable: '$(printf '%s' "$ACQ_RUNTIME" | LC_ALL=C tr -c '[:print:]' '?')'" >&2
+    printf '%s\n' "            set ACQ_RUNTIME to an existing Python executable, or unset ACQ_RUNTIME to use runtime discovery" >&2
+    exit 1
+  fi
 fi
 
 py=""
-if [ -n "${ACQ_RUNTIME:-}" ] && [ -x "${ACQ_RUNTIME}" ]; then
+if [ -n "${ACQ_RUNTIME:-}" ]; then
   py="$ACQ_RUNTIME"
 elif [ -x "$SELF_DIR/py-acq/runtime/bin/python3" ]; then
   py="$SELF_DIR/py-acq/runtime/bin/python3"

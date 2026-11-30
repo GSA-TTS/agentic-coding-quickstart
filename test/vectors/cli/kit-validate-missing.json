@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-validate-missing",
-  "oracle": "ADR-0038m §1 kit validate fails closed (validation_failed) on a path that does not exist",
+  "oracle": "ADR-0056 §1 kit validate fails closed (validation_failed) on a path that does not exist",
   "tier": 1,
   "backend": null,
   "platform": "any",

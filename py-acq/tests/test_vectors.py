@@ -1,6 +1,6 @@
 """Tier-1 contract vectors: run every vector in the corpus as a subprocess.
 
-Each vector is one pytest case. Platform/backend scoping follows ADR-0043m:
+Each vector is one pytest case. Platform/backend scoping follows ADR-0061:
 a vector whose declared platform is not the current one, or whose declared
 backend is not available in this slice, is skipped rather than run.
 """

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-sbx-backend-missing",
-  "oracle": "ADR-0038m §1 passthrough on sbx: a forwarded verb whose sbx CLI cannot be run fails with backend_not_found (exit 1), the same as msb",
+  "oracle": "ADR-0056 §1 passthrough on sbx: a forwarded verb whose sbx CLI cannot be run fails with backend_not_found (exit 1), the same as msb",
   "tier": 1,
   "backend": null,
   "platform": "any",

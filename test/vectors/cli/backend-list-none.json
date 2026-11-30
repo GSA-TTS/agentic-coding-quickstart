@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-list-none",
-  "oracle": "ADR-0038m §2 backend list required data: installed/name/version records with no backend installed",
+  "oracle": "ADR-0056 §2 backend list required data: installed/name/version records with no backend installed",
   "tier": 1,
   "backend": null,
   "platform": "any",

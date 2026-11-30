@@ -33,55 +33,33 @@ The assembly cleanup is limited to:
 | `qualification/BOOTSTRAP.md` | Distinguish historical inactive introduction from current integrated workflow/CLI presence. |
 | `docs/howto/release-gate-setup.md` | State the approved channel boundary and unresolved current workflow coupling. |
 | `docs/M1-ASSEMBLY-REVIEW.md` | Record this audit and candidate review scope. |
-| `docs/adr/*m-*.md`, references, ledger | Held pending mapping/evidence decisions; no rename or evidence rewrite. |
+| ADR records, references, ledger | At the initial audit: held pending mapping/evidence decisions. The subsequent numeric transition is recorded below; the ledger remains unchanged. |
 
 No unrelated secret-recovery or uninstall branches were included. No push, PR
 mutation, main merge, default flip, release activation, publication, rebase or
 force-push is part of this delivery.
 
-## Proposed ADR mapping — not approved or applied
+## Numeric ADR transition — approved and applied
 
-The exact checkout has 18 `m` records, `0038m` through `0055m`: 15 with
-`accepted` frontmatter and three newer `proposed` records. A tracked-text scan
-found 980 identifier/slug references in 321 files, including code, tests,
-workflows, installer inputs and qualification files. Accepted fork frontmatter
-does not itself establish upstream approval.
+The initial audit found 18 fork-suffixed records: 15 with `accepted` frontmatter
+and three newer `proposed` records. Its tracked-text scan found 980
+identifier/slug references in 321 files. Accepted fork frontmatter does not
+itself establish upstream approval.
 
-The combined inventory already uses non-suffixed 0053 for the preview-channel
-decision and 0054 for scalar kit comments. Local remote-tracking branches also
-claim 0053 for credential revisions and 0054 for terminal preparation. Thus
-stripping `m` or using a historical constant offset is unsafe. The following
-fresh contiguous range is a **proposal based on local remote refs**, not a live
-reservation or instruction to rename:
+The maintainer subsequently approved the numeric transition. Fresh upstream
+main and open pull-request reservations were checked before implementation.
+The records now use 0056 through 0073; each slug tail and status is preserved.
+The authoritative old/new mapping and minimal historical alias policy are in
+[the crosswalk](adr/HISTORICAL-IDS.md). Current source, test, workflow, index and
+frontmatter references use the numeric canonical records. ADR-0040 now scopes
+its historical absence statement to the separate evaluator introduction.
 
-| Existing identifier | Proposed identifier | Decision |
-|---|---|---|
-| 0038m | 0056 | Portable compatibility contract |
-| 0039m | 0057 | Rewrite verification and test retirement |
-| 0040m | 0058 | Backend capability contract |
-| 0041m | 0059 | Configuration and state migration |
-| 0042m | 0060 | Installation, runtime ownership and channels |
-| 0043m | 0061 | Language-neutral vectors |
-| 0044m | 0062 | Live qualification matrix and transcript |
-| 0045m | 0063 | Historical fork autonomy contract |
-| 0046m | 0064 | CLI dispatch and command modules |
-| 0047m | 0065 | Coexistence mechanism |
-| 0048m | 0066 | Historical Windows Python-default decision |
-| 0049m | 0067 | CI-only quality tools |
-| 0050m | 0068 | Release signing scaffolding |
-| 0051m | 0069 | ACQ-owned SBX base kit |
-| 0052m | 0070 | ACQ-owned MSB base image |
-| 0053m | 0071 | Limited legacy byte-key transition |
-| 0054m | 0072 | Whole-file vector pytest shards |
-| 0055m | 0073 | Parallel quality coverage |
-
-**Human decision needed:** reserve a collision-free range against current main
-and active branch reservations; approve retaining the historical governance ADR;
-resolve proposed ADR statuses; authorize the complete reference/surface rename.
-The slug tail can remain unchanged. Update `docs/adr/README.md`, this table,
-frontmatter references, source/test/workflow identifiers and the obsolete
-absence statement in ADR-0040 in one reviewed transition. Verify all links and
-remaining identifier forms, then rerun final-head checks before live evidence.
+The existing non-suffixed 0053 preview-channel and 0054 scalar-comment decisions
+remain unchanged. Competing open-branch reservations below 0056 are unrelated
+to this transition; no renumbering or adoption of those records is implied.
+Renumbering leaves runtime behavior, defaults, release gates and historical
+fork permissions unchanged. Verification belongs to the numeric-transition
+transcript, not a relabeling of the initial audit's outputs below.
 
 Two ledger waiver `issue` fields cite the retired fork's qualification tracker.
 They are evidence assertions under administrator custody, not ordinary doc

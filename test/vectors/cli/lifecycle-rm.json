@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-rm",
-  "oracle": "ADR-0040m msb remove capability: remove a sandbox and its host-authoritative record",
+  "oracle": "ADR-0058 msb remove capability: remove a sandbox and its host-authoritative record",
   "tier": 1,
   "backend": null,
   "platform": "any",

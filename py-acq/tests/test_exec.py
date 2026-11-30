@@ -1,6 +1,6 @@
 """Tier-2 implementation tests for the exec/attach/shell/cp/ports/passthrough slice.
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` msb, plus unit-test
 the pure host/guest path helpers. Contract evidence lives only in the vector
 corpus (``test/vectors``); the stub is an internal test seam, never a secret.
@@ -47,7 +47,7 @@ def _invoke(capsys, *argv):
 
 
 # ---------------------------------------------------------------------------
-# Pure host/guest path typing (ADR-0038m §4).
+# Pure host/guest path typing (ADR-0056 §4).
 # ---------------------------------------------------------------------------
 
 def test_sandbox_ref_typing():
@@ -111,7 +111,7 @@ def test_guest_path_device_path_fails_closed(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Host-authoritative record reads (ADR-0041m: guest-writable state is never
+# Host-authoritative record reads (ADR-0059: guest-writable state is never
 # authority; a missing record defaults the workspace, a newer schema refuses).
 # ---------------------------------------------------------------------------
 
@@ -136,7 +136,7 @@ def test_attach_reads_agent_from_record_and_propagates_status(monkeypatch, tmp_p
 
 
 def test_attach_missing_record_fails_closed(monkeypatch, tmp_path, capsys):
-    # ADR-0038m §48 drops agent-to-shell fallback: attach must not launch a bare
+    # ADR-0056 §48 drops agent-to-shell fallback: attach must not launch a bare
     # shell when the host record is absent.
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
 
@@ -178,7 +178,7 @@ def _write_raw_record(tmp_path, name, doc):
 
 
 def test_exec_schema_mismatch_fails_closed(monkeypatch, tmp_path, capsys):
-    # ADR-0041m: exec must refuse a newer/unknown-schema record, not run in a
+    # ADR-0059: exec must refuse a newer/unknown-schema record, not run in a
     # guessed cwd.
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
     _write_raw_record(tmp_path, "box", {"schema": 99, "name": "box", "backend": "msb", "agent": "opencode", "workspace": "/w"})
@@ -198,7 +198,7 @@ def test_shell_schema_mismatch_fails_closed(monkeypatch, tmp_path, capsys):
 
 
 def test_ports_inspect_failure_fails_closed(monkeypatch, tmp_path, capsys):
-    # ADR-0038m §48 drops inspection-failure-as-empty: a failed inspect is an
+    # ADR-0056 §48 drops inspection-failure-as-empty: a failed inspect is an
     # operational failure, not an empty ports list.
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
     monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "inspect")

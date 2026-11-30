@@ -1,6 +1,6 @@
 #!/bin/sh
 # stage-windows-runtime — add acq's managed Windows runtime and its Python
-# source to a release tree (ADR-0042m: acq owns an app-private runtime).
+# source to a release tree (ADR-0060: acq owns an app-private runtime).
 #
 # Verifies a python.org embeddable CPython ZIP against a pinned SHA-256, unpacks
 # it into <tree>/py-acq/runtime, copies acq's source to <tree>/py-acq/src, and

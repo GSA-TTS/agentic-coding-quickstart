@@ -1,6 +1,6 @@
 """Tier-2 implementation tests for backend detection and version floors.
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py.backends`` directly.
+Non-contract evidence (ADR-0057): these reach into ``acq_py.backends`` directly.
 Contract evidence lives only in the vector corpus (``test/vectors``).
 """
 

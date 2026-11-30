@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-rm-orphan",
-  "oracle": "ADR-0040m msb remove capability: rm of a sandbox removed outside acq clears its host-authoritative record (exit 0, backend_absent true) instead of refusing it as sandbox_not_found",
+  "oracle": "ADR-0058 msb remove capability: rm of a sandbox removed outside acq clears its host-authoritative record (exit 0, backend_absent true) instead of refusing it as sandbox_not_found",
   "tier": 1,
   "backend": null,
   "platform": "any",

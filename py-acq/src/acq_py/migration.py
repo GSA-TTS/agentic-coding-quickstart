@@ -1,4 +1,4 @@
-"""Tree-level forward-only state migration (ADR-0041m).
+"""Tree-level forward-only state migration (ADR-0059).
 
 The acq orchestrator owns migration of acq-hosted records; backend adapters never
 migrate acq state, and backend-native state is refused/delegated, never migrated.
@@ -25,7 +25,7 @@ All sandbox-state records live under the state root (``state.state_dir()``) as
 ``state_dir()/generation`` (no ``.json`` suffix) and the migration lock is
 ``state_dir()/migration.lock``, so neither is picked up by the record scan.
 
-This migration is **type-aware** (ADR-0041m): it only ever touches *sandbox-state*
+This migration is **type-aware** (ADR-0059): it only ever touches *sandbox-state*
 records (those under a backend directory). Kit-source / provenance / consent
 records live in sibling ``kit-sources/``, ``provenance/``, and ``kit-consent/``
 directories and carry their OWN ``KIT_SCHEMA`` number space; sandbox-state
@@ -96,7 +96,7 @@ SEED_ENV = "ACQ_STATE_SEED"
 
 
 class MigrationError(Exception):
-    """A forward migration failed closed (ADR-0041m).
+    """A forward migration failed closed (ADR-0059).
 
     ``code`` is a stable error token; ``path`` and ``step`` (when present) locate
     the failed record and the migration step that failed, so the remediation names
@@ -138,26 +138,54 @@ def lock_path() -> Path:
 
 def read_generation() -> int:
     """Return the highest generation the marker declares fully applied (0 if none)."""
-    try:
-        raw = generation_path().read_text(encoding="utf-8")
-    except OSError:
-        return 0
-    try:
-        doc = json.loads(raw)
-    except json.JSONDecodeError:
-        return 0
-    if not isinstance(doc, dict):
-        return 0
-    gen = doc.get("generation")
-    return gen if isinstance(gen, int) and not isinstance(gen, bool) else 0
+    return _read_marker().get("generation", 0)
 
 
 def _read_marker() -> dict:
+    path = generation_path()
     try:
-        doc = json.loads(generation_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
+        doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_marker_object)
+    except FileNotFoundError:
+        if not os.path.lexists(path):
+            return {}
+        raise _marker_error(path) from None
+    except (OSError, ValueError):
+        raise _marker_error(path) from None
+    if not isinstance(doc, dict):
+        raise _marker_error(path)
+    schema, gen = doc.get("schema"), doc.get("generation")
+    if (type(schema) is not int or schema != state.STATE_SCHEMA
+            or type(gen) is not int or not 0 <= gen <= TARGET_GENERATION):
+        raise _marker_error(path)
+    done = doc.get("bash_import_done", [])
+    valid_marks = {*_IMPORT_PARTS, *(f"sandboxes:{backend}" for backend in backends.BACKENDS)}
+    if not isinstance(done, list) or any(not isinstance(part, str) or part not in valid_marks for part in done):
+        raise _marker_error(path)
+    if gen < RECORDS_GENERATION and any(key.startswith("bash_import_") for key in doc):
+        raise _marker_error(path)  # a generation-0 reset would discard completed import history
+    if ("bash_import_warned" in doc and not isinstance(doc["bash_import_warned"], str)
+            or "bash_import_warnings" in doc and (not isinstance(doc["bash_import_warnings"], list)
+                or any(not isinstance(w, str) for w in doc["bash_import_warnings"]))):
+        raise _marker_error(path)
+    return doc
+
+
+def _marker_object(pairs: list[tuple[str, object]]) -> dict:
+    doc: dict = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError("duplicate checkpoint field")
+        doc[key] = value
+    return doc
+
+
+def _marker_error(path: Path) -> MigrationError:
+    return MigrationError(
+        errors.STATE_SCHEMA_UNSUPPORTED,
+        f"migration checkpoint {str(path)!r} is unreadable or carries an unsupported schema or generation",
+        "restore a valid checkpoint from backup; do not delete it or reset completed Bash import history",
+        path=str(path),
+    )
 
 
 def read_import_done() -> set[str]:
@@ -234,7 +262,7 @@ def iter_records() -> list[Path]:
     Only records under a backend directory (``state_dir()/<backend>/``) are
     sandbox state and therefore migratable here. Kit-source / provenance /
     consent records live in sibling directories with their own ``KIT_SCHEMA``
-    number space and are deliberately excluded (ADR-0041m type-awareness).
+    number space and are deliberately excluded (ADR-0059 type-awareness).
     """
     root = state_root()
     if not root.is_dir():
@@ -275,7 +303,7 @@ def _load_record(path: Path) -> dict:
 
     A JSON object without a ``schema`` key is legacy v0 (the tolerated case, to be
     migrated). Anything unparseable, a non-object, or carrying a ``min_reader``
-    above this reader is refused (fail closed, ADR-0041m).
+    above this reader is refused (fail closed, ADR-0059).
     """
     try:
         raw = path.read_text(encoding="utf-8")
@@ -337,7 +365,7 @@ def _record_schema(doc: dict, path: Path) -> int:
 def _verify(path: Path) -> None:
     """Read back a just-migrated record and refuse unless it parses correctly.
 
-    The migration is never reported successful unless this verifies (ADR-0041m):
+    The migration is never reported successful unless this verifies (ADR-0059):
     the record must be a JSON object whose FIRST field is ``schema`` with the
     target value.
     """
@@ -370,7 +398,7 @@ def _verify(path: Path) -> None:
 
 
 def _atomic_migrate(path: Path, new_doc: dict, old_schema: int) -> None:
-    """Migrate one record atomically and non-destructively (ADR-0041m).
+    """Migrate one record atomically and non-destructively (ADR-0059).
 
     The prior record is **copied** to ``<name>.bak.<old_schema>`` — ``path`` keeps
     holding the valid old record — then the new record is written to a temp file,
@@ -688,10 +716,11 @@ def migrate_tree() -> None:
     """
     try:
         with lock.exclusive_lock(lock_path()):
+            generation = read_generation()  # refuse invalid history before any config or record changes
             _seed_records()  # materialize the test seams inside the critical section
             config.seed_config()
             config.migrate_config()  # independent of the generation marker
-            _migrate_generations(read_generation())
+            _migrate_generations(generation)
     except lock.MigrationLockTimeout as exc:
         raise MigrationError(
             errors.MIGRATION_LOCKED,

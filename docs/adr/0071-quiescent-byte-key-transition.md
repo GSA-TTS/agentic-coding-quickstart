@@ -10,10 +10,10 @@ nist_controls: ["CM-3", "CM-5", "SI-7", "SI-17"]
 impact_level: moderate
 ato_relevance: no
 risk_treatment: mitigate
-related_files: ["docs/adr/0041m-configuration-and-state-migration-behavior.md", "acq.backends/common.sh", "py-acq/src/acq_py/lock.py"]
+related_files: ["docs/adr/0059-configuration-and-state-migration-behavior.md", "acq.backends/common.sh", "py-acq/src/acq_py/lock.py"]
 ---
 
-# ADR-0053m: Fail-closed limited legacy transition
+# ADR-0071: Fail-closed limited legacy transition
 
 ## Context and Problem Statement
 
@@ -86,7 +86,7 @@ and modeled BSD utility behavior do not constitute native acceptance.
 
 ## References
 
-- [State migration](0041m-configuration-and-state-migration-behavior.md).
+- [State migration](0059-configuration-and-state-migration-behavior.md).
 - Apple `text_cmds` commit `592aaf8a50aa5810ee8183df20f0ba48bb23aa7e`,
   `tr/str.c` (`genrange`) and `tr/tr.c`: multibyte numeric ranges, single-byte
   collated ranges, inherited locale and wide input/output. Source inspection

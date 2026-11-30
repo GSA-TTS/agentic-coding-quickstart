@@ -5,7 +5,7 @@
   "notes": [
     "attach child/backend exit-status preservation is Tier-2 only: the vector harness cannot yet seed host-authoritative state records (a readable record is required before attach will launch an agent). attach's status propagation shares the launch -> exec_command -> _run_stream path that cli/shell-exit-code covers at Tier-1, so it is covered transitively; attach-specific fail-closed behavior (missing sandbox, missing/unreadable record) is Tier-1 covered directly by cli/attach-missing and cli/attach-json. Do not re-add an attach-exit-code vector until the harness can seed state.",
     "msb credential path (contract change): cli/secret-msb-unsupported, cli/secret-has-present, cli/secret-has-absent and cli/provider-credential-set-json were edited because msb now serves the secret verbs and provider-credential set from the acq secret store instead of failing with unsupported_capability (secret-msb-unsupported keeps its id but now asserts an empty listing). The msb create/run vectors gained an ACQ_SECRET_STORE_DIR redirect because create now reads the store to bind secrets.",
-    "ADR-0043m deviation: a vector is one CLI invocation with no fixtures, and neither runner implements invoke.fixtures yet. Vectors whose oracle needs a seeded acq secret store (cli/secret-ls-msb, cli/secret-has-msb-scoped-over-global, cli/secret-rm-msb, cli/create-msb-binds-usai, cli/secret-has-present, cli/secret-ls-msb-sandbox-named-global, cli/start-msb, cli/restart-msb, and every msb create/run vector that needs the default provider key stored first: cli/lifecycle-create, cli/lifecycle-create-backend-failure, cli/lifecycle-run, cli/run-inference-ignores-team-kits, cli/run-kit-explicit-override, cli/run-kit-substrate-provision, cli/run-opencode-applies-builtins, cli/run-opencode-kit, cli/run-shell-no-kit, cli/security-gate-real-probe, cli/security-gate-real-probe-writable, cli/security-recreate-then-run, cli/security-recreate-yes, cli/security-recreate-windows), or a fixture acq cannot create through its CLI (temporary git workspaces for cli/github-scope-json, cli/github-scope-sbx, cli/github-scope-no-value and cli/github-scope-multi-owner; a hand-written or undeletable binding record for cli/provider-credential-set-schema-error-no-orphan and cli/provider-credential-rm-unlink-fails; a Bash acq provenance record for cli/migration-bash-provenance), or a committed git workspace for the clone-mode vectors cli/create-clone-flag-msb, cli/create-clone-env-msb and cli/create-clone-not-a-repo (an empty one for the last), therefore invoke test/vectors/drivers/seeded-run.py, which runs earlier acq calls to seed state, reports one observed acq invocation, and fails the vector if any other step exits unexpectedly or the stdin sentinel appears in any step's output. Replace the driver with invoke.fixtures once both runners implement it.",
+    "ADR-0061 deviation: a vector is one CLI invocation with no fixtures, and neither runner implements invoke.fixtures yet. Vectors whose oracle needs a seeded acq secret store (cli/secret-ls-msb, cli/secret-has-msb-scoped-over-global, cli/secret-rm-msb, cli/create-msb-binds-usai, cli/secret-has-present, cli/secret-ls-msb-sandbox-named-global, cli/start-msb, cli/restart-msb, and every msb create/run vector that needs the default provider key stored first: cli/lifecycle-create, cli/lifecycle-create-backend-failure, cli/lifecycle-run, cli/run-inference-ignores-team-kits, cli/run-kit-explicit-override, cli/run-kit-substrate-provision, cli/run-opencode-applies-builtins, cli/run-opencode-kit, cli/run-shell-no-kit, cli/security-gate-real-probe, cli/security-gate-real-probe-writable, cli/security-recreate-then-run, cli/security-recreate-yes, cli/security-recreate-windows), or a fixture acq cannot create through its CLI (temporary git workspaces for cli/github-scope-json, cli/github-scope-sbx, cli/github-scope-no-value and cli/github-scope-multi-owner; a hand-written or undeletable binding record for cli/provider-credential-set-schema-error-no-orphan and cli/provider-credential-rm-unlink-fails; a Bash acq provenance record for cli/migration-bash-provenance), or a committed git workspace for the clone-mode vectors cli/create-clone-flag-msb, cli/create-clone-env-msb and cli/create-clone-not-a-repo (an empty one for the last), therefore invoke test/vectors/drivers/seeded-run.py, which runs earlier acq calls to seed state, reports one observed acq invocation, and fails the vector if any other step exits unexpectedly or the stdin sentinel appears in any step's output. Replace the driver with invoke.fixtures once both runners implement it.",
     "github-scope and provider-credential rm (contract change): github-scope no longer reports or records scoped: true. It reports scope (sandbox, or none when the workspace has no GitHub repositories), owner, repos and stored, and refuses multi-owner workspaces; msb now serves it through the acq secret store instead of failing with unsupported_capability. cli/github-scope-json, cli/github-scope-sbx and cli/github-scope-no-value were edited to run against a temporary one-owner git workspace instead of the repository root, whose remotes vary by checkout. provider-credential rm now also unbinds and deletes the provider's stored credential and reports credential_removed, so cli/provider-credential-rm-json gained that field and the rm vectors gained an ACQ_SECRET_STORE_DIR redirect.",
     "msb kit application (contract change): cli/kit-update-yes now expects the in-place reapply (status current, action refreshed) instead of consent recorded with the reapply deferred, and cli/run-inference-ignores-team-kits passes a bundled kit ref in ACQ_EXTRA_KITS, because unbundled extra kits are now refused rather than ignored (cli/run-extra-kit-unfetchable-refused covers that refusal). ACQ_SECURITY_MOUNT_STATE is honoured only with the stub backend; without it the gate runs the real msb inspect plus guest probe against the stub, which records each create's mounts. cli/configure-json-layers now reports extra_kits and provider_kit as honoured by Python, which reads them at create, with python_applies: bundled-only because it applies only kits from its built-in bundle. cli/security-gate-real-probe and cli/security-gate-real-probe-writable are scoped to linux (the schema has no posix value) because Windows never requests the read-only mount (KNOWN_FAILURE_MODES 54); cli/security-recreate-then-run is scoped to linux too, because ACQ_STATE_SEED re-seeds the ro_host_config record on every call, which no Windows recreate can clear; cli/security-recreate-windows covers Windows (recreate rebuilds without claiming the mount) and cli/security-recreate-yes runs everywhere.",
     "usai key rotation (contract change): cli/usai-rotate-ok and cli/usai-rotate-sbx expected unsupported_capability; they now run rotation through test/vectors/drivers/seeded-run.py (so the driver fails them if the key appears in any output) and assert the per-backend re-feed. cli/usai-rotate-unreachable and cli/usai-rotate-auth-failed were renamed cli/usai-rotate-sbx-partial and cli/usai-rotate-msb-partial: rotation never calls the provider (the provider_unreachable / provider_auth_failed codes belong to the attach-time key check), so they now cover a partial re-feed that exits 1 naming the sandbox and the retry that fixes it, using the driver's env step to clear the stub failure knob between the two calls.",
@@ -18,31 +18,31 @@
   ],
   "rows": [
     {
-      "contract": "ADR-0038m §1 exit codes 0 (success) and 2 (usage)",
+      "contract": "ADR-0056 §1 exit codes 0 (success) and 2 (usage)",
       "vectors": ["cli/version-json", "cli/version-human", "cli/usage-error", "cli/usage-error-human"]
     },
     {
-      "contract": "ADR-0038m §2 structured output success envelope",
+      "contract": "ADR-0056 §2 structured output success envelope",
       "vectors": ["cli/version-json"]
     },
     {
-      "contract": "ADR-0038m §2 structured output failure envelope",
+      "contract": "ADR-0056 §2 structured output failure envelope",
       "vectors": ["cli/usage-error"]
     },
     {
-      "contract": "ADR-0038m §2 human output on stdout, diagnostics on stderr",
+      "contract": "ADR-0056 §2 human output on stdout, diagnostics on stderr",
       "vectors": ["cli/version-human", "cli/usage-error-human"]
     },
     {
-      "contract": "ADR-0038m §2 version required result data fields",
+      "contract": "ADR-0056 §2 version required result data fields",
       "vectors": ["cli/version-json", "cli/version-json-backend"]
     },
     {
-      "contract": "ADR-0038m §2 backend list required data: active backend and installed/name/version records",
+      "contract": "ADR-0056 §2 backend list required data: active backend and installed/name/version records",
       "vectors": ["cli/backend-list-none", "cli/backend-list-versions", "cli/backend-list-unknown"]
     },
     {
-      "contract": "ADR-0038m §2 backend list active_backend auto-detect default (none / single / both; both with existing sbx sandboxes keeps sbx)",
+      "contract": "ADR-0056 §2 backend list active_backend auto-detect default (none / single / both; both with existing sbx sandboxes keeps sbx)",
       "vectors": ["cli/backend-list-none", "cli/backend-list-unknown", "cli/backend-list-default-msb", "cli/backend-list-autodetect-keeps-sbx"]
     },
     {
@@ -54,39 +54,39 @@
       "vectors": ["cli/configure-json-layers"]
     },
     {
-      "contract": "ADR-0040m version floor fail-closed (backend_not_found / backend_version_unsupported / backend_version_unknown)",
+      "contract": "ADR-0058 version floor fail-closed (backend_not_found / backend_version_unsupported / backend_version_unknown)",
       "vectors": ["cli/backend-check-ok", "cli/backend-check-unsupported", "cli/backend-check-blocked", "cli/backend-check-unknown", "cli/backend-check-not-found", "cli/backend-check-bin-override-blocked", "cli/backend-check-forced-version-ignored-for-real-bin", "cli/backend-check-installed-ignored-for-missing-bin"]
     },
     {
-      "contract": "ADR-0038m §2 doctor required result data fields (overall status + per-check id/status)",
+      "contract": "ADR-0056 §2 doctor required result data fields (overall status + per-check id/status)",
       "vectors": ["cli/doctor-json"]
     },
     {
-      "contract": "ADR-0038m §2 human output by default for doctor, diagnostics on stderr",
+      "contract": "ADR-0056 §2 human output by default for doctor, diagnostics on stderr",
       "vectors": ["cli/doctor-human"]
     },
     {
-      "contract": "ADR-0038m §1 exit 1 (operational failure)",
+      "contract": "ADR-0056 §1 exit 1 (operational failure)",
       "vectors": ["cli/doctor-unsupported"]
     },
     {
-      "contract": "ADR-0040m unsupported-capability fail-closed (sandbox inspection without a backend)",
+      "contract": "ADR-0058 unsupported-capability fail-closed (sandbox inspection without a backend)",
       "vectors": ["cli/doctor-unsupported"]
     },
     {
-      "contract": "ADR-0040m msb provision capability (create end to end, host-authoritative state record)",
+      "contract": "ADR-0058 msb provision capability (create end to end, host-authoritative state record)",
       "vectors": ["cli/lifecycle-create", "cli/lifecycle-run"]
     },
     {
-      "contract": "ADR-0040m sbx provision + list capabilities (create end to end, host-authoritative state record keyed by backend)",
+      "contract": "ADR-0058 sbx provision + list capabilities (create end to end, host-authoritative state record keyed by backend)",
       "vectors": ["cli/lifecycle-sbx-create", "cli/lifecycle-sbx-ls"]
     },
     {
-      "contract": "ADR-0038m §2 ls required data: sandboxes with name/backend/state",
+      "contract": "ADR-0056 §2 ls required data: sandboxes with name/backend/state",
       "vectors": ["cli/lifecycle-ls"]
     },
     {
-      "contract": "ADR-0038m §48 drop inspection-failure-as-empty: ls fails closed (failure) when the backend listing exits non-zero, never 'no sandboxes' (msb and sbx)",
+      "contract": "ADR-0056 §48 drop inspection-failure-as-empty: ls fails closed (failure) when the backend listing exits non-zero, never 'no sandboxes' (msb and sbx)",
       "vectors": ["cli/ls-list-failure-msb", "cli/ls-list-failure-sbx"]
     },
     {
@@ -94,55 +94,55 @@
       "vectors": ["cli/ls-list-timeout-msb"]
     },
     {
-      "contract": "ADR-0041m forward migration of existing installs: the generation-2 step imports a sandbox the Bash acq created (provenance/<backend>/<name>.<cksum>.env) so it is listed and re-attachable instead of orphaned",
+      "contract": "ADR-0059 forward migration of existing installs: the generation-2 step imports a sandbox the Bash acq created (provenance/<backend>/<name>.<cksum>.env) so it is listed and re-attachable instead of orphaned",
       "vectors": ["cli/migration-bash-provenance", "cli/migration-bash-selection-refused"]
     },
     {
-      "contract": "ADR-0040m msb stop and remove capabilities (state preserved on stop; record removed on rm)",
+      "contract": "ADR-0058 msb stop and remove capabilities (state preserved on stop; record removed on rm)",
       "vectors": ["cli/lifecycle-stop", "cli/lifecycle-rm"]
     },
     {
-      "contract": "ADR-0040m msb start/restart capability (ADR-0017): resume with the bound secrets in msb's environment only, bind what was stored while stopped, re-apply the kit set; sbx declares start unsupported and fails closed pointing to acq run; a missing sandbox is sandbox_not_found",
+      "contract": "ADR-0058 msb start/restart capability (ADR-0017): resume with the bound secrets in msb's environment only, bind what was stored while stopped, re-apply the kit set; sbx declares start unsupported and fails closed pointing to acq run; a missing sandbox is sandbox_not_found",
       "vectors": ["cli/start-msb", "cli/restart-msb", "cli/start-sbx-unsupported", "cli/start-missing"]
     },
     {
-      "contract": "ADR-0040m msb remove capability: rm clears every per-sandbox host record (state and applied-kit), including for a sandbox removed outside acq, which reports backend_absent true instead of sandbox_not_found",
+      "contract": "ADR-0058 msb remove capability: rm clears every per-sandbox host record (state and applied-kit), including for a sandbox removed outside acq, which reports backend_absent true instead of sandbox_not_found",
       "vectors": ["cli/lifecycle-rm-orphan", "cli/lifecycle-rm-clears-kit-record"]
     },
     {
-      "contract": "ADR-0040m error vocabulary sandbox_not_found / sandbox_exists (fail closed, no mutation)",
+      "contract": "ADR-0058 error vocabulary sandbox_not_found / sandbox_exists (fail closed, no mutation)",
       "vectors": ["cli/lifecycle-rm-missing", "cli/lifecycle-create-exists"]
     },
     {
-      "contract": "ADR-0038m §1 usage exit 2: create validates the agent against the known-agent set",
+      "contract": "ADR-0056 §1 usage exit 2: create validates the agent against the known-agent set",
       "vectors": ["cli/lifecycle-create-unknown-agent"]
     },
     {
-      "contract": "ADR-0040m raw backend text is never a portable field (stable prose in remediation)",
+      "contract": "ADR-0058 raw backend text is never a portable field (stable prose in remediation)",
       "vectors": ["cli/lifecycle-create-backend-failure"]
     },
     {
-      "contract": "ADR-0038m §1 child/backend status preservation for exec/shell (not acq's 0/1)",
+      "contract": "ADR-0056 §1 child/backend status preservation for exec/shell (not acq's 0/1)",
       "vectors": ["cli/exec-exit-code", "cli/shell-exit-code"]
     },
     {
-      "contract": "ADR-0038m §2 --json envelope for exec (one document, child stdout routed to stderr)",
+      "contract": "ADR-0056 §2 --json envelope for exec (one document, child stdout routed to stderr)",
       "vectors": ["cli/exec-json"]
     },
     {
-      "contract": "ADR-0038m §2 --json envelope for shell (login shell as the agent user)",
+      "contract": "ADR-0056 §2 --json envelope for shell (login shell as the agent user)",
       "vectors": ["cli/shell-json"]
     },
     {
-      "contract": "ADR-0038m §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
+      "contract": "ADR-0056 §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
       "vectors": ["cli/attach-json"]
     },
     {
-      "contract": "ADR-0038m §1 attach fails closed (sandbox_not_found) on a missing sandbox",
+      "contract": "ADR-0056 §1 attach fails closed (sandbox_not_found) on a missing sandbox",
       "vectors": ["cli/attach-missing"]
     },
     {
-      "contract": "ADR-0038m §4 cp host/guest path types are distinct (direction in/out, never implicit)",
+      "contract": "ADR-0056 §4 cp host/guest path types are distinct (direction in/out, never implicit)",
       "vectors": ["cli/cp-in", "cli/cp-out"]
     },
     {
@@ -150,79 +150,79 @@
       "vectors": ["cli/cp-unc-host", "cli/cp-unc-host-backslash", "cli/cp-unc-host-out", "cli/cp-unc-host-sbx"]
     },
     {
-      "contract": "ADR-0038m §4 cp requires exactly one NAME:/guest reference (usage error otherwise)",
+      "contract": "ADR-0056 §4 cp requires exactly one NAME:/guest reference (usage error otherwise)",
       "vectors": ["cli/cp-no-ref"]
     },
     {
-      "contract": "ADR-0038m §1 cp preserves the backend copy status and emits a stable failure envelope",
+      "contract": "ADR-0056 §1 cp preserves the backend copy status and emits a stable failure envelope",
       "vectors": ["cli/cp-backend-failure"]
     },
     {
-      "contract": "ADR-0038m §2 ports reports declared host/guest mappings with origin, not listener health",
+      "contract": "ADR-0056 §2 ports reports declared host/guest mappings with origin, not listener health",
       "vectors": ["cli/ports-json"]
     },
     {
-      "contract": "ADR-0038m §2 ports legitimate empty result (successful inspect, no declared ports)",
+      "contract": "ADR-0056 §2 ports legitimate empty result (successful inspect, no declared ports)",
       "vectors": ["cli/ports-empty"]
     },
     {
-      "contract": "ADR-0038m §48 drop inspection-failure-as-empty: ports fails closed (failure) on a failed inspect",
+      "contract": "ADR-0056 §48 drop inspection-failure-as-empty: ports fails closed (failure) on a failed inspect",
       "vectors": ["cli/ports-inspect-failure"]
     },
     {
-      "contract": "ADR-0038m §48: ports fails closed (failure) on a wrong-shape inspect (no uncaught traceback)",
+      "contract": "ADR-0056 §48: ports fails closed (failure) on a wrong-shape inspect (no uncaught traceback)",
       "vectors": ["cli/ports-inspect-bad-shape"]
     },
     {
-      "contract": "ADR-0040m ports fails closed (sandbox_not_found) on a missing sandbox",
+      "contract": "ADR-0058 ports fails closed (sandbox_not_found) on a missing sandbox",
       "vectors": ["cli/ports-missing"]
     },
     {
-      "contract": "ADR-0038m §2 secret set success envelope: scope/service/value_state, value on stdin only, never a value field",
+      "contract": "ADR-0056 §2 secret set success envelope: scope/service/value_state, value on stdin only, never a value field",
       "vectors": ["cli/secret-set-json", "cli/secret-set-sandbox-json"]
     },
     {
-      "contract": "ADR-0038m §48 drop scope-less secret set: usage error (exit 2)",
+      "contract": "ADR-0056 §48 drop scope-less secret set: usage error (exit 2)",
       "vectors": ["cli/secret-set-usage"]
     },
     {
-      "contract": "ADR-0038m §1 empty/whitespace-only stdin value is a validation failure (exit 1, validation_failed), not usage",
+      "contract": "ADR-0056 §1 empty/whitespace-only stdin value is a validation failure (exit 1, validation_failed), not usage",
       "vectors": ["cli/secret-set-no-value"]
     },
     {
-      "contract": "ADR-0038m §secret has silent predicate: exit 0 present / 1 absent / 2 usage, no stdout body",
+      "contract": "ADR-0056 §secret has silent predicate: exit 0 present / 1 absent / 2 usage, no stdout body",
       "vectors": ["cli/secret-has-present", "cli/secret-has-absent", "cli/secret-has-usage"]
     },
     {
-      "contract": "ADR-0040m sbx-only key_present obligation: secret has on sbx reports presence via the proxy table (exit 0 present / 1 absent), never a value",
+      "contract": "ADR-0058 sbx-only key_present obligation: secret has on sbx reports presence via the proxy table (exit 0 present / 1 absent), never a value",
       "vectors": ["cli/secret-has-sbx-present", "cli/secret-has-sbx-absent"]
     },
     {
-      "contract": "ADR-0038m §2 secret ls required data: scope/service/value_state, non-secret bindings only",
+      "contract": "ADR-0056 §2 secret ls required data: scope/service/value_state, non-secret bindings only",
       "vectors": ["cli/secret-ls-json", "cli/secret-ls-empty"]
     },
     {
-      "contract": "ADR-0038m §secret rm exit semantics: exit 0 and value_state unset on success",
+      "contract": "ADR-0056 §secret rm exit semantics: exit 0 and value_state unset on success",
       "vectors": ["cli/secret-rm-json"]
     },
     {
-      "contract": "ADR-0038m §48 sbx raw-placeholder removal: a raw placeholder token is removed from sbx's proxy table, leaving the acq store unchanged",
+      "contract": "ADR-0056 §48 sbx raw-placeholder removal: a raw placeholder token is removed from sbx's proxy table, leaving the acq store unchanged",
       "vectors": ["cli/secret-rm-raw-placeholder-sbx"]
     },
     {
-      "contract": "ADR-0040m secret rm on a down backend reports backend_not_found (not secret_missing) and never deletes",
+      "contract": "ADR-0058 secret rm on a down backend reports backend_not_found (not secret_missing) and never deletes",
       "vectors": ["cli/secret-rm-backend-error"]
     },
     {
-      "contract": "ADR-0040m error vocabulary secret_missing / secret_unreadable on the secret failure paths",
+      "contract": "ADR-0058 error vocabulary secret_missing / secret_unreadable on the secret failure paths",
       "vectors": ["cli/secret-rm-missing", "cli/secret-ls-unreadable", "cli/secret-ls-bad-shape", "cli/secret-ls-entry-bad-shape"]
     },
     {
-      "contract": "msb secret-write/rm/list (ADR-0040m reconciliation): msb has no `secret` subcommand, so the verbs are served from the acq secret store and delivered as --secret ENV@HOST bindings; ls reports each entry's ENV@HOST binding, a service msb cannot bind is refused before it is stored, and no value is ever echoed",
+      "contract": "msb secret-write/rm/list (ADR-0058 reconciliation): msb has no `secret` subcommand, so the verbs are served from the acq secret store and delivered as --secret ENV@HOST bindings; ls reports each entry's ENV@HOST binding, a service msb cannot bind is refused before it is stored, and no value is ever echoed",
       "vectors": ["cli/secret-msb-unsupported", "cli/secret-set-msb", "cli/secret-ls-msb", "cli/secret-rm-msb"]
     },
     {
-      "contract": "ADR-0038m scoped-over-global credentials on msb: secret has means 'can be injected'; a sandbox value answers only for that sandbox, and a sandbox without one falls back to the global value",
+      "contract": "ADR-0056 scoped-over-global credentials on msb: secret has means 'can be injected'; a sandbox value answers only for that sandbox, and a sandbox without one falls back to the global value",
       "vectors": ["cli/secret-has-msb-scoped-over-global"]
     },
     {
@@ -254,7 +254,7 @@
       "vectors": ["cli/secret-set-sandbox-named-global", "cli/secret-ls-scope-kind-sbx", "cli/secret-ls-json", "cli/secret-ls-msb-sandbox-named-global"]
     },
     {
-      "contract": "sbx secret has means 'sbx can inject it': a service maps to its native entry or custom env var, and a sandbox scope falls back to global (ADR-0038m scoped-over-global)",
+      "contract": "sbx secret has means 'sbx can inject it': a service maps to its native entry or custom env var, and a sandbox scope falls back to global (ADR-0056 scoped-over-global)",
       "vectors": ["cli/secret-has-sbx-usai-custom", "cli/secret-has-sbx-global-fallback"]
     },
     {
@@ -262,39 +262,39 @@
       "vectors": ["cli/secret-rm-sbx-custom", "cli/secret-rm-raw-placeholder-force"]
     },
     {
-      "contract": "ADR-0038m §2 provider-credential set success: value on stdin only, binding reports provider/key_env/hosts/source_layer, never a value",
+      "contract": "ADR-0056 §2 provider-credential set success: value on stdin only, binding reports provider/key_env/hosts/source_layer, never a value",
       "vectors": ["cli/provider-credential-set-json"]
     },
     {
-      "contract": "ADR-0038m §2 provider-credential ls required data: provider/key_env/hosts/source_layer, non-secret bindings only",
+      "contract": "ADR-0056 §2 provider-credential ls required data: provider/key_env/hosts/source_layer, non-secret bindings only",
       "vectors": ["cli/provider-credential-ls-json", "cli/provider-credential-ls-empty"]
     },
     {
-      "contract": "ADR-0038m §provider-credential rm exit semantics: exit 0 removed true, absent binding fails closed with secret_missing",
+      "contract": "ADR-0056 §provider-credential rm exit semantics: exit 0 removed true, absent binding fails closed with secret_missing",
       "vectors": ["cli/provider-credential-rm-json", "cli/provider-credential-rm-missing"]
     },
     {
-      "contract": "ADR-0038m fail-closed provider-credential rm: a binding record that cannot be deleted is a failure (exit 1), never removed true",
+      "contract": "ADR-0056 fail-closed provider-credential rm: a binding record that cannot be deleted is a failure (exit 1), never removed true",
       "vectors": ["cli/provider-credential-rm-unlink-fails"]
     },
     {
-      "contract": "ADR-0038m / ADR-0041m provider-credential set ordering: the binding is checked and written before the value reaches the backend, so an unreadable record leaves no orphaned credential",
+      "contract": "ADR-0056 / ADR-0059 provider-credential set ordering: the binding is checked and written before the value reaches the backend, so an unreadable record leaves no orphaned credential",
       "vectors": ["cli/provider-credential-set-schema-error-no-orphan"]
     },
     {
-      "contract": "ADR-0038m §1 provider-credential set validation: empty value, missing --host, and malformed provider id fail closed (validation_failed)",
+      "contract": "ADR-0056 §1 provider-credential set validation: empty value, missing --host, and malformed provider id fail closed (validation_failed)",
       "vectors": ["cli/provider-credential-set-no-value", "cli/provider-credential-set-missing-host", "cli/provider-credential-set-invalid-provider"]
     },
     {
-      "contract": "ADR-0038m §1 usage exit 2: provider-credential set requires PROVIDER and KEY_ENV",
+      "contract": "ADR-0056 §1 usage exit 2: provider-credential set requires PROVIDER and KEY_ENV",
       "vectors": ["cli/provider-credential-set-usage"]
     },
     {
-      "contract": "ADR-0040m sbx provider-credential set (common secret-write): value on stdin only, binding reports provider/key_env/hosts/source_layer, never a value",
+      "contract": "ADR-0058 sbx provider-credential set (common secret-write): value on stdin only, binding reports provider/key_env/hosts/source_layer, never a value",
       "vectors": ["cli/provider-credential-sbx-set"]
     },
     {
-      "contract": "ADR-0040m per-capability version floor: provider-credential set on sbx requires sbx >= 0.51.0 (set-custom --value-stdin); an older sbx fails closed with backend_version_unsupported",
+      "contract": "ADR-0058 per-capability version floor: provider-credential set on sbx requires sbx >= 0.51.0 (set-custom --value-stdin); an older sbx fails closed with backend_version_unsupported",
       "vectors": ["cli/provider-credential-sbx-set-version-floor"]
     },
     {
@@ -306,15 +306,15 @@
       "vectors": ["cli/github-scope-multi-owner"]
     },
     {
-      "contract": "ADR-0038m §1 github-scope validation: an empty stdin token fails closed (validation_failed)",
+      "contract": "ADR-0056 §1 github-scope validation: an empty stdin token fails closed (validation_failed)",
       "vectors": ["cli/github-scope-no-value"]
     },
     {
-      "contract": "ADR-0040m sbx github-scope (common): a per-sandbox (never global) scope is recorded with the token never exposed",
+      "contract": "ADR-0058 sbx github-scope (common): a per-sandbox (never global) scope is recorded with the token never exposed",
       "vectors": ["cli/github-scope-sbx"]
     },
     {
-      "contract": "ADR-0012 / ADR-0040m msb key-rotate: rotation stores the new key in the acq secret store and re-feeds every running sandbox (msb modify --secret), never emitting it (provider/key_env/rotated/backends, no value)",
+      "contract": "ADR-0012 / ADR-0058 msb key-rotate: rotation stores the new key in the acq secret store and re-feeds every running sandbox (msb modify --secret), never emitting it (provider/key_env/rotated/backends, no value)",
       "vectors": ["cli/usai-rotate-ok"]
     },
     {
@@ -326,7 +326,7 @@
       "vectors": ["cli/usai-rotate-msb-partial", "cli/usai-rotate-sbx-partial"]
     },
     {
-      "contract": "ADR-0038m §1 usai-rotate-api-key validation: an empty stdin key fails closed (validation_failed)",
+      "contract": "ADR-0056 §1 usai-rotate-api-key validation: an empty stdin key fails closed (validation_failed)",
       "vectors": ["cli/usai-rotate-no-value"]
     },
     {
@@ -338,31 +338,31 @@
       "vectors": ["cli/secret-set-sbx-duplicate-usai", "cli/sbx-duplicate-usai-nothing-removed"]
     },
     {
-      "contract": "ADR-0038m §1 / spec story #9 passthrough: verbatim forwarding, announced stderr notice, status preserved",
+      "contract": "ADR-0056 §1 / spec story #9 passthrough: verbatim forwarding, announced stderr notice, status preserved",
       "vectors": ["cli/passthrough", "cli/passthrough-exit-code", "cli/passthrough-sbx-bin-seam"]
     },
     {
-      "contract": "ADR-0038m §4 global flag position: acq reads --json/--backend before the verb; exec stops at the sandbox name and passthrough at the verb, so later flags reach the guest command or backend verbatim",
+      "contract": "ADR-0056 §4 global flag position: acq reads --json/--backend before the verb; exec stops at the sandbox name and passthrough at the verb, so later flags reach the guest command or backend verbatim",
       "vectors": ["cli/exec-flags-after-name-verbatim", "cli/passthrough-trailing-flags"]
     },
     {
-      "contract": "ADR-0038m §1/§2 passthrough failures before the handoff keep the error contract: unknown --backend is usage (exit 2); a backend CLI that cannot be run, or an override that does not parse, is backend_not_found (exit 1)",
+      "contract": "ADR-0056 §1/§2 passthrough failures before the handoff keep the error contract: unknown --backend is usage (exit 2); a backend CLI that cannot be run, or an override that does not parse, is backend_not_found (exit 1)",
       "vectors": ["cli/passthrough-unknown-backend", "cli/passthrough-backend-missing", "cli/passthrough-sbx-backend-missing", "cli/passthrough-bin-override-unparseable"]
     },
     {
-      "contract": "ADR-0038m §2 / ADR-0040m command boundary: a backend CLI missing after detection gives backend_not_found with an envelope, never a traceback (ls, session verbs)",
+      "contract": "ADR-0056 §2 / ADR-0058 command boundary: a backend CLI missing after detection gives backend_not_found with an envelope, never a traceback (ls, session verbs)",
       "vectors": ["cli/ls-backend-missing", "cli/exec-backend-missing"]
     },
     {
-      "contract": "ADR-0042m runtime: offline operation, no opportunistic download",
+      "contract": "ADR-0060 runtime: offline operation, no opportunistic download",
       "vectors": ["cli/version-json", "cli/version-human", "cli/doctor-json", "cli/doctor-human"]
     },
     {
-      "contract": "ADR-0043m runner assertion modes (exact/contains/json/absent), and a list of assertions on one stream, each applied to the raw stream",
+      "contract": "ADR-0061 runner assertion modes (exact/contains/json/absent), and a list of assertions on one stream, each applied to the raw stream",
       "vectors": ["sentinel/mode-exact", "sentinel/mode-contains", "sentinel/mode-json", "sentinel/mode-absent"]
     },
     {
-      "contract": "ADR-0043m runner normalisation transforms (abspath/tmpdir/crlf/timing/order/json)",
+      "contract": "ADR-0061 runner normalisation transforms (abspath/tmpdir/crlf/timing/order/json)",
       "vectors": [
         "sentinel/transform-abspath",
         "sentinel/transform-tmpdir",
@@ -376,71 +376,71 @@
       ]
     },
     {
-      "contract": "ADR-0043m isolation fail-closed refusal / ADR-0040m unsupported-capability fail-closed",
+      "contract": "ADR-0061 isolation fail-closed refusal / ADR-0058 unsupported-capability fail-closed",
       "vectors": ["negative/isolation-offline", "negative/isolation-ssh-stubs", "negative/backend-required"]
     },
     {
-      "contract": "ADR-0038m §46 kit-source add persists a full immutable ref (pinned-ref provenance)",
+      "contract": "ADR-0056 §46 kit-source add persists a full immutable ref (pinned-ref provenance)",
       "vectors": ["cli/kit-source-add"]
     },
     {
-      "contract": "ADR-0038m §46 kit-source add refuses a non-full (mutable) ref with a stable code",
+      "contract": "ADR-0056 §46 kit-source add refuses a non-full (mutable) ref with a stable code",
       "vectors": ["cli/kit-source-add-nonpinned"]
     },
     {
-      "contract": "ADR-0038m §2 kit-source ls required data: repository/ref/directory/provider-kits/discovery-status",
+      "contract": "ADR-0056 §2 kit-source ls required data: repository/ref/directory/provider-kits/discovery-status",
       "vectors": ["cli/kit-source-ls"]
     },
     {
-      "contract": "ADR-0038m §48 / ADR-0038m §46 unreachable kit-source discovery returns 0 with an explicit discovery_status",
+      "contract": "ADR-0056 §48 / ADR-0056 §46 unreachable kit-source discovery returns 0 with an explicit discovery_status",
       "vectors": ["cli/kit-source-ls-unreachable"]
     },
     {
-      "contract": "ADR-0038m §46 kit-source rm stops trusting a registered repository / fails closed on an unregistered one",
+      "contract": "ADR-0056 §46 kit-source rm stops trusting a registered repository / fails closed on an unregistered one",
       "vectors": ["cli/kit-source-rm", "cli/kit-source-rm-not-found"]
     },
     {
-      "contract": "ADR-0040m sbx-only kit_source_revoked obligation: kit-source rm revokes the source from sbx's kit.allowedSources and drops the host registry entry",
+      "contract": "ADR-0058 sbx-only kit_source_revoked obligation: kit-source rm revokes the source from sbx's kit.allowedSources and drops the host registry entry",
       "vectors": ["cli/kit-source-rm-sbx"]
     },
     {
-      "contract": "ADR-0040m sbx-only kit_source_revoked obligation via auto-detect: kit-source rm revokes on the resolved active backend (sbx auto-detected), not only on explicit selection",
+      "contract": "ADR-0058 sbx-only kit_source_revoked obligation via auto-detect: kit-source rm revokes on the resolved active backend (sbx auto-detected), not only on explicit selection",
       "vectors": ["cli/kit-source-rm-sbx-autodetect"]
     },
     {
-      "contract": "ADR-0040m sbx kit_source_revoked drops an owner prefix only when no remaining trusted source (control plane, registry, ACQ_EXTRA_KIT_SOURCES) needs it, and re-reads kit.allowedSources to confirm",
+      "contract": "ADR-0058 sbx kit_source_revoked drops an owner prefix only when no remaining trusted source (control plane, registry, ACQ_EXTRA_KIT_SOURCES) needs it, and re-reads kit.allowedSources to confirm",
       "vectors": ["cli/kit-source-rm-sbx-shared-owner", "cli/kit-source-rm-sbx-gsa-tts"]
     },
     {
-      "contract": "ADR-0040m sbx kit_source_revoked fails closed on a refused write or an unreadable re-read: the source stays registered, the error names which step failed, and the recovery command is shell-quoted",
+      "contract": "ADR-0058 sbx kit_source_revoked fails closed on a refused write or an unreadable re-read: the source stays registered, the error names which step failed, and the recovery command is shell-quoted",
       "vectors": ["cli/kit-source-rm-sbx-write-fails", "cli/kit-source-rm-sbx-readback-fails"]
     },
     {
-      "contract": "ADR-0040m unknown-backend validation for kit-source rm: --backend bogus is rejected with a usage error (matching the other mutating verbs)",
+      "contract": "ADR-0058 unknown-backend validation for kit-source rm: --backend bogus is rejected with a usage error (matching the other mutating verbs)",
       "vectors": ["cli/kit-source-rm-unknown-backend"]
     },
     {
-      "contract": "ADR-0038m §46 kit-source add/rm both refuse the control-plane trust anchor (symmetry)",
+      "contract": "ADR-0056 §46 kit-source add/rm both refuse the control-plane trust anchor (symmetry)",
       "vectors": ["cli/kit-source-add-control-plane", "cli/kit-source-add-control-plane-case", "cli/kit-source-rm-control-plane", "cli/kit-source-rm-control-plane-case"]
     },
     {
-      "contract": "ADR-0038m §2 kit list required data: control-plane ref and effective built-in/provider/extra sets",
+      "contract": "ADR-0056 §2 kit list required data: control-plane ref and effective built-in/provider/extra sets",
       "vectors": ["cli/kit-list"]
     },
     {
-      "contract": "ADR-0038m §2 kit check required data: sandbox/backend/local/applied refs and current/stale/unknown",
+      "contract": "ADR-0056 §2 kit check required data: sandbox/backend/local/applied refs and current/stale/unknown",
       "vectors": ["cli/kit-check-unknown", "cli/kit-check-current", "cli/kit-check-stale"]
     },
     {
-      "contract": "ADR-0038m §kit check exit semantics: exit 1 (sandbox_not_found) for a missing sandbox",
+      "contract": "ADR-0056 §kit check exit semantics: exit 1 (sandbox_not_found) for a missing sandbox",
       "vectors": ["cli/kit-check-missing"]
     },
     {
-      "contract": "ADR-0038m §3 / §46 kit update consent: non-interactive refusal, and --yes reapplies the bundle in place before recording applied_ref",
+      "contract": "ADR-0056 §3 / §46 kit update consent: non-interactive refusal, and --yes reapplies the bundle in place before recording applied_ref",
       "vectors": ["cli/kit-update-consent", "cli/kit-update-yes"]
     },
     {
-      "contract": "ADR-0040m unsupported-capability fail-closed for kit apply: on sbx a kit with startup commands cannot be added to a live sandbox, so kit apply fails closed and names the recreate",
+      "contract": "ADR-0058 unsupported-capability fail-closed for kit apply: on sbx a kit with startup commands cannot be added to a live sandbox, so kit apply fails closed and names the recreate",
       "vectors": ["cli/kit-apply-unsupported"]
     },
     {
@@ -448,7 +448,7 @@
       "vectors": ["cli/kit-apply-opencode", "cli/kit-apply-noop"]
     },
     {
-      "contract": "ADR-0040m error vocabulary: kit apply refuses a missing local kit directory (validation_failed) and a missing sandbox (sandbox_not_found)",
+      "contract": "ADR-0058 error vocabulary: kit apply refuses a missing local kit directory (validation_failed) and a missing sandbox (sandbox_not_found)",
       "vectors": ["cli/kit-apply-unknown-kit", "cli/kit-apply-missing"]
     },
     {
@@ -476,19 +476,19 @@
       "vectors": ["cli/run-kit-substrate-provision", "cli/run-kit-substrate-unknown", "cli/run-kit-substrate-unaddressable"]
     },
     {
-      "contract": "ADR-0038m §2 kit validate required data: validity + coded findings (valid / findings / missing-path and missing-spec fail-closed)",
+      "contract": "ADR-0056 §2 kit validate required data: validity + coded findings (valid / findings / missing-path and missing-spec fail-closed)",
       "vectors": ["cli/kit-validate-valid", "cli/kit-validate-findings", "cli/kit-validate-missing", "cli/kit-validate-no-spec"]
     },
     {
-      "contract": "ADR-0041m forward-only migration: a legacy v0 record migrates forward in place and a mutating verb then reads it",
+      "contract": "ADR-0059 forward-only migration: a legacy v0 record migrates forward in place and a mutating verb then reads it",
       "vectors": ["cli/migration-forward"]
     },
     {
-      "contract": "ADR-0041m fail-closed migration: a newer/unparseable/min_reader record is refused with a stable code before any mutation",
+      "contract": "ADR-0059 fail-closed migration: a newer/unparseable/min_reader record is refused with a stable code before any mutation",
       "vectors": ["cli/migration-newer-refused"]
     },
     {
-      "contract": "ADR-0041m state root: a relative ACQ_STATE_DIR is refused before any state is read or written (XDG Base Directory: relative values are never resolved against the current directory)",
+      "contract": "ADR-0059 state root: a relative ACQ_STATE_DIR is refused before any state is read or written (XDG Base Directory: relative values are never resolved against the current directory)",
       "vectors": ["cli/state-dir-relative-refused"]
     },
     {
@@ -496,43 +496,43 @@
       "vectors": ["cli/path-override-relative-refused"]
     },
     {
-      "contract": "ADR-0035/0041m security exception: a sandbox missing its read-only mount fails closed on trusted operations",
+      "contract": "ADR-0035/0059 security exception: a sandbox missing its read-only mount fails closed on trusted operations",
       "vectors": ["cli/security-exception-attach", "cli/security-exception-unprobed", "cli/security-gate-real-probe", "cli/security-gate-real-probe-writable"]
     },
     {
-      "contract": "ADR-0041m security-exception recreation is explicit and consent-gated (refused without --yes, recreates preserving host records with --yes), and the recreated sandbox passes the gate on its next run",
+      "contract": "ADR-0059 security-exception recreation is explicit and consent-gated (refused without --yes, recreates preserving host records with --yes), and the recreated sandbox passes the gate on its next run",
       "vectors": ["cli/security-recreate-consent", "cli/security-recreate-yes", "cli/security-recreate-then-run", "cli/security-recreate-windows"]
     },
     {
-      "contract": "ADR-0042m installer entry options (--help / --version / usage error exit 2)",
+      "contract": "ADR-0060 installer entry options (--help / --version / usage error exit 2)",
       "vectors": ["installer/help", "installer/version", "installer/usage-error"]
     },
     {
-      "contract": "ADR-0042m installer dry-run: prints a plan with no writes and no network",
+      "contract": "ADR-0060 installer dry-run: prints a plan with no writes and no network",
       "vectors": ["installer/dry-run"]
     },
     {
-      "contract": "ADR-0042m installer fail-closed checksum verification (mismatch exits 1 before any write)",
+      "contract": "ADR-0060 installer fail-closed checksum verification (mismatch exits 1 before any write)",
       "vectors": ["installer/checksum-fail-closed"]
     },
     {
-      "contract": "ADR-0042m installer installs from the enumerated offline asset set alone",
+      "contract": "ADR-0060 installer installs from the enumerated offline asset set alone",
       "vectors": ["installer/offline-install"]
     },
     {
-      "contract": "ADR-0042m installer consent: PATH is never modified without an explicit yes",
+      "contract": "ADR-0060 installer consent: PATH is never modified without an explicit yes",
       "vectors": ["installer/consent-declined"]
     },
     {
-      "contract": "ADR-0047m coexistence: an unset ACQ_IMPL runs the Bash body (default unchanged)",
+      "contract": "ADR-0065 coexistence: an unset ACQ_IMPL runs the Bash body (default unchanged)",
       "vectors": ["coexistence/impl-bash"]
     },
     {
-      "contract": "ADR-0047m coexistence: ACQ_IMPL=python dispatches to the Python implementation and version reports the impl field",
+      "contract": "ADR-0065 coexistence: ACQ_IMPL=python dispatches to the Python implementation and version reports the impl field",
       "vectors": ["coexistence/impl-python", "coexistence/impl-python-json"]
     },
     {
-      "contract": "ADR-0047m coexistence: an unknown ACQ_IMPL value fails closed with exit 2",
+      "contract": "ADR-0065 coexistence: an unknown ACQ_IMPL value fails closed with exit 2",
       "vectors": ["coexistence/impl-unknown"]
     },
     {
@@ -544,23 +544,23 @@
       "vectors": ["installer/checksum-fail-closed", "installer/consent-declined", "installer/dry-run", "installer/offline-install"]
     },
     {
-      "contract": "ADR-0047m installer --channel: an unknown channel fails closed with exit 2",
+      "contract": "ADR-0065 installer --channel: an unknown channel fails closed with exit 2",
       "vectors": ["installer/channel-unknown"]
     },
     {
-      "contract": "ADR-0044m verbatim RESULT transcript signature (PASS/FAIL/BLOCKED, backend=, image=, host=, rev=, dir=)",
+      "contract": "ADR-0062 verbatim RESULT transcript signature (PASS/FAIL/BLOCKED, backend=, image=, host=, rev=, dir=)",
       "vectors": ["qualification/result-line-pass", "qualification/result-line-blocked"]
     },
     {
-      "contract": "ADR-0044m BLOCKED is a first-class recorded verdict, never a pass (missing command / unqualified cell)",
+      "contract": "ADR-0062 BLOCKED is a first-class recorded verdict, never a pass (missing command / unqualified cell)",
       "vectors": ["qualification/result-line-blocked", "qualification/result-line-unqualified"]
     },
     {
-      "contract": "ADR-0044m 3-attempt reproduction rule: a FAIL that reproduces is FAIL, one that diverges is flaky",
+      "contract": "ADR-0062 3-attempt reproduction rule: a FAIL that reproduces is FAIL, one that diverges is flaky",
       "vectors": ["qualification/repro-fail", "qualification/repro-flaky"]
     },
     {
-      "contract": "ADR-0044m matrix reports unqualified cells honestly (Windows ARM64, musl, unclaimed sbx cells)",
+      "contract": "ADR-0062 matrix reports unqualified cells honestly (Windows ARM64, musl, unclaimed sbx cells)",
       "vectors": ["qualification/matrix-unqualified"]
     },
     {
@@ -649,7 +649,7 @@
       ]
     },
     {
-      "contract": "Backend doctor versions, readiness and named image diagnostics (ADR-0030, ADR-0040m)",
+      "contract": "Backend doctor versions, readiness and named image diagnostics (ADR-0030, ADR-0058)",
       "vectors": ["cli/doctor-msb-installed", "cli/doctor-sbx-installed", "cli/doctor-msb-sandbox", "cli/doctor-sbx-sandbox", "cli/doctor-msb-blocked", "cli/doctor-sbx-below-floor", "cli/doctor-msb-unready", "cli/doctor-msb-readiness-skipped", "cli/doctor-msb-missing-sandbox", "cli/doctor-sbx-missing-sandbox", "cli/doctor-extra-operands"]
     }
   ]

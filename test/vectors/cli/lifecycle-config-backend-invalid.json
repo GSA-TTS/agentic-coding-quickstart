@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-config-backend-invalid",
-  "oracle": "ADR-0038m / Bash acq_resolve_backend parity: an unknown backend persisted in config.yaml is never skipped for auto-detect; a verb that needs a backend fails closed (backend_not_found, exit 1) before touching any sandbox",
+  "oracle": "ADR-0056 / Bash acq_resolve_backend parity: an unknown backend persisted in config.yaml is never skipped for auto-detect; a verb that needs a backend fails closed (backend_not_found, exit 1) before touching any sandbox",
   "tier": 1,
   "backend": null,
   "platform": "any",

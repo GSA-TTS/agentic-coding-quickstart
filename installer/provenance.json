@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Provenance manifest template for acq v1 (ADR-0042m). Release automation fills the concrete supplier, versions, and SHA256SUMS entries; the shape is the contract. acq owns patching and provenance for the app-private runtime and the dependency wheelhouse.",
+  "note": "Provenance manifest template for acq v1 (ADR-0060). Release automation fills the concrete supplier, versions, and SHA256SUMS entries; the shape is the contract. acq owns patching and provenance for the app-private runtime and the dependency wheelhouse.",
   "acq": {
     "acq_version": "<semver>",
     "source_revision": "<release commit sha>"

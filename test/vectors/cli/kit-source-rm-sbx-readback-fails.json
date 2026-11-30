@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-sbx-readback-fails",
-  "oracle": "ADR-0040m sbx kit_source_revoked re-reads kit.allowedSources after the write: when sbx takes the write but the setting cannot be read back, kit-source rm exits 1, says it could not be read back (not that it still lists the prefix), and keeps the source registered",
+  "oracle": "ADR-0058 sbx kit_source_revoked re-reads kit.allowedSources after the write: when sbx takes the write but the setting cannot be read back, kit-source rm exits 1, says it could not be read back (not that it still lists the prefix), and keeps the source registered",
   "tier": 1,
   "backend": null,
   "platform": "any",

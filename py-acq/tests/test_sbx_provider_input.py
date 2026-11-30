@@ -79,7 +79,7 @@ def test_create_mounts_the_generation_read_only_after_the_workspace(monkeypatch,
     (create,) = [a for a in seen if a[0] == "create"]
     (generation,) = _generations()
     # sbx create BASE-KIT WORKSPACE GENERATION:ro …: the base kit is the positional
-    # (acq's own v2 sandbox kit, ADR-0051m), the primary workspace stays first among the
+    # (acq's own v2 sandbox kit, ADR-0069), the primary workspace stays first among the
     # paths (sbx requires it writable), the generation follows it, read-only.
     base = Path(create[1])
     assert base.is_dir() and base.name.startswith("acq-base.")

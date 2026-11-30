@@ -1,6 +1,6 @@
-"""Tier-2 implementation tests for the SBX adapter (ADR-0040m sbx obligations).
+"""Tier-2 implementation tests for the SBX adapter (ADR-0058 sbx obligations).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` sbx. Contract
 evidence lives only in the vector corpus (``test/vectors``); the stub is an
 internal test seam, never a secret. The paramount assertions here are the sbx-only
@@ -75,7 +75,7 @@ def _invoke(capsys, *argv):
 
 
 # ---------------------------------------------------------------------------
-# Capability record (ADR-0040m declaration).
+# Capability record (ADR-0058 declaration).
 # ---------------------------------------------------------------------------
 
 def test_capability_record_declares_sbx_obligations():
@@ -155,7 +155,7 @@ def test_kit_source_revoked_reports_revoked_ref(monkeypatch, tmp_path):
 
 def test_kit_source_rm_on_sbx_revokes_and_removes(monkeypatch, tmp_path, capsys):
     # kit-source rm on sbx drops the host registry entry AND revokes the source
-    # from sbx's kit.allowedSources (ADR-0040m kit_source_revoked).
+    # from sbx's kit.allowedSources (ADR-0058 kit_source_revoked).
     _env(monkeypatch, tmp_path)
     monkeypatch.setenv("ACQ_KIT_SOURCE_SEED", json.dumps([{"repository": "github.com/acme/team-kits", "ref": "a" * 40, "directory": "kits"}]))
 
@@ -380,7 +380,7 @@ def test_kit_source_revoked_skips_backend_when_prefix_still_needed(monkeypatch, 
 
 
 # ---------------------------------------------------------------------------
-# Raw-placeholder removal (sbx-only, ADR-0038m §48).
+# Raw-placeholder removal (sbx-only, ADR-0056 §48).
 # ---------------------------------------------------------------------------
 
 def test_raw_placeholder_removal_leaves_acq_store_unchanged(monkeypatch, tmp_path, capsys):
@@ -501,7 +501,7 @@ def test_secret_ls_supported_on_sbx(monkeypatch, tmp_path, capsys):
 
 
 # ---------------------------------------------------------------------------
-# kit apply is msb-only: unsupported_capability on sbx (ADR-0040m kit-apply).
+# kit apply is msb-only: unsupported_capability on sbx (ADR-0058 kit-apply).
 # ---------------------------------------------------------------------------
 
 def test_kit_apply_unsupported_on_sbx(monkeypatch, tmp_path, capsys):
@@ -521,13 +521,13 @@ def test_exec_cp_ports_against_sbx_stub(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
     monkeypatch.setenv("ACQ_SBX_STUB_PORTS", json.dumps({"box": [{"host_port": 8080, "guest_port": 80}]}))
 
-    # exec preserves the child's exit status (ADR-0038m §1).
+    # exec preserves the child's exit status (ADR-0056 §1).
     monkeypatch.setenv("ACQ_SBX_STUB_EXEC_EXIT", "7")
     rc, doc = _invoke(capsys, "--backend", "sbx", "--json", "exec", "box", "--", "true")
     assert rc == 7
     assert doc["data"]["exit_code"] == 7
 
-    # cp reports the host/guest direction (ADR-0038m §4).
+    # cp reports the host/guest direction (ADR-0056 §4).
     rc, doc = _invoke(capsys, "--backend", "sbx", "--json", "cp", "./a.txt", "box:/tmp/d.txt")
     assert rc == 0
     assert doc["data"]["direction"] == "in"

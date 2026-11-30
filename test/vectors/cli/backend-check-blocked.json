@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-check-blocked",
-  "oracle": "ADR-0040m version floor fail-closed: a blocked msb version is refused with backend_version_unsupported",
+  "oracle": "ADR-0058 version floor fail-closed: a blocked msb version is refused with backend_version_unsupported",
   "tier": 1,
   "backend": null,
   "platform": "any",

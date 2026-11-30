@@ -1,11 +1,11 @@
-# install.ps1 - user-scoped installer for the acq v1 Python replacement (ADR-0042m).
+# install.ps1 - user-scoped installer for the acq v1 Python replacement (ADR-0060).
 #
 # Downloads the checksum-verified Windows release archive (acq-windows-x64.zip —
 # the enumerated offline asset set: readable source + bundled Python.org embedded
 # runtime + exact-hash wheelhouse + launcher scripts + SHA256SUMS + provenance),
 # extracts it under LOCALAPPDATA, and offers to put it on the user PATH.
 #
-# Guarantees (ADR-0042m, ADR-0038m):
+# Guarantees (ADR-0060, ADR-0056):
 #   * dry-run       -DryRun            prints actions, makes no writes, no network
 #   * consent       PATH edits are consent-gated (default NO; -Yes skips)
 #   * checksum      the zip is verified against SHA256SUMS; mismatch fails closed
@@ -13,7 +13,7 @@
 #   * update        re-running against a pinned, checksum-verified release is the
 #                   only update path — there is no `acq update` command
 #
-# Windows x64 only (ADR-0042m platform matrix). Windows ARM64 is out of scope.
+# Windows x64 only (ADR-0060 platform matrix). Windows ARM64 is out of scope.
 
 [CmdletBinding()]
 param(
@@ -870,7 +870,7 @@ function Confirm-Action {
     param([Parameter(Mandatory = $true)][string]$Prompt)
 
     if ($Yes) { return $true }
-    # A non-interactive run never infers consent (ADR-0038m section 50): fail closed.
+    # A non-interactive run never infers consent (ADR-0056 section 50): fail closed.
     if ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive) { return $false }
     # Under -NonInteractive, Read-Host throws even with a console attached; that
     # is a refusal, not a crash.
@@ -1399,7 +1399,7 @@ function Install-AcqZip {
         # previous marker intact instead of a truncated one, which the collision
         # check above would read as "these files are not ours" and refuse the
         # next run's own files. The finally block removes the temporary marker if
-        # the rename never happens (ADR-0042m).
+        # the rename never happens (ADR-0060).
         #
         # ReplaceFile (File.Replace) and rename (File.Move), not Move-Item -Force:
         # on Windows Move-Item -Force deletes the destination before it moves, so
@@ -1680,7 +1680,7 @@ if ($sha256Given -and $Sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
     exit 2
 }
 
-# The -Channel flag is the update-channel seam (ADR-0047m). On this fork the only
+# The -Channel flag is the update-channel seam (ADR-0065). On this fork the only
 # channel is `python` (the default); any other value fails closed.
 if ($Channel -cne "python") {
     [Console]::Error.WriteLine("unknown channel '$Channel' (only 'python' is supported on this fork)")

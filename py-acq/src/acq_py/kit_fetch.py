@@ -1,4 +1,4 @@
-"""Fetch a remote kit pinned to a commit (ADR-0040m, ADR-0042m).
+"""Fetch a remote kit pinned to a commit (ADR-0058, ADR-0060).
 
 The built-in bundle covers the kits acq selects by default. Anything else that
 names a remote kit (an opt-in catalog kit from config ``extra_kits``, a remote

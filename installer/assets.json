@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Enumerated offline asset set for acq v1 (ADR-0042m). There is no macos-x86_64 entry: Intel Macs are not supported (install.sh refuses that host). A release is the per-platform archive below plus the shared SHA256SUMS and provenance manifest. The archive bundles readable source, the managed CPython runtime, the exact-hash wheelhouse, and launcher scripts. Completeness is proven by the Tier-3 live offline-install transcript, not asserted here.",
+  "note": "Enumerated offline asset set for acq v1 (ADR-0060). There is no macos-x86_64 entry: Intel Macs are not supported (install.sh refuses that host). A release is the per-platform archive below plus the shared SHA256SUMS and provenance manifest. The archive bundles readable source, the managed CPython runtime, the exact-hash wheelhouse, and launcher scripts. Completeness is proven by the Tier-3 live offline-install transcript, not asserted here.",
   "runtime": {
     "suppliers": {
       "windows": "python.org-embedded",

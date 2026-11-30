@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/mode-contains",
-  "oracle": "ADR-0043m assertion mode: contains (substring)",
+  "oracle": "ADR-0061 assertion mode: contains (substring)",
   "tier": 1,
   "backend": null,
   "platform": "any",

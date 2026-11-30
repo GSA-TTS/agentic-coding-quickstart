@@ -7,7 +7,7 @@ owns the mutating/lifecycle verbs the seam drives — ``create``, ``list``,
 obligations ``key_present``, ``kit_source_revoked``, and raw-placeholder removal —
 by invoking the ``sbx`` CLI as a subprocess. The adapter reports outcomes and never
 decides trust: sandbox identity, agent, and workspace authority stay host-side in
-the seam (``cli.py`` + ``state.py``), per ADR-0040m §trust ownership. A secret VALUE
+the seam (``cli.py`` + ``state.py``), per ADR-0058 §trust ownership. A secret VALUE
 crosses the adapter boundary only as the child's stdin — never argv, never output.
 
 This mirrors ``msb.py``'s ``_run``/``_run_stream`` + stdin-value discipline. The
@@ -47,6 +47,7 @@ from . import (
     lock,
     provider_creds,
     secretstore,
+    state,
     timeouts,
 )
 from .secretstore import Scope
@@ -72,7 +73,7 @@ class SbxError(Exception):
     """A backend-native failure the seam maps to a stable error code.
 
     ``remediation`` (when present) is stable acq-authored prose only. Raw backend
-    stderr is never stored or surfaced: ADR-0040m makes raw backend text a
+    stderr is never stored or surfaced: ADR-0058 makes raw backend text a
     non-portable field, and the envelope forbids it entirely.
     """
 
@@ -134,7 +135,7 @@ def cli_unavailable() -> SbxError:
 
 
 # ---------------------------------------------------------------------------
-# Capability record (ADR-0040m). A declaration, not a proof: conformance is
+# Capability record (ADR-0058). A declaration, not a proof: conformance is
 # asserted by the Tier-1 subprocess vectors and, for host-enforcement
 # capabilities, by a Tier-3 live transcript.
 # ---------------------------------------------------------------------------
@@ -466,7 +467,7 @@ def launch(
     ``-u`` flag to pass (unlike msb). When stdin is a terminal (or ``tty`` says
     so) the session gets stdin and a PTY (``sbx exec -it``) and the host's
     TERM/COLORTERM. The child's exit status is this function's return value
-    (ADR-0038m §1). ``workspace`` is accepted for parity (see
+    (ADR-0056 §1). ``workspace`` is accepted for parity (see
     :func:`exec_command`).
     """
     if agent_args:
@@ -504,7 +505,7 @@ def exec_command(
     ``workspace`` is accepted for parity but not forwarded: sbx mounts the recorded
     workspace at create time and the agent templates cd into it, so there is no
     per-exec ``-w`` flag. The command after ``--`` is forwarded verbatim
-    (ADR-0038m §4).
+    (ADR-0056 §4).
     """
     session = [f"HOME={AGENT_HOME}", *(env or [])]
     return _session(name, command, env=session, tty=False, json_mode=json_mode)
@@ -528,12 +529,12 @@ def publish_ports(name: str, mappings: list[str], *, json_mode: bool) -> int:
 
 
 def ports(name: str) -> list[dict]:
-    """Return a sandbox's *declared* host/guest port mappings (ADR-0038m §ports).
+    """Return a sandbox's *declared* host/guest port mappings (ADR-0056 §ports).
 
     Reads create-time mappings from ``sbx ports NAME --format json`` (backend
     authority, host-side). A ports call that *fails* or returns unparseable
     output raises :class:`SbxError` so the seam fails closed rather than
-    swallowing the backend status as an empty list (ADR-0038m §48 drops
+    swallowing the backend status as an empty list (ADR-0056 §48 drops
     "inspection-failure-as-empty").
     """
     proc = _run(["ports", name, "--format", "json"])
@@ -581,7 +582,7 @@ def ports(name: str) -> list[dict]:
 
 # ---------------------------------------------------------------------------
 # Secret verbs. The value is the one thing that must NEVER cross the CLI/adapter
-# boundary except on the child's stdin (ADR-0038m, and ordinary-user story 7 in
+# boundary except on the child's stdin (ADR-0056, and ordinary-user story 7 in
 # docs/spec/acq-v1.md).
 # ---------------------------------------------------------------------------
 
@@ -678,7 +679,7 @@ def _read_listing(*, timeout: float | None = None) -> list[_Entry]:
 
     In both, the value is never present. An inspect that *fails* or returns
     unparseable/wrong-shape output raises :class:`SbxError` with
-    ``secret_unreadable`` (ADR-0038m §48 drops "inspection-failure-as-empty").
+    ``secret_unreadable`` (ADR-0056 §48 drops "inspection-failure-as-empty").
     With a ``timeout``, a call that outlasts it raises ``subprocess.TimeoutExpired``.
     """
     proc = _run(["secret", "ls", "--json"], timeout=timeout)
@@ -776,21 +777,21 @@ def _env_name_ok(name: object) -> bool:
 def _provider_binding(service: str) -> tuple[str, str] | None:
     """``(hosts, key_env)`` a provider binds to (Bash ``_acq_service_hosts_env``).
 
-    Read from acq's credential-bindings registry (every pinned host,
-    comma-joined), falling back to the shipped usai trust anchor. A malformed
-    registry fails closed rather than binding a credential to a guessed host.
+    The explicit env pin wins over the strict per-provider record (every host,
+    comma-joined). Only genuine absence permits the shipped usai trust anchor;
+    unreadable or malformed pins must not choose a default destination.
     """
     try:
-        bindings = provider_creds.list_bindings()
-    except (ValueError, OSError) as exc:
+        binding = next((b for b in reversed(provider_creds._env_bindings()) if b["provider"] == service), None)
+        if binding is None:
+            binding = provider_creds.get_binding(service)
+    except (ValueError, OSError, state.StateSchemaError) as exc:
         raise SbxError(
             errors.VALIDATION_FAILED,
             "the provider-credential bindings cannot be read",
-            f"fix {provider_creds.BINDINGS_ENV} (or unset it) and retry",
+            f"repair the stored pin or {provider_creds.BINDINGS_ENV} and retry; nothing was bound",
         ) from exc
-    for binding in bindings:
-        if binding.get("provider") != service:
-            continue
+    if binding is not None:
         hosts, key_env = binding.get("hosts"), binding.get("key_env")
         if (
             not isinstance(hosts, list) or not hosts or not _env_name_ok(key_env)
@@ -1153,7 +1154,7 @@ def secret_ls(scope: Scope | str | None = None) -> list[dict]:
 
 
 def key_present(scope: Scope | str, service: str) -> bool:
-    """sbx-only ``key_present`` obligation (ADR-0040m): does sbx hold an
+    """sbx-only ``key_present`` obligation (ADR-0058): does sbx hold an
     injectable ``service`` entry in exactly ``scope``?
 
     Reports presence, never the value. sbx has no ``secret has`` subcommand, so
@@ -1195,7 +1196,7 @@ def secret_unbind(scope: Scope | str, service: str) -> None:
 
 
 def secret_rm_raw(placeholder: str) -> None:
-    """sbx-only raw-placeholder removal (ADR-0038m §48).
+    """sbx-only raw-placeholder removal (ADR-0056 §48).
 
     Removes a raw placeholder from sbx's custom-secrets table via
     ``sbx secret rm --placeholder TOKEN -f`` (stdin ``/dev/null``, so sbx's
@@ -1224,7 +1225,7 @@ def provider_credential_set(provider: str, key_env: str, hosts: list[str], value
     keeping it out of shell history and the process list. The provider's ``hosts``
     list maps to repeated ``--host`` flags and ``key_env`` maps to ``--env``; the
     value is piped on the child's stdin only (never argv, never output), per
-    ADR-0038m §7 "never in argv". The secret is global (the ``set-custom``
+    ADR-0056 §7 "never in argv". The secret is global (the ``set-custom``
     default — no ``--sandbox`` flag), matching the host-side binding's
     destination-pinned (not sandbox-pinned) authority.
 
@@ -1306,7 +1307,11 @@ def _rotate_route() -> tuple[list[str], str]:
     meta = secretstore.meta_resolve_exact(service, None)
     if meta is not None and meta.host and meta.env:
         return meta.host.split(","), meta.env
-    hosts, env = _provider_binding(service) or (provider_creds.USAI_PROVIDER_HOST, provider_creds.USAI_PROVIDER_KEY_ENV)
+    binding = _provider_binding(service)
+    if binding is None:
+        raise SbxError(errors.VALIDATION_FAILED, "the USAi provider has no destination pin",
+                       "pin the provider explicitly before rotating; nothing was bound")
+    hosts, env = binding
     return hosts.split(","), env
 
 
@@ -1541,7 +1546,7 @@ def rotate_refeed(value: str, *, primary: bool = True) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Kit-source revocation (sbx-only, ADR-0040m ``kit_source_revoked``).
+# Kit-source revocation (sbx-only, ADR-0058 ``kit_source_revoked``).
 # ---------------------------------------------------------------------------
 
 def _read_allowed_sources() -> list | None:

@@ -20,7 +20,7 @@ license-files = [
   "src/acq_py/kitbundle/git-ssh-sign/NOTICE",
 ]
 # No runtime dependencies: acq v1's managed runtime stays app-private and
-# offline (ADR-0042m). The CLI uses the Python standard library only, so
+# offline (ADR-0060). The CLI uses the Python standard library only, so
 # ordinary operation never installs or downloads anything.
 dependencies = []
 

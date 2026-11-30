@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-create",
-  "oracle": "ADR-0040m msb provision capability: create a sandbox end to end and record host-authoritative state (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
+  "oracle": "ADR-0058 msb provision capability: create a sandbox end to end and record host-authoritative state (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
   "tier": 1,
   "backend": null,
   "platform": "any",

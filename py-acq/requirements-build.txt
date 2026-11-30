@@ -1,5 +1,5 @@
 # The py-acq build backend, hash-locked, for CI's wheel build
-# (.github/workflows/python-vectors.yml). Policy: ADR-0049m. The version must
+# (.github/workflows/python-vectors.yml). Policy: ADR-0067. The version must
 # equal the [build-system] pin in pyproject.toml (py-acq/tests/test_packaging.py
 # checks this). CI installs it into a throwaway venv with
 #   python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements-build.txt

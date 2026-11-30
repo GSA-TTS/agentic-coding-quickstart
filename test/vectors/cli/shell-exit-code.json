@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/shell-exit-code",
-  "oracle": "ADR-0038m §1 shell preserves the login shell's exit status",
+  "oracle": "ADR-0056 §1 shell preserves the login shell's exit status",
   "tier": 1,
   "backend": null,
   "platform": "any",
