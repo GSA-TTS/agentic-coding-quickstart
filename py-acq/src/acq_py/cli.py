@@ -761,6 +761,22 @@ def _is_mutating(parsed) -> bool:
     return False
 
 
+def _kit_record_pre_step(parsed, explicit_backend: str | None) -> None:
+    """Validate only the selected sandbox's replay record before migration writes."""
+    cmd = parsed.command
+    if cmd not in ("start", "restart", "run", "create", "kit"):
+        return
+    if cmd == "kit" and parsed.kit_command != "update":
+        return
+    name = getattr(parsed, "recreate", None) if cmd == "create" else getattr(parsed, "name", None)
+    if cmd == "run":
+        name = getattr(parsed, "name", None) or (parsed.target if parsed.target not in KNOWN_AGENTS else None)
+    backend = common._resolve_active_backend(explicit_backend)
+    if name and backend:
+        from . import legacy_bash
+        legacy_bash.read_cli_kits(backend, name)
+
+
 def _legacy_targets_pre_step(parsed, emit_json: bool) -> int | None:
     """Validate explicit and whole-fanout targets before migration or writes."""
     names = [getattr(parsed, field, None) for field in ("name", "recreate", "sandbox")]
@@ -996,6 +1012,9 @@ def _main(argv: list[str] | None) -> int:
 
     try:
         return _dispatch(parser, parsed, emit_json, backend_override)
+    except state.StateSchemaError as exc:
+        return _boundary_failure(parsed, errors.STATE_SCHEMA_UNSUPPORTED, str(exc),
+                                 "restore a readable record with a supported schema, or upgrade acq", emit_json)
     except common._ADAPTER_ERRORS as exc:
         # The command boundary (ADR-0038m §2): an adapter error a handler did not
         # map itself (e.g. the backend CLI vanished after detection, or detection
@@ -1092,6 +1111,7 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
         target_check = _legacy_targets_pre_step(parsed, emit_json)
         if target_check is not None:
             return target_check
+        _kit_record_pre_step(parsed, backend_override)
         # Rotation owns a version/budget-aware target preflight. It migrates
         # only after that preflight, before storing the validated credential.
         pre_step = None if parsed.command == "usai-rotate-api-key" else _migration_pre_step(emit_json, _command_label(parsed))

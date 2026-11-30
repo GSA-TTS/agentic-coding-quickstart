@@ -120,6 +120,8 @@ def bash_import_check() -> dict:
         started = migration.import_started()
         done = migration.read_import_done()
         warnings = migration.read_import_warnings()
+    except migration.MigrationError as exc:
+        return {"id": "bash-import", "status": FAIL, "message": exc.message, "remediation": exc.remediation}
     except userdirs.UserDirError as exc:
         return {"id": "bash-import", "status": FAIL, "message": exc.message, "remediation": exc.remediation}
     if generation >= migration.TARGET_GENERATION:
@@ -174,6 +176,8 @@ def state_check() -> dict:
         generation = migration.read_generation()
         records = list(migration.iter_records())
         userdirs.check_path_overrides()
+    except migration.MigrationError as exc:
+        return {"id": "state", "status": FAIL, "message": exc.message, "remediation": exc.remediation}
     except userdirs.UserDirError as exc:
         return {"id": "state", "status": FAIL, "message": exc.message, "remediation": exc.remediation}
     newer: list[str] = []
