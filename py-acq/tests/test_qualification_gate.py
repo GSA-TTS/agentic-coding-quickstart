@@ -1,4 +1,4 @@
-"""Tier-2 tests for the Tier-3 ledger and release gate (ADR-0044m).
+"""Tier-2 tests for the Tier-3 ledger and release gate (ADR-0062).
 
 Offline: the git diff is injected, so no repository state is needed. Each guard is
 written so that mutating it (treating a waiver as forever, ignoring a failed
@@ -411,7 +411,7 @@ def test_every_harness_module_is_classified_as_surface_or_read_only():
 
 def test_off_surface_modules_are_not_loaded_by_cli():
     # A module that is off the surface must be genuinely unreachable from the
-    # oracle's commands (ADR-0044m): importing acq_py.cli — the dispatch the live
+    # oracle's commands (ADR-0062): importing acq_py.cli — the dispatch the live
     # oracle drives — must not load any off-surface module, or a break there would
     # kill create/ls/exec/rm/secret/provider-credential while touches_surface() says
     # False. Run in a fresh interpreter (sys.modules is polluted by sibling tests in
@@ -796,7 +796,7 @@ def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate
     assert rc == 1 and cell["status"] == "blocked" and "Tier-3 surface" in cell["reason"]
 
 
-# ---- ADR-0044m version floors -------------------------------------------------
+# ---- ADR-0062 version floors -------------------------------------------------
 
 
 @pytest.mark.parametrize(

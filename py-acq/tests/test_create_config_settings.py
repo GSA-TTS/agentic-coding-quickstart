@@ -6,7 +6,7 @@ per-sandbox GitHub-token prompt (ADR-0013) that create and run show before
 provisioning. ``extra_kits`` is covered with the kit selection in
 test_kitspec.py and test_kit_msb.py.
 
-Non-contract evidence (ADR-0039m): ``cli.main`` runs in-process against the
+Non-contract evidence (ADR-0057): ``cli.main`` runs in-process against the
 deterministic ``__stub__`` backends. No real credential is used; the tokens
 below are throwaway strings, and none may reach any output.
 """

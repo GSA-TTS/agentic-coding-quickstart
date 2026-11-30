@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/ports-empty",
-  "oracle": "ADR-0038m §2 ports: a successful inspect with no declared ports is a legitimate empty result (exit 0)",
+  "oracle": "ADR-0056 §2 ports: a successful inspect with no declared ports is a legitimate empty result (exit 0)",
   "tier": 1,
   "backend": null,
   "platform": "any",

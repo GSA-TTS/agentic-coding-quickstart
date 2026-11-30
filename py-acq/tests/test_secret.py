@@ -1,6 +1,6 @@
-"""Tier-2 implementation tests for the secret verbs (ADR-0040m secret capabilities).
+"""Tier-2 implementation tests for the secret verbs (ADR-0058 secret capabilities).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` backends. Contract
 evidence lives only in the vector corpus (``test/vectors``); the stubs are an
 internal test seam, never a secret. The paramount assertion is that no secret
@@ -198,7 +198,7 @@ def test_sbx_secret_rm_missing_fails_closed(monkeypatch, tmp_path, capsys):
 
 
 def test_sbx_secret_ls_unreadable_fails_closed(monkeypatch, tmp_path, capsys):
-    # ADR-0038m §48 drops inspection-failure-as-empty: a failed listing is a
+    # ADR-0056 §48 drops inspection-failure-as-empty: a failed listing is a
     # secret_unreadable failure, not an empty result.
     _env_sbx(monkeypatch, tmp_path)
     monkeypatch.setenv("ACQ_SBX_STUB_FAIL", "secret ls")
@@ -286,7 +286,7 @@ def test_secret_scope_parsing():
     # A sandbox literally named `global` is a sandbox scope, never the global one.
     scope, _ = cli._parse_secret_scope_service(False, ["global", "github"])
     assert scope == Scope("global") and not scope.is_global and scope != GLOBAL
-    # Scope-less set is dropped (ADR-0038m §48): a lone token is not a valid shape.
+    # Scope-less set is dropped (ADR-0056 §48): a lone token is not a valid shape.
     assert cli._parse_secret_scope_service(False, ["usai"]) == (None, None)
     assert cli._parse_secret_scope_service(True, []) == (None, None)
     # `secret ls` scope filter is optional.

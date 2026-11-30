@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/passthrough-bin-override-unparseable",
-  "oracle": "ADR-0038m §1/§2 passthrough failures before the handoff keep the error contract: a backend override that does not parse as a command line (an unbalanced quote) is backend_not_found (exit 1), never a traceback",
+  "oracle": "ADR-0056 §1/§2 passthrough failures before the handoff keep the error contract: a backend override that does not parse as a command line (an unbalanced quote) is backend_not_found (exit 1), never a traceback",
   "tier": 1,
   "backend": null,
   "platform": "any",

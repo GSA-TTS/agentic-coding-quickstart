@@ -11,7 +11,7 @@ risk_treatment: mitigate
 supersedes: []
 ---
 
-# ADR-0045m: Home-agent handoff and bounded autonomy contract
+# ADR-0063: Home-agent handoff and bounded autonomy contract
 
 ## Context and Problem Statement
 
@@ -75,7 +75,7 @@ retry, no unbounded loop.
 authoring, decomposition into implementation tickets, and orchestration of the
 open decision tickets, because the compatibility, security, feasibility, and
 verification constraints are now coherent. Waits: writing the replacement,
-until the final specification is approved and ADR-0038m through ADR-0045m are
+until the final specification is approved and ADR-0056 through ADR-0063 are
 recorded.
 
 **MicroVM validation.** Home agents may run on the host and create microVMs to
@@ -120,7 +120,7 @@ reads the gates as technical controls. The decision above is unchanged.
   review.
 - **CODEOWNERS.** `.github/CODEOWNERS` names `GSA-TTS` teams, and GitHub cannot
   resolve an organisation team as an owner of a personal repository. So the
-  admin review that ADR-0044m and `docs/howto/qualification.md` describe for the
+  admin review that ADR-0062 and `docs/howto/qualification.md` describe for the
   qualification ledger, `qualification/` and the committed oracles applies
   upstream only. On this fork it is not enforced.
 - **Distinct-agent adversarial review and the human as sole merge approver.**

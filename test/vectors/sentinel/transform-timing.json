@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-timing",
-  "oracle": "ADR-0043m normalisation transform: timing (durations)",
+  "oracle": "ADR-0061 normalisation transform: timing (durations)",
   "tier": 1,
   "backend": null,
   "platform": "any",

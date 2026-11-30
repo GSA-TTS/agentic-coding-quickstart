@@ -1,4 +1,4 @@
-"""Sentinel conformance (ADR-0043m): the golden set covers every assertion mode
+"""Sentinel conformance (ADR-0061): the golden set covers every assertion mode
 and every normalisation transform, so a diverging runner fails on the feature
 rather than passing on representatives.
 

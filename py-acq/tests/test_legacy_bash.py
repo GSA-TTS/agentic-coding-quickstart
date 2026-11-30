@@ -1,4 +1,4 @@
-"""Tier-2 tests for reading and importing the Bash acq's state (ADR-0041m).
+"""Tier-2 tests for reading and importing the Bash acq's state (ADR-0059).
 
 The Bash-written fixtures come from sourcing the real writers in
 ``acq.backends/common.sh`` into the test's isolated state tree, so the reader is

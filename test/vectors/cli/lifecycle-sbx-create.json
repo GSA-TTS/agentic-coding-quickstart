@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-sbx-create",
-  "oracle": "ADR-0040m sbx provision capability: create a sandbox end to end against the sbx stub and record host-authoritative state (shell selects no agent kit, so only the built-in support kits are passed to sbx create) (sbx's own table holds a usai key: the default provider kit is selected, and acq refuses a create whose provider key sbx cannot inject)",
+  "oracle": "ADR-0058 sbx provision capability: create a sandbox end to end against the sbx stub and record host-authoritative state (shell selects no agent kit, so only the built-in support kits are passed to sbx create) (sbx's own table holds a usai key: the default provider kit is selected, and acq refuses a create whose provider key sbx cannot inject)",
   "tier": 1,
   "backend": null,
   "platform": "any",

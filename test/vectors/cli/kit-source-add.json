@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-add",
-  "oracle": "ADR-0038m §46 kit-source add persists a full immutable ref (pinned-ref provenance)",
+  "oracle": "ADR-0056 §46 kit-source add persists a full immutable ref (pinned-ref provenance)",
   "tier": 1,
   "backend": null,
   "platform": "any",

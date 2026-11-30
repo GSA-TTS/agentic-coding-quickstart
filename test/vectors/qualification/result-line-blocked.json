@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "qualification/result-line-blocked",
-  "oracle": "ADR-0044m BLOCKED is a first-class recorded verdict, never a pass (missing command)",
+  "oracle": "ADR-0062 BLOCKED is a first-class recorded verdict, never a pass (missing command)",
   "tier": 1,
   "backend": null,
   "platform": "any",

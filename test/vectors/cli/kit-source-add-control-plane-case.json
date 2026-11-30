@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-add-control-plane-case",
-  "oracle": "ADR-0038m §46 kit-source add refuses the pinned control-plane trust anchor under any owner/repo letter case (GitHub ignores case, so a case variant names the same repository)",
+  "oracle": "ADR-0056 §46 kit-source add refuses the pinned control-plane trust anchor under any owner/repo letter case (GitHub ignores case, so a case variant names the same repository)",
   "tier": 1,
   "backend": null,
   "platform": "any",

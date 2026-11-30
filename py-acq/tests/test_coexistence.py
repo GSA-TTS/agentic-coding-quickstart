@@ -1,9 +1,9 @@
-"""Tier-2 implementation tests for the ACQ_IMPL coexistence switch (ADR-0047m).
+"""Tier-2 implementation tests for the ACQ_IMPL coexistence switch (ADR-0065).
 
 These drive the repo-root Bash ``acq`` dispatcher as a subprocess to prove the
 runtime switch end to end: unset/``bash`` runs the Bash body, ``python`` execs
 the Python implementation, and an unknown value fails closed. They are
-non-contract evidence (ADR-0039m); the Tier-1 oracles live under
+non-contract evidence (ADR-0057); the Tier-1 oracles live under
 ``test/vectors/coexistence`` and run through both the pytest and Bash runners.
 
 Skipped where a usable ``bash`` is unavailable (notably native Windows, where the
@@ -79,7 +79,7 @@ def test_impl_python_forwards_json_and_exit_status():
 
 
 def test_acq_python_launcher_runs_python():
-    # ADR-0047m: the distinct `acq-python` identity runs the Python implementation
+    # ADR-0065: the distinct `acq-python` identity runs the Python implementation
     # (never the Bash body), so the two entry points are observably distinct.
     acq_python = REPO_ROOT / "acq-python"
     proc = subprocess.run(

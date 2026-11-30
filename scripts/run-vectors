@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-vectors — Bash runner for the language-neutral test-vector corpus
-# (ADR-0043m). It consumes the same `test/vectors/**/*.json` corpus as the
+# (ADR-0061). It consumes the same `test/vectors/**/*.json` corpus as the
 # pytest runner and must agree with it on the sentinel golden set.
 #
 # The runner carries the "how": it drives the CLI-under-test as a subprocess,
@@ -141,7 +141,7 @@ _apply_transform() {
 }
 
 # Structural-subset check for the `json` assertion mode: expected must be a
-# recursive subset of actual (extra fields allowed; ADR-0038m "unknown fields
+# recursive subset of actual (extra fields allowed; ADR-0056 "unknown fields
 # are additive"). Scalars compare by equality, not substring. The output must be
 # exactly one JSON document, as for the Python runner's json.loads: without
 # --slurp, jq would test each document and pass on the last.
@@ -171,7 +171,7 @@ _jq_subset() {
 # assertion, or non-empty list of assertions, with a known mode and transforms
 # and a value (an absent assertion takes no transforms, and neither a contains
 # nor an absent value may hold a NUL byte). invoke.fixtures and isolation.no_live_refeed are defined by
-# ADR-0043m, so they pass here and are refused later.
+# ADR-0061, so they pass here and are refused later.
 _validate_vector() {
   jq -r '
     def unknown($allowed; $prefix):
@@ -250,7 +250,7 @@ _run_vector() {
     return 2
   fi
 
-  # Platform scope (ADR-0043m): skip, never fail, on a mismatched platform.
+  # Platform scope (ADR-0061): skip, never fail, on a mismatched platform.
   case "$platform" in
     any|all) : ;;
     *)
@@ -264,7 +264,7 @@ _run_vector() {
       ;;
   esac
 
-  # Isolation / backend requirements: fail closed (ADR-0043m, ADR-0040m).
+  # Isolation / backend requirements: fail closed (ADR-0061, ADR-0058).
   if [ -n "$backend" ] && [ "$backend" != "null" ]; then
     printf 'refused %s (unsupported_backend: %s)\n' "$vid" "$backend"
     return 2

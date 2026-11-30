@@ -1,5 +1,5 @@
 """``exec``, ``attach``, ``shell``, ``cp``, ``ports``, and announced verbatim
-backend passthrough: the verbs that act on an existing sandbox (ADR-0038m §4).
+backend passthrough: the verbs that act on an existing sandbox (ADR-0056 §4).
 """
 
 from __future__ import annotations
@@ -195,9 +195,9 @@ def _session_readiness(backend: str, name: str, command: str, emit_json: bool) -
 def run_exec(parsed, emit_json: bool, backend: str) -> int:
     """``acq exec NAME -- CMD...`` — run a command non-interactively.
 
-    The child's exit status is acq's exit status (ADR-0038m §1). In ``--json``
+    The child's exit status is acq's exit status (ADR-0056 §1). In ``--json``
     mode the child's stdout is routed to stderr and one success envelope carrying
-    the exit code is emitted on stdout (ADR-0038m §2).
+    the exit code is emitted on stdout (ADR-0056 §2).
     """
     adapter = common._adapter(backend)
     name = parsed.name
@@ -236,10 +236,10 @@ def run_attach(parsed, emit_json: bool, backend: str) -> int:
     """``acq attach NAME`` — attach to an existing sandbox, launching its agent.
 
     This is the interactive path; its non-interactive contract is deterministic
-    (ADR-0038m §1, spec ordinary-user story 10): fail closed on a missing sandbox or a
+    (ADR-0056 §1, spec ordinary-user story 10): fail closed on a missing sandbox or a
     missing/unreadable host record, then launch the recorded agent and propagate
     its status. The agent comes from host-authoritative state only — there is no
-    agent-to-shell fallback (ADR-0038m §48). The adapter gives the session a PTY
+    agent-to-shell fallback (ADR-0056 §48). The adapter gives the session a PTY
     when stdin is a terminal, and replays the session environment.
     """
     adapter = common._adapter(backend)
@@ -326,7 +326,7 @@ def run_cp(parsed, emit_json: bool, backend: str) -> int:
     """``acq cp SRC DST`` — copy between a native host path and a POSIX guest path.
 
     Exactly one side is a ``NAME:/guest/path`` reference; the other is a host
-    path. Host and guest types stay distinct (ADR-0038m §4): a host mount source
+    path. Host and guest types stay distinct (ADR-0056 §4): a host mount source
     is never treated as a guest path implicitly. The host side is forwarded
     verbatim to the backend, which resolves it natively on the host, so a
     UNC/network host path (``\\\\server\\share\\...`` / ``//server/share/...``)
@@ -393,19 +393,19 @@ def run_cp(parsed, emit_json: bool, backend: str) -> int:
 def run_ports(parsed, emit_json: bool, backend: str) -> int:
     """``acq ports NAME`` — report declared host/guest mappings, never health.
 
-    ADR-0038m §2 fixes the required data: host/guest mappings plus origin
+    ADR-0056 §2 fixes the required data: host/guest mappings plus origin
     (``create`` for a create-time mapping, ``post-hoc`` for a tunnel ``acq ports
     --publish`` opened). A missing sandbox fails closed with
     ``sandbox_not_found``; a ports read that fails or returns unparseable output
     fails closed with a stable code rather than being swallowed as an empty list
-    (ADR-0038m §48 drops "inspection-failure-as-empty"). With ``--publish`` it
+    (ADR-0056 §48 drops "inspection-failure-as-empty"). With ``--publish`` it
     publishes instead (:func:`_publish_ports`).
     """
     adapter = common._adapter(backend)
     name = parsed.name
     requested = getattr(parsed, "publish", None) or []
     if requested and None in requested:
-        # A --publish with no value is refused, never read as "list" (ADR-0038m
+        # A --publish with no value is refused, never read as "list" (ADR-0056
         # drops ignored missing values).
         return common._operational_failure(
             "ports", errors.VALIDATION_FAILED, "--publish given with no value (expected HOST:GUEST)",
@@ -496,7 +496,7 @@ def _publish_ports(name: str, requested: list[str], emit_json: bool, backend: st
 
 
 def _passthrough(argv: list[str], explicit: str | None, emit_json: bool) -> int:
-    """Forward an unknown subcommand verbatim to the active backend (ADR-0038m §1).
+    """Forward an unknown subcommand verbatim to the active backend (ADR-0056 §1).
 
     The handoff is announced on stderr so the user knows any output/errors below
     the notice belong to the backend, not acq. The backend binary's exit status is

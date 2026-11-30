@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/start-msb",
-  "oracle": "ADR-0040m msb start capability (ADR-0017): acq start resumes a stopped sandbox with every bound secret in msb's environment only (the stub refuses a bound variable that is missing or whose value is in any argv element), binds a secret stored while it was stopped, re-applies the kit set, and echoes no value",
+  "oracle": "ADR-0058 msb start capability (ADR-0017): acq start resumes a stopped sandbox with every bound secret in msb's environment only (the stub refuses a bound variable that is missing or whose value is in any argv element), binds a secret stored while it was stopped, re-applies the kit set, and echoes no value",
   "tier": 1,
   "backend": null,
   "platform": "any",

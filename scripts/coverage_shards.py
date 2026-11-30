@@ -1,4 +1,4 @@
-"""CI-only, fail-closed coverage artifact handoff (ADR-0055m)."""
+"""CI-only, fail-closed coverage artifact handoff (ADR-0073)."""
 
 from __future__ import annotations
 

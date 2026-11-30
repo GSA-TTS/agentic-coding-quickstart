@@ -202,7 +202,7 @@ jobs:
           command -v python3
           python3 -c 'import sys; assert sys.version_info[:3] == (3, 14, 10), sys.version'
 
-      # Only the hash-locked test tools (ADR-0049m): pytest, with colorama for
+      # Only the hash-locked test tools (ADR-0067): pytest, with colorama for
       # win32, from wheels only. acq-py itself is not installed: pytest imports it
       # from py-acq/src through the pyproject `pythonpath`, the tests' child
       # processes get the same PYTHONPATH from conftest.py, and acq.ps1 sets

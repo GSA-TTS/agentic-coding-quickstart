@@ -1,4 +1,4 @@
-# Qualification harness (ADR-0044m)
+# Qualification harness (ADR-0062)
 
 Tier-3 transcript tooling for the Python `acq` v1 replacement — **not CLI code**.
 It emits the verbatim `RESULT` signature line, reports the
@@ -22,7 +22,7 @@ python -m qualification run --backend msb --backend-version 0.7.7 \
 ## The verbatim `RESULT` signature
 
 Every run emits exactly two lines on stdout, the second of which is the canonical
-one-pasteable signature (ADR-0044m):
+one-pasteable signature (ADR-0062):
 
 ```text
 OUTCOME <PASS|FAIL|BLOCKED|FLAKY>
@@ -70,7 +70,7 @@ committed ledger (`--ledger` to point elsewhere), in exactly one of these states
 These are the release gate's verdicts (`python -m qualification.gate check`), with
 the reason for each one that is not `qualified`.
 
-The claimed cells are (ADR-0044m): msb on Linux x86_64, Linux aarch64, macOS
+The claimed cells are (ADR-0062): msb on Linux x86_64, Linux aarch64, macOS
 arm64, and Windows x64; sbx on Linux x86_64, macOS arm64, and Windows x64.
 Windows ARM64, musl, macOS x86_64 (every backend), and sbx on Linux aarch64 are
 unqualified (not claimed).

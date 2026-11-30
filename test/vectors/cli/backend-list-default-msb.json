@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/backend-list-default-msb",
-  "oracle": "ADR-0038m §2 backend list active_backend auto-detect default: both installed resolves to msb",
+  "oracle": "ADR-0056 §2 backend list active_backend auto-detect default: both installed resolves to msb",
   "tier": 1,
   "backend": null,
   "platform": "any",

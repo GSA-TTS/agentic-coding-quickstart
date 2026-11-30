@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "qualification/repro-flaky",
-  "oracle": "ADR-0044m a FAIL that diverges across attempts is escalated flaky, never a definitive FAIL",
+  "oracle": "ADR-0062 a FAIL that diverges across attempts is escalated flaky, never a definitive FAIL",
   "tier": 1,
   "backend": null,
   "platform": "any",

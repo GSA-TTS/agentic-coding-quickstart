@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "sentinel/transform-crlf",
-  "oracle": "ADR-0043m normalisation transform: crlf (CRLF to LF)",
+  "oracle": "ADR-0061 normalisation transform: crlf (CRLF to LF)",
   "tier": 1,
   "backend": null,
   "platform": "any",

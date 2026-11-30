@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "qualification/matrix-unqualified",
-  "oracle": "ADR-0044m the matrix reports unqualified cells honestly (Windows ARM64, musl, and other unclaimed cells) and each claimed cell's gate verdict from the ledger (here an empty one: every claimed cell blocked)",
+  "oracle": "ADR-0062 the matrix reports unqualified cells honestly (Windows ARM64, musl, and other unclaimed cells) and each claimed cell's gate verdict from the ledger (here an empty one: every claimed cell blocked)",
   "tier": 1,
   "backend": null,
   "platform": "any",

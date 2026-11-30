@@ -1,4 +1,4 @@
-"""CI-only pytest plugin: partition collected tests by whole file (ADR-0054m)."""
+"""CI-only pytest plugin: partition collected tests by whole file (ADR-0072)."""
 
 from __future__ import annotations
 

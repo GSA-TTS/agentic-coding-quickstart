@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/cp-in",
-  "oracle": "ADR-0038m §4 host/guest path types: cp host -> NAME:/guest, direction in, --json envelope",
+  "oracle": "ADR-0056 §4 host/guest path types: cp host -> NAME:/guest, direction in, --json envelope",
   "tier": 1,
   "backend": null,
   "platform": "any",

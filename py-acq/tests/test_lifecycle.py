@@ -1,6 +1,6 @@
-"""Tier-2 implementation tests for the MSB lifecycle slice (ADR-0040m, lifecycle side).
+"""Tier-2 implementation tests for the MSB lifecycle slice (ADR-0058, lifecycle side).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py`` directly and drive
+Non-contract evidence (ADR-0057): these reach into ``acq_py`` directly and drive
 ``cli.main`` in-process against the deterministic ``__stub__`` msb, then inspect
 the host-authoritative state record. Contract evidence lives only in the vector
 corpus (``test/vectors``); the stub is an internal test seam, never a secret.
@@ -53,7 +53,7 @@ def test_create_writes_schema_first_record(monkeypatch, tmp_path, capsys):
     record = state.record_read("msb", "e2e")
     assert record is not None
     assert record["schema"] == state.STATE_SCHEMA
-    # `schema` is the FIRST field (ADR-0041m: the version marker leads the record).
+    # `schema` is the FIRST field (ADR-0059: the version marker leads the record).
     assert list(record.keys())[0] == "schema"
     assert record["agent"] == "opencode"
 
@@ -101,7 +101,7 @@ def test_stop_missing_fails_closed(monkeypatch, tmp_path, capsys):
 
 def test_sbx_lifecycle_end_to_end(monkeypatch, tmp_path, capsys):
     # The sbx adapter routes the common lifecycle verbs through the sbx stub with
-    # host-authoritative state records keyed by the sbx backend (ADR-0040m).
+    # host-authoritative state records keyed by the sbx backend (ADR-0058).
     # ``shell`` selects no agent kit; the built-in support kits are still passed
     # to sbx at create (see test_sbx_create_opencode_applies_its_kit).
     _env(monkeypatch, tmp_path)

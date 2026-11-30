@@ -1,6 +1,6 @@
 #!/bin/sh
 # gen-install-assets — generate SHA256SUMS for acq v1's enumerated offline asset
-# set (ADR-0042m).
+# set (ADR-0060).
 #
 # Reads the per-platform archive names and the provenance manifest name from
 # installer/assets.json (the single source of truth) and verifies the release

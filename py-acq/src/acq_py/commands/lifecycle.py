@@ -1,6 +1,6 @@
 """``create``, ``run``, ``create --recreate``, ``ls``, ``stop``, ``start``, ``restart``,
 ``rm``: the sandbox lifecycle, with the image, kit and substrate resolution those
-verbs share (ADR-0040m, ADR-0030).
+verbs share (ADR-0058, ADR-0030).
 
 Create, recreate, rm, start, restart (and the create-or-reattach step of ``run``) each hold the
 per-sandbox lifecycle lock (``lock.sandbox_lock``) for their whole transaction,
@@ -91,7 +91,7 @@ def _substrate_gaps(image: str) -> list[str] | None:
 
     The default devenv base satisfies the contract by construction. An overridden
     image is verified against the deterministic seam; without the seam its state is
-    unknown and a kit cannot be applied (fail closed, ADR-0041m).
+    unknown and a kit cannot be applied (fail closed, ADR-0059).
     """
     if image == common.OPENCODE_DEVENV_IMAGE:
         return []
@@ -273,7 +273,7 @@ def _apply_msb_kits(
 
     A kit that does not apply in full is a warning, as in Bash, unless it is the
     agent kit: without it the default image has no agent, so the create fails.
-    Provenance is recorded only when every kit applied (ADR-0038m §3).
+    Provenance is recorded only when every kit applied (ADR-0056 §3).
     """
     try:
         if provision_steps:
@@ -421,7 +421,7 @@ def _new_sbx_sandbox(
     # acq supplies its own base sandbox kit (its image + a plain bash workload) instead of
     # borrowing a built-in sbx agent kit. sbx's built-in agents are now v3 kits while acq's
     # translated mixins are v2, and sbx refuses to mix formats in one sandbox, so a create
-    # that named a built-in agent failed (ADR-0051m). The agents acq owns are ``shell``
+    # that named a built-in agent failed (ADR-0069). The agents acq owns are ``shell``
     # (the base workload itself) and ``opencode`` (its pinned kit installs it — on the
     # default image, and on top of a custom one); they use the base kit on every image so
     # the create stays all-v2. The create-only kit plan refuses unowned agents first.
@@ -688,7 +688,7 @@ def _reattach_workspace(
     The same host-authoritative checks as run-by-name apply: an unreadable or
     newer-schema record fails closed, and a sandbox whose recorded read-only
     trusted-config mount is missing or unconfirmed is refused (ADR-0035,
-    ADR-0041m). The launch directory is the recorded workspace, not the path typed
+    ADR-0059). The launch directory is the recorded workspace, not the path typed
     this time, because an older build may have recorded a different form (e.g. a
     symlink path). An absent record falls back to the typed path. Because the
     recorded workspace is the one mounted, it gets the same overlap refusal as
@@ -1395,7 +1395,7 @@ def run_recreate(parsed, emit_json: bool, backend: str) -> int:
     """``acq create --recreate NAME [--yes]`` — security-exception recreation.
 
     Recreates a sandbox that is missing the host-enforced read-only trusted-config
-    mount (ADR-0035, ADR-0041m). It is explicit and consent-gated: a non-interactive
+    mount (ADR-0035, ADR-0059). It is explicit and consent-gated: a non-interactive
     run without ``--yes`` refuses with ``consent_required`` (automation never infers
     consent). Host-held records (agent/workspace/image/ro_host_config) and secrets
     are preserved; only the guest filesystem is lost. Recreation is refused for a
@@ -1742,8 +1742,8 @@ def _run_run(parsed, emit_json: bool, backend: str) -> int:
 
     In ``--json`` mode the create/attach result is emitted as one JSON envelope on
     stdout, and the launched child's own output is routed to stderr so stdout
-    stays a single document (ADR-0038m §2). In interactive use the child inherits
-    stdio. The child's exit status is ``run``'s exit status (ADR-0038m §1).
+    stays a single document (ADR-0056 §2). In interactive use the child inherits
+    stdio. The child's exit status is ``run``'s exit status (ADR-0056 §1).
     """
     adapter = common._adapter(backend)
     target = parsed.target
@@ -2102,7 +2102,7 @@ _LIST_COMMAND = {"msb": "msb list", "sbx": "sbx ls"}
 def _ls_data(backend: str) -> dict | None:
     """The ``ls`` result data, or ``None`` when the backend could not list.
 
-    A failed listing is never read as "no sandboxes" (ADR-0038m drops
+    A failed listing is never read as "no sandboxes" (ADR-0056 drops
     inspection-failure-as-empty): either listing failing makes ``ls`` fail, so a
     failed running-state query cannot report every sandbox as stopped either.
     """
@@ -2280,7 +2280,7 @@ def _rm_locked(name: str, emit_json: bool, backend: str) -> int:
 
 
 # ---------------------------------------------------------------------------
-# start / restart (msb only; ADR-0017, ADR-0040m). Bash: the acq start/restart
+# start / restart (msb only; ADR-0017, ADR-0058). Bash: the acq start/restart
 # arms, acq_backend_start and acq_cli_kits_load.
 # ---------------------------------------------------------------------------
 
@@ -2393,7 +2393,7 @@ def _start_locked(command: str, name: str, emit_json: bool) -> int:
     Missing credentials are bound while stopped, after the host mount check.
     A contradictory guest probe removes newly added bindings before refusing
     the heal. Once the sandbox runs, every failure says so: it is not stopped
-    again, and an incomplete heal is never reported as success (ADR-0038m).
+    again, and an incomplete heal is never reported as success (ADR-0056).
     """
     record, exit_code = _start_record(command, name, emit_json)
     if exit_code is not None:

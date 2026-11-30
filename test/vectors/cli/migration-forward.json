@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/migration-forward",
-  "oracle": "ADR-0041m forward migration: a legacy v0 record migrates forward in place and the mutating verb then reads it (run re-attach succeeds with the migrated agent)",
+  "oracle": "ADR-0059 forward migration: a legacy v0 record migrates forward in place and the mutating verb then reads it (run re-attach succeeds with the migrated agent)",
   "tier": 1,
   "backend": null,
   "platform": "any",

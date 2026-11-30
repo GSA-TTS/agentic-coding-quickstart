@@ -4,7 +4,7 @@ Usage (from a vector's ``invoke.argv``)::
 
     {python} -I test/vectors/drivers/seeded-run.py STEPS {acq}
 
-ADR-0043m vectors are one CLI invocation with no fixtures, and the runners do
+ADR-0061 vectors are one CLI invocation with no fixtures, and the runners do
 not implement ``invoke.fixtures`` yet. A vector whose oracle needs a seeded acq
 secret store runs this driver instead (the deviation is recorded in the
 coverage manifest). ``STEPS`` is a JSON array of ``[ARGS, FEED_STDIN, EXPECTED_EXIT]``;

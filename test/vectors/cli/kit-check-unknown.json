@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-check-unknown",
-  "oracle": "ADR-0038m §2 kit check required data: sandbox/backend/local/applied refs and current/stale/unknown (unknown, no record)",
+  "oracle": "ADR-0056 §2 kit check required data: sandbox/backend/local/applied refs and current/stale/unknown (unknown, no record)",
   "tier": 1,
   "backend": null,
   "platform": "any",

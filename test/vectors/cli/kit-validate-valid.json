@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-validate-valid",
-  "oracle": "ADR-0038m §2 kit validate required data: validity + coded findings (a valid hybrid/v1 kit)",
+  "oracle": "ADR-0056 §2 kit validate required data: validity + coded findings (a valid hybrid/v1 kit)",
   "tier": 1,
   "backend": null,
   "platform": "any",

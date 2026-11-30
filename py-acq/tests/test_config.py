@@ -1,6 +1,6 @@
-"""Tier-2 tests for the ``config.yaml`` layer (ADR-0038m §config, ADR-0041m).
+"""Tier-2 tests for the ``config.yaml`` layer (ADR-0056 §config, ADR-0059).
 
-Non-contract evidence (ADR-0039m): these reach into ``acq_py.config`` directly
+Non-contract evidence (ADR-0057): these reach into ``acq_py.config`` directly
 and drive the CLI as a subprocess. The Bash and Python implementations share
 ``config.yaml``, so the parity tests at the end source the Bash reader/writer from
 ``acq.backends/common.sh`` and compare bytes.

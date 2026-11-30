@@ -1,6 +1,6 @@
 """Tier-2 tests for ``acq usai-rotate-api-key`` on msb and sbx (ADR-0012).
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` in-process against
+Non-contract evidence (ADR-0057): these drive ``cli.main`` in-process against
 the deterministic ``__stub__`` backends. Rotation is a store write plus a
 re-feed: the new key goes to the acq secret store, then to every running msb
 sandbox (``msb modify --secret``, value in the child's environment only) and to

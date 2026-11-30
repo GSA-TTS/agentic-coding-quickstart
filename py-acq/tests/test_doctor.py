@@ -1,6 +1,6 @@
 """Tier-2 implementation tests for the ``doctor`` command shape.
 
-Non-contract evidence (ADR-0039m): these reach into the package and the
+Non-contract evidence (ADR-0057): these reach into the package and the
 subprocess boundary, but the contract evidence lives in the vector corpus
 (``test/vectors/cli/doctor-*.json``). Here we assert the full per-check shape the
 vectors deliberately do not pin: every check carries a non-empty ``message``, and

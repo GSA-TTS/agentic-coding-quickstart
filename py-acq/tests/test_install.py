@@ -1,11 +1,11 @@
-"""Tier-2 tests for the acq v1 installer (``install.sh``), ADR-0042m.
+"""Tier-2 tests for the acq v1 installer (``install.sh``), ADR-0060.
 
 These drive the POSIX installer as a subprocess against a fully offline,
 generated fixture (a tiny release archive + ``SHA256SUMS``) and assert the
 fail-closed checksum / dry-run / consent behavior and the user-scope
 (no-elevation) guarantees.
 
-They are Tier-2 implementation detail (ADR-0039m): contract evidence is the
+They are Tier-2 implementation detail (ADR-0057): contract evidence is the
 language-neutral ``installer/*`` vectors under ``test/vectors/installer``, run by
 both the pytest and Bash runners — never these tests. They are skipped on hosts
 without a POSIX shell/toolchain. On Windows, where Git Bash supplies one,
@@ -51,7 +51,7 @@ supported_platform_only = pytest.mark.skipif(
 )
 
 
-# The archive's enumerated components (ADR-0042m), keyed by the name the installer
+# The archive's enumerated components (ADR-0060), keyed by the name the installer
 # reports in its fail-closed "missing" diagnostic.
 _COMPONENTS = {
     "launcher": ("acq", "#!/bin/sh\necho acq test launcher\n"),
@@ -219,7 +219,7 @@ def test_channel_python_offline_install_succeeds(tmp_path):
     assert _VERIFIED.search(proc.stdout.decode())
     assert not (_bin_dir(tmp_path) / "acq").exists()
     # The coexistence seam also links the Python implementation's distinct
-    # identity (ADR-0047m).
+    # identity (ADR-0065).
     assert (_bin_dir(tmp_path) / "acq-python").is_symlink()
 
 
@@ -243,7 +243,7 @@ def test_offline_install_succeeds(tmp_path):
     assert (_install_dir(tmp_path) / "py-acq" / "runtime" / "bin" / "python3").exists()
     assert not (_bin_dir(tmp_path) / "acq").exists()
     # The coexistence seam links the Python implementation's distinct identity
-    # (ADR-0047m): `acq-python` points at its OWN launcher, never an alias of
+    # (ADR-0065): `acq-python` points at its OWN launcher, never an alias of
     # `acq`. The two installed names must resolve to distinct files.
     assert (_bin_dir(tmp_path) / "acq-python").is_symlink()
     assert (_bin_dir(tmp_path) / "acq-python").resolve() == (_install_dir(tmp_path) / "acq-python").resolve()

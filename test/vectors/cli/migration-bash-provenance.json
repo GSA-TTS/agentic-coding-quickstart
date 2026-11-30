@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/migration-bash-provenance",
-  "oracle": "ADR-0041m forward migration of existing installs: a sandbox the Bash acq created (its provenance/<backend>/<name>.<cksum>.env record, written here byte-for-byte as Bash writes it) is imported by the first mutating verb's generation-2 migration step, so ls lists it with its recorded agent instead of dropping it",
+  "oracle": "ADR-0059 forward migration of existing installs: a sandbox the Bash acq created (its provenance/<backend>/<name>.<cksum>.env record, written here byte-for-byte as Bash writes it) is imported by the first mutating verb's generation-2 migration step, so ls lists it with its recorded agent instead of dropping it",
   "tier": 1,
   "backend": null,
   "platform": "any",

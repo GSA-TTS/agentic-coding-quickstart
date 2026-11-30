@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-not-found",
-  "oracle": "ADR-0038m §46 kit-source rm fails closed (kit_source_not_found) on an unregistered repository",
+  "oracle": "ADR-0056 §46 kit-source rm fails closed (kit_source_not_found) on an unregistered repository",
   "tier": 1,
   "backend": null,
   "platform": "any",

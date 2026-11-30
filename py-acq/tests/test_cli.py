@@ -1,6 +1,6 @@
 """Tier-2 implementation tests for the envelope and exit-code contract.
 
-These are non-contract evidence (ADR-0039m): they may reach into the package
+These are non-contract evidence (ADR-0057): they may reach into the package
 directly. Contract evidence lives only in the vector corpus (``test/vectors``).
 """
 
@@ -78,7 +78,7 @@ def test_version_json_subprocess():
 
 
 def test_version_reports_python_impl():
-    # ADR-0047m: version output marks the implementation so a bug report is
+    # ADR-0065: version output marks the implementation so a bug report is
     # unambiguous about which implementation produced it.
     proc = run_cli("version", "--json")
     assert proc.returncode == 0, proc.stderr

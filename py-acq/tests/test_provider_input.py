@@ -1,7 +1,7 @@
 """Tier-2 tests for provider inputs: destination pins, the pre-create credential
 gate, provider selection, materialisation safety and the attach-time key check.
 
-Non-contract evidence (ADR-0039m): these drive ``cli.main`` and the adapter
+Non-contract evidence (ADR-0057): these drive ``cli.main`` and the adapter
 in-process against the deterministic ``__stub__`` msb, recording every msb
 child so they prove what was (and was not) created or bound. A secret value is
 checked as a substring of every argv element and of all output. No provider is

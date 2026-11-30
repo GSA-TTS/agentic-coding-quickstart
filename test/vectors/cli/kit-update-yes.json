@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-update-yes",
-  "oracle": "ADR-0038m §3 / §46 kit update --yes reapplies the kit bundle in place and only then records applied_ref, so the sandbox reports current",
+  "oracle": "ADR-0056 §3 / §46 kit update --yes reapplies the kit bundle in place and only then records applied_ref, so the sandbox reports current",
   "tier": 1,
   "backend": null,
   "platform": "any",

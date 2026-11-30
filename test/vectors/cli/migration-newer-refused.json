@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/migration-newer-refused",
-  "oracle": "ADR-0041m fail-closed forward-only migration: a newer-schema record is refused with a stable code + remediation before any mutation",
+  "oracle": "ADR-0059 fail-closed forward-only migration: a newer-schema record is refused with a stable code + remediation before any mutation",
   "tier": 1,
   "backend": null,
   "platform": "any",

@@ -1,4 +1,4 @@
-"""Orchestrator-owned sandbox state records (ADR-0041m).
+"""Orchestrator-owned sandbox state records (ADR-0059).
 
 acq owns the migration of acq-hosted records; each durable record carries its own
 integer state-schema version as the FIRST field (``schema=N``, reusing the legacy
@@ -6,7 +6,7 @@ provenance ``schema=1``). This slice writes schema=1 records; the full forward-o
 migration machinery (generation marker, OS advisory lock, refusal of
 newer/unparseable records) lands with the state-migration slice.
 
-The record is host-authoritative (ADR-0040m §trust ownership, ADR-0035): acq
+The record is host-authoritative (ADR-0058 §trust ownership, ADR-0035): acq
 writes it on the host, keyed by backend + sandbox name, and never reads
 guest-writable state back to configure a sandbox. Backend-native state (the msb
 catalog) is never migrated or treated as authority here.
@@ -27,13 +27,13 @@ from pathlib import Path
 
 from . import userdirs
 
-# State-schema version of the records this slice writes (ADR-0041m). Distinct
+# State-schema version of the records this slice writes (ADR-0059). Distinct
 # from the structured-output ``schema_version`` in ``envelope.py``.
 STATE_SCHEMA = 1
 
 
 class StateSchemaError(Exception):
-    """A record carries a state-schema this reader cannot read (ADR-0041m).
+    """A record carries a state-schema this reader cannot read (ADR-0059).
 
     Raised for a newer-than-this-reader or non-integer schema, or an unparseable
     record. The reader refuses rather than misreads; a schema-less (legacy v0)
@@ -53,7 +53,7 @@ def state_dir() -> Path:
     """Resolve the acq state root (host-side).
 
     Precedence: ``ACQ_STATE_DIR``, else ``XDG_STATE_HOME``, else
-    ``$HOME/.local/state``, under an ``acq`` subdirectory (ADR-0041m:
+    ``$HOME/.local/state``, under an ``acq`` subdirectory (ADR-0059:
     orchestrator-owned records; the layout is not constrained by the legacy
     implementation).
 
@@ -120,7 +120,7 @@ def atomic_write_text(path: Path, data: str) -> None:
     The temp file gets a unique name in the target directory, so two writers of
     the same record (or of two records in one directory) never share a temp file,
     and a failed write removes its own temp file. A crash cannot leave a
-    half-written record (ADR-0041m atomic, non-destructive).
+    half-written record (ADR-0059 atomic, non-destructive).
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
@@ -199,7 +199,7 @@ def record_write(
 
     Call ONLY after the backend reports the sandbox created and exec-ready. The
     write is temp-file + fsync + rename so a crash cannot leave a half-written
-    record (ADR-0041m atomic, non-destructive). ``schema`` is the first field.
+    record (ADR-0059 atomic, non-destructive). ``schema`` is the first field.
     ``ro_host_config`` records that the create passed the ADR-0035 read-only
     trusted-config mount (host key ``ro-host-config``); it is preserved across the
     security-exception recreation so the sandbox keeps requiring the guarantee.
@@ -288,7 +288,7 @@ def _record_from_path(path: Path, *, strict: bool, label: str) -> dict | None:
                 f"this reader understands schema {STATE_SCHEMA}"
             )
         return None
-    # A record may declare a minimum reader schema (ADR-0041m): a reader below it
+    # A record may declare a minimum reader schema (ADR-0059): a reader below it
     # must refuse rather than misread, even though the record's own schema is one
     # this reader can parse.
     min_reader = doc.get("min_reader")
@@ -307,7 +307,7 @@ def record_read(backend: str, name: str) -> dict | None:
 
     Returns the record when its schema is ``STATE_SCHEMA``, or ``None`` when the
     record is absent or legacy v0. Raises :class:`StateSchemaError` for a
-    newer/unknown schema or unparseable content (ADR-0041m fail-closed).
+    newer/unknown schema or unparseable content (ADR-0059 fail-closed).
     """
     return _record_from_path(record_path(backend, name), strict=True, label=name)
 
@@ -324,7 +324,7 @@ def list_records(backend: str) -> list[dict]:
     """List every readable (schema ``STATE_SCHEMA``) record for a backend.
 
     Sorted by record path. Newer/unknown-schema and unparseable records are
-    skipped (ADR-0041m: read-only diagnostics may report ``unknown`` rather than
+    skipped (ADR-0059: read-only diagnostics may report ``unknown`` rather than
     misread); a schema-less legacy record is likewise skipped.
     """
     root = backend_dir(backend)

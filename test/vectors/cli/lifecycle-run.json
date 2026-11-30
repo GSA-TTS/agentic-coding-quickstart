@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-run",
-  "oracle": "ADR-0040m msb provision+exec capability: run creates (if missing) then launches the recorded agent (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
+  "oracle": "ADR-0058 msb provision+exec capability: run creates (if missing) then launches the recorded agent (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
   "tier": 1,
   "backend": null,
   "platform": "any",

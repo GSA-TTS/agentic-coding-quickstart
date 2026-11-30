@@ -1,4 +1,4 @@
-"""Security-exception gate + consent-gated recreation (ADR-0035, ADR-0041m).
+"""Security-exception gate + consent-gated recreation (ADR-0035, ADR-0059).
 
 ADR-0035 makes acq-trusted inputs (data *and* code) host-materialized and mounted
 read-only into the guest. A sandbox that is missing that host-enforced guarantee

@@ -33,7 +33,7 @@ reached solely through a pull request with the human as sole merge approver.
 
 The retained gates — required checks, adversarial review by a distinct
 non-authoring agent, and human oversight — and the exception classes, generic
-attribution, and cost/stop conditions are defined in ADR-0045m.
+attribution, and cost/stop conditions are defined in ADR-0063.
 
 ## Historical permission deltas
 
@@ -57,6 +57,8 @@ setup.
 ADRs could be recorded as `proposed` on a non-`main` branch, but the fork required
 acceptance before merging the associated change.
 
-Fork ADRs used an `m` suffix (e.g. `0038m`) to avoid upstream collisions.
-The current identifiers remain stable until maintainers approve the upstream
-mapping and evidence transition; this archive does not authorize renumbering.
+Fork ADRs used an `m` suffix to avoid upstream collisions. The subsequently
+approved numeric mapping is recorded in
+[the historical crosswalk](docs/adr/HISTORICAL-IDS.md); this archive did not
+authorize that transition and grants no current permissions. Evidence changes
+remain separately gated.

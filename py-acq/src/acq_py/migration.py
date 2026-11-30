@@ -1,4 +1,4 @@
-"""Tree-level forward-only state migration (ADR-0041m).
+"""Tree-level forward-only state migration (ADR-0059).
 
 The acq orchestrator owns migration of acq-hosted records; backend adapters never
 migrate acq state, and backend-native state is refused/delegated, never migrated.
@@ -25,7 +25,7 @@ All sandbox-state records live under the state root (``state.state_dir()``) as
 ``state_dir()/generation`` (no ``.json`` suffix) and the migration lock is
 ``state_dir()/migration.lock``, so neither is picked up by the record scan.
 
-This migration is **type-aware** (ADR-0041m): it only ever touches *sandbox-state*
+This migration is **type-aware** (ADR-0059): it only ever touches *sandbox-state*
 records (those under a backend directory). Kit-source / provenance / consent
 records live in sibling ``kit-sources/``, ``provenance/``, and ``kit-consent/``
 directories and carry their OWN ``KIT_SCHEMA`` number space; sandbox-state
@@ -96,7 +96,7 @@ SEED_ENV = "ACQ_STATE_SEED"
 
 
 class MigrationError(Exception):
-    """A forward migration failed closed (ADR-0041m).
+    """A forward migration failed closed (ADR-0059).
 
     ``code`` is a stable error token; ``path`` and ``step`` (when present) locate
     the failed record and the migration step that failed, so the remediation names
@@ -262,7 +262,7 @@ def iter_records() -> list[Path]:
     Only records under a backend directory (``state_dir()/<backend>/``) are
     sandbox state and therefore migratable here. Kit-source / provenance /
     consent records live in sibling directories with their own ``KIT_SCHEMA``
-    number space and are deliberately excluded (ADR-0041m type-awareness).
+    number space and are deliberately excluded (ADR-0059 type-awareness).
     """
     root = state_root()
     if not root.is_dir():
@@ -303,7 +303,7 @@ def _load_record(path: Path) -> dict:
 
     A JSON object without a ``schema`` key is legacy v0 (the tolerated case, to be
     migrated). Anything unparseable, a non-object, or carrying a ``min_reader``
-    above this reader is refused (fail closed, ADR-0041m).
+    above this reader is refused (fail closed, ADR-0059).
     """
     try:
         raw = path.read_text(encoding="utf-8")
@@ -365,7 +365,7 @@ def _record_schema(doc: dict, path: Path) -> int:
 def _verify(path: Path) -> None:
     """Read back a just-migrated record and refuse unless it parses correctly.
 
-    The migration is never reported successful unless this verifies (ADR-0041m):
+    The migration is never reported successful unless this verifies (ADR-0059):
     the record must be a JSON object whose FIRST field is ``schema`` with the
     target value.
     """
@@ -398,7 +398,7 @@ def _verify(path: Path) -> None:
 
 
 def _atomic_migrate(path: Path, new_doc: dict, old_schema: int) -> None:
-    """Migrate one record atomically and non-destructively (ADR-0041m).
+    """Migrate one record atomically and non-destructively (ADR-0059).
 
     The prior record is **copied** to ``<name>.bak.<old_schema>`` — ``path`` keeps
     holding the valid old record — then the new record is written to a temp file,

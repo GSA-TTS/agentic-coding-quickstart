@@ -1,11 +1,11 @@
-"""``acq doctor`` check assembly (ADR-0038m §doctor).
+"""``acq doctor`` check assembly (ADR-0056 §doctor).
 
 ``doctor`` reports an overall ``status`` and a list of checks, each carrying a
 stable ``id``, a per-check ``status``, a human ``message``, and an optional
 ``remediation``. The compatibility contract fixes the *shape* — overall status
 plus per-check id/status/message/remediation, stable IDs, actionable
 remediation — but not the concrete list of checks; that inventory grows as the
-backend adapters land (ADR-0040m ``doctor``).
+backend adapters land (ADR-0058 ``doctor``).
 
 Status vocabulary (stable tokens, one scale for both overall and per-check):
     * ``pass`` — healthy
@@ -36,7 +36,7 @@ FAIL = "fail"
 def runtime_check() -> dict:
     """Report whether acq can resolve the runtime it executes subprocesses with.
 
-    Valid resolution records the supplier (ADR-0042m). An invalid explicit
+    Valid resolution records the supplier (ADR-0060). An invalid explicit
     ACQ_RUNTIME fails the check instead of falling back to another interpreter.
     """
     try:
@@ -107,7 +107,7 @@ def doctor_checks(active: str | None = None) -> list[dict]:
 
 
 def bash_import_check() -> dict:
-    """Report an import of the Bash acq's state that ran and is not finished (ADR-0041m).
+    """Report an import of the Bash acq's state that ran and is not finished (ADR-0059).
 
     A pending part is retried on every mutating command, but its warnings are
     printed only when they change, so after the first time nothing says the
@@ -162,7 +162,7 @@ def persisted_backend_check() -> dict:
 
 
 def state_check() -> dict:
-    """Report state-tree migration health (read-only; ADR-0041m).
+    """Report state-tree migration health (read-only; ADR-0059).
 
     ``doctor`` is a diagnostic and does NOT migrate: it reports the current tree
     state so a newer/unparseable record is surfaced (``fail``) and a legacy v0
@@ -227,6 +227,6 @@ def overall_status(checks: list[dict]) -> str:
 
 
 def doctor_data(active: str | None = None) -> dict:
-    """Assemble the ``doctor`` command's required result data (ADR-0038m)."""
+    """Assemble the ``doctor`` command's required result data (ADR-0056)."""
     checks = doctor_checks(active)
     return {"status": overall_status(checks), "checks": checks}

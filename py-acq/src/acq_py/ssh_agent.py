@@ -869,7 +869,7 @@ def ensure_forward(name: str) -> str | None:
     route = _route_state(flat)
     if route == ROUTE_UNKNOWN:
         # Bash appends msb's own stderr here; acq-py never surfaces raw backend
-        # text (ADR-0040m), so the warning names the failed call only.
+        # text (ADR-0058), so the warning names the failed call only.
         _say(f"acq(msb): warning: could not verify the ssh-agent --vsock route for '{name}' (msb inspect failed); "
              "continuing without ssh-agent forwarding for this run.")
         return None

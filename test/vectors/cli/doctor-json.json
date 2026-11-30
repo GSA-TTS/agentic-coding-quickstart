@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/doctor-json",
-  "oracle": "ADR-0038m \u00a72 structured output success envelope for doctor: overall status and per-check id/status",
+  "oracle": "ADR-0056 \u00a72 structured output success envelope for doctor: overall status and per-check id/status",
   "tier": 1,
   "backend": null,
   "platform": "any",

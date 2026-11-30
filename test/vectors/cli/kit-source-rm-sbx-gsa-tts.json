@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-sbx-gsa-tts",
-  "oracle": "ADR-0040m sbx kit_source_revoked: removing a team source under the control plane's owner keeps github.com/GSA-TTS/ in sbx's kit.allowedSources, because the pinned control-plane kits are fetched from it (the stub refuses every settings write, so any revocation attempt fails the command)",
+  "oracle": "ADR-0058 sbx kit_source_revoked: removing a team source under the control plane's owner keeps github.com/GSA-TTS/ in sbx's kit.allowedSources, because the pinned control-plane kits are fetched from it (the stub refuses every settings write, so any revocation attempt fails the command)",
   "tier": 1,
   "backend": null,
   "platform": "any",
