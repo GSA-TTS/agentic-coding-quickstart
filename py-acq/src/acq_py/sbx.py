@@ -47,6 +47,7 @@ from . import (
     lock,
     provider_creds,
     secretstore,
+    state,
     timeouts,
 )
 from .secretstore import Scope
@@ -776,21 +777,21 @@ def _env_name_ok(name: object) -> bool:
 def _provider_binding(service: str) -> tuple[str, str] | None:
     """``(hosts, key_env)`` a provider binds to (Bash ``_acq_service_hosts_env``).
 
-    Read from acq's credential-bindings registry (every pinned host,
-    comma-joined), falling back to the shipped usai trust anchor. A malformed
-    registry fails closed rather than binding a credential to a guessed host.
+    The explicit env pin wins over the strict per-provider record (every host,
+    comma-joined). Only genuine absence permits the shipped usai trust anchor;
+    unreadable or malformed pins must not choose a default destination.
     """
     try:
-        bindings = provider_creds.list_bindings()
-    except (ValueError, OSError) as exc:
+        binding = next((b for b in reversed(provider_creds._env_bindings()) if b["provider"] == service), None)
+        if binding is None:
+            binding = provider_creds.get_binding(service)
+    except (ValueError, OSError, state.StateSchemaError) as exc:
         raise SbxError(
             errors.VALIDATION_FAILED,
             "the provider-credential bindings cannot be read",
-            f"fix {provider_creds.BINDINGS_ENV} (or unset it) and retry",
+            f"repair the stored pin or {provider_creds.BINDINGS_ENV} and retry; nothing was bound",
         ) from exc
-    for binding in bindings:
-        if binding.get("provider") != service:
-            continue
+    if binding is not None:
         hosts, key_env = binding.get("hosts"), binding.get("key_env")
         if (
             not isinstance(hosts, list) or not hosts or not _env_name_ok(key_env)
@@ -1306,7 +1307,11 @@ def _rotate_route() -> tuple[list[str], str]:
     meta = secretstore.meta_resolve_exact(service, None)
     if meta is not None and meta.host and meta.env:
         return meta.host.split(","), meta.env
-    hosts, env = _provider_binding(service) or (provider_creds.USAI_PROVIDER_HOST, provider_creds.USAI_PROVIDER_KEY_ENV)
+    binding = _provider_binding(service)
+    if binding is None:
+        raise SbxError(errors.VALIDATION_FAILED, "the USAi provider has no destination pin",
+                       "pin the provider explicitly before rotating; nothing was bound")
+    hosts, env = binding
     return hosts.split(","), env
 
 
