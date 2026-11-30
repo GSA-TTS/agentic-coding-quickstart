@@ -143,3 +143,37 @@ The independent reconciliation pass confirms `acq` and `acq-python` equal the
 incoming integration versions after numeric ID substitution, and the README
 equals the incoming support/qualification text after the same substitution.
 All 18 renamed statuses and bodies and the immutable ledger remain unchanged.
+
+## Current-base schema reconciliation
+
+The coordinator authorized a further signed merge after the persisted-schema
+fix merged into the integration candidate. Clean `ee0e1b8c` was preserved;
+direct fetch verified remote Python head
+`fc8c976f4e04a8d2c1cdc60f788b965d084fd517`. Its ancestry includes merge commit
+`f42d7da54dec86b7e1ca7bdd0193605bc570908d`, whose second parent is fetched
+upstream main `a9267a4f1b55aa208b8dfe2cef7fb10df16e1287`. No rebase or history
+replacement was used.
+
+The incoming change touches seven schema-related source files and adds
+`test_persisted_versions.py`. The only content conflict is a `config_schema()`
+docstring: retain the incoming unsupported/malformed/conflicting-marker wording
+rather than the old newer-marker-only description. Every one of the eight files
+was independently compared with the incoming revision after the exact numeric
+identifier transform; all match byte-for-byte as text. Thus schema behavior and
+tests are retained, not recreated or weakened. The ledger is byte-identical to
+the original base, and no ADR body or status changed during this merge.
+
+| Focused post-resolution check | Observed result |
+|---|---|
+| Pinned pytest: `test_persisted_versions.py test_config.py test_migration.py test_adr_numeric.py` | PASS: 250 tests in 35.48 seconds. Initial command included nonexistent `test_state.py`, ran no tests, and was corrected to the actual files. |
+| Evaluator offline suite | PASS: 33 tests. |
+| Exact eight-file incoming comparison | PASS: only numeric ID substitutions relative to `fc8c976f`, including the conflict resolution. |
+| ADR local links/frontmatter and complete-consumer tests | PASS. |
+| Ruff source/new ADR test, compileall, pinned Markdownlint | PASS. |
+| Intended executable modes and diff whitespace | PASS: 37 executable entries, no whitespace diagnostics. |
+| Gitleaks 8.30.1, redacted merge diff | PASS: no leaks found, approximately 24 KB scanned. |
+
+The completed full suite was not duplicated for this reference reconciliation.
+No new reservation, dependency, release gate, default route, status promotion or
+evidence rewrite was introduced. Publication of the existing branch remains
+with the coordinator; workflow-comment changes may require a host token.

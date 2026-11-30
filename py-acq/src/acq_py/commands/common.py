@@ -136,10 +136,13 @@ def _operational_failure(
 def with_recorded_selection(command: str, backend: str, name: str, emit_json: bool, body: Callable[[], int]) -> int:
     """Run ``body`` under the provider selection ``name`` was created with
     (:func:`kits.recorded_provider_selection`), as start, recreate and ``kit
-    update`` must. An unreadable recorded value fails closed before anything
+    update`` must. Kit refs are validated here too, before restart can stop a
+    guest or recreate can remove it. An unreadable recorded value fails closed before anything
     runs, as Bash ``acq_provider_selection_load`` does."""
     scope = contextlib.ExitStack()
     try:
+        from .. import legacy_bash
+        legacy_bash.read_cli_kits(backend, name)
         scope.enter_context(kits.recorded_provider_selection(backend, name))
     except kits.ProviderSelectionError as exc:
         return _operational_failure(

@@ -1701,6 +1701,7 @@ def _run_prepare_locked(
     if clone:
         # Create-time only (ADR-0027): a re-attach does not re-mount.
         print(CLONE_REATTACH_NOTE.format(name=name), file=sys.stderr)
+    kit_msb.cli_kits_read(name, backend=backend)  # validate persisted refs before reattach/heal changes
     found, exit_code = _reattach_workspace(backend, name, workspace, emit_json)
     if found is None:
         return None, exit_code
@@ -1852,6 +1853,7 @@ def _by_name_locked(backend: str, target: str, emit_json: bool) -> tuple[dict | 
     never launch a bare ``/bin/sh -l`` without a workspace.
     """
     try:
+        kit_msb.cli_kits_read(target, backend=backend)
         record = state.record_read(backend, target)
     except state.StateSchemaError as exc:
         return None, common._operational_failure(

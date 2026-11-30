@@ -64,7 +64,7 @@ SEED_ENV = "ACQ_CONFIG_SEED"
 # A flat ``schema:`` key: column 0, a single integer token, optional trailing
 # comment. Nested/indented keys and ``schema_version:`` are deliberately NOT
 # matched — this marker is the flat top-level key, not the result-schema version.
-_SCHEMA_LINE_RE = re.compile(r"^schema:\s*([0-9]+)\s*(?:#.*)?$")
+_SCHEMA_LINE_RE = re.compile(r"^schema[ \t]*:\s*([0-9]+)\s*(?:#.*)?$")
 
 # Key names the Bash reader/writer accept; anything else is refused so a key can
 # never smuggle regex syntax into the line match.
@@ -164,7 +164,7 @@ def config_lock() -> Iterator[None]:
 class ConfigSchemaError(Exception):
     """``config.yaml`` carries a schema this reader cannot read (ADR-0059).
 
-    Raised for a newer-than-this-reader marker. A schema-less (legacy v0) config
+    Raised for an unsupported, malformed or conflicting marker. A schema-less (legacy v0) config
     is the one tolerated case and is migrated forward rather than misread.
     """
 
@@ -291,22 +291,30 @@ def config_schema() -> int | None:
     """The flat ``schema`` marker: its value, :data:`LEGACY_SCHEMA` for an existing
     file with no marker, or ``None`` when there is no config file.
 
-    Raises :class:`ConfigSchemaError` for a newer marker (fail-closed, ADR-0059).
+    Raises :class:`ConfigSchemaError` for unsupported or malformed markers.
+    Every top-level marker is checked; duplicate supported values are tolerated,
+    but a valid first marker never hides a later conflicting or malformed one.
     """
     raw = _read_bytes()
     if raw is None:
         return None
+    found = LEGACY_SCHEMA
     for line in _lines(raw):
+        if not _key_pattern("schema").match(line):
+            continue
         match = _SCHEMA_LINE_RE.match(line.decode("utf-8", "surrogateescape"))
-        if match:
+        if match is None:
+            raise ConfigSchemaError("config.yaml carries a malformed schema marker")
+        try:
             value = int(match.group(1))
-            if value != CONFIG_SCHEMA:
-                raise ConfigSchemaError(
-                    f"config.yaml carries schema {value}; this reader understands "
-                    f"schema {CONFIG_SCHEMA}"
-                )
-            return value
-    return LEGACY_SCHEMA
+        except ValueError:
+            raise ConfigSchemaError("config.yaml carries a malformed schema marker") from None
+        if value != CONFIG_SCHEMA:
+            raise ConfigSchemaError(
+                f"config.yaml carries schema {value}; this reader understands schema {CONFIG_SCHEMA}"
+            )
+        found = value
+    return found
 
 
 # ---------------------------------------------------------------------------
@@ -472,11 +480,12 @@ def migrate_config() -> str:
 def _migrate_config_locked() -> str:
     path = config_path()
     backup = path.with_name(path.name + ".bak.0")
-    _remove_stale_temps(path)
     raw = _read_bytes()
     if raw is None:
         return "none"
-    if config_schema() == CONFIG_SCHEMA:
+    schema = config_schema()
+    _remove_stale_temps(path)
+    if schema == CONFIG_SCHEMA:
         _remove_leftover_backup(backup)
         return "none"
 

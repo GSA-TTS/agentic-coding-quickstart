@@ -138,26 +138,54 @@ def lock_path() -> Path:
 
 def read_generation() -> int:
     """Return the highest generation the marker declares fully applied (0 if none)."""
-    try:
-        raw = generation_path().read_text(encoding="utf-8")
-    except OSError:
-        return 0
-    try:
-        doc = json.loads(raw)
-    except json.JSONDecodeError:
-        return 0
-    if not isinstance(doc, dict):
-        return 0
-    gen = doc.get("generation")
-    return gen if isinstance(gen, int) and not isinstance(gen, bool) else 0
+    return _read_marker().get("generation", 0)
 
 
 def _read_marker() -> dict:
+    path = generation_path()
     try:
-        doc = json.loads(generation_path().read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return {}
-    return doc if isinstance(doc, dict) else {}
+        doc = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_marker_object)
+    except FileNotFoundError:
+        if not os.path.lexists(path):
+            return {}
+        raise _marker_error(path) from None
+    except (OSError, ValueError):
+        raise _marker_error(path) from None
+    if not isinstance(doc, dict):
+        raise _marker_error(path)
+    schema, gen = doc.get("schema"), doc.get("generation")
+    if (type(schema) is not int or schema != state.STATE_SCHEMA
+            or type(gen) is not int or not 0 <= gen <= TARGET_GENERATION):
+        raise _marker_error(path)
+    done = doc.get("bash_import_done", [])
+    valid_marks = {*_IMPORT_PARTS, *(f"sandboxes:{backend}" for backend in backends.BACKENDS)}
+    if not isinstance(done, list) or any(not isinstance(part, str) or part not in valid_marks for part in done):
+        raise _marker_error(path)
+    if gen < RECORDS_GENERATION and any(key.startswith("bash_import_") for key in doc):
+        raise _marker_error(path)  # a generation-0 reset would discard completed import history
+    if ("bash_import_warned" in doc and not isinstance(doc["bash_import_warned"], str)
+            or "bash_import_warnings" in doc and (not isinstance(doc["bash_import_warnings"], list)
+                or any(not isinstance(w, str) for w in doc["bash_import_warnings"]))):
+        raise _marker_error(path)
+    return doc
+
+
+def _marker_object(pairs: list[tuple[str, object]]) -> dict:
+    doc: dict = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError("duplicate checkpoint field")
+        doc[key] = value
+    return doc
+
+
+def _marker_error(path: Path) -> MigrationError:
+    return MigrationError(
+        errors.STATE_SCHEMA_UNSUPPORTED,
+        f"migration checkpoint {str(path)!r} is unreadable or carries an unsupported schema or generation",
+        "restore a valid checkpoint from backup; do not delete it or reset completed Bash import history",
+        path=str(path),
+    )
 
 
 def read_import_done() -> set[str]:
@@ -688,10 +716,11 @@ def migrate_tree() -> None:
     """
     try:
         with lock.exclusive_lock(lock_path()):
+            generation = read_generation()  # refuse invalid history before any config or record changes
             _seed_records()  # materialize the test seams inside the critical section
             config.seed_config()
             config.migrate_config()  # independent of the generation marker
-            _migrate_generations(read_generation())
+            _migrate_generations(generation)
     except lock.MigrationLockTimeout as exc:
         raise MigrationError(
             errors.MIGRATION_LOCKED,
