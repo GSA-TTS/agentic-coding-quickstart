@@ -210,10 +210,14 @@ def _scope_path(backend: str, sandbox: str) -> Path:
 
 
 def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
-    """Read one schema-versioned record (mirrors ``state._record_from_path``)."""
+    """Read one schema-versioned record; strict reads distinguish failure from absence."""
     try:
         raw = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except OSError:
+        if strict:
+            raise  # an unreadable destination pin is not permission to use the default
         return None
     try:
         doc = json.loads(raw)
@@ -303,7 +307,7 @@ def import_binding(provider: str, key_env: str, hosts: list[str]) -> bool:
 
 
 def get_binding(provider: str) -> dict | None:
-    """Read one binding (strict). Raises on newer/unparseable.
+    """Read one binding (strict). Raises on unreadable/newer/unparseable.
 
     Honors the ``ACQ_PROVIDER_CREDENTIAL_SEED`` seam first so a single-invocation
     contract vector can exercise ``rm`` against a pre-seeded config-layer binding.

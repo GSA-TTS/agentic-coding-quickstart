@@ -1322,7 +1322,7 @@ def service_binding(service: str, sandbox: str | None = None) -> SecretBinding |
         except ValueError as exc:
             raise _unsafe_credential_env(service) from exc
         except (OSError, state.StateSchemaError):
-            pin = None  # preserve the existing unreadable-pin resolver contract
+            return None  # a failed pin read must not be retried as default-destination absence
         key = pin.get("key_env") if pin is not None else None
         if isinstance(key, str) and not provider_creds.key_env_ok(key):
             raise _unsafe_credential_env(service)
