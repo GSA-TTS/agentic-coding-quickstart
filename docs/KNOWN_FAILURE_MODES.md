@@ -12,7 +12,7 @@ keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 
 This document captures real-world failure patterns when using Docker SBX + USAi + agent frameworks. If you're hitting something weird, it's probably in here.
 
-### Tracked compatibility follow-up: discovery opt-out during forward migration
+## Tracked compatibility follow-up: discovery opt-out during forward migration
 
 The Bash-to-Python forward importer skips the control-plane source and interprets
 `kit_sources: none` as an empty registry. It does not currently carry the Bash
