@@ -845,8 +845,20 @@ _acq_exec_python() {
     echo "acq: ACQ_RUNTIME must be an absolute path to a Python interpreter, got $(acq_quote_value "$ACQ_RUNTIME")" >&2
     exit 1
   fi
+  if [ -n "${ACQ_RUNTIME:-}" ]; then
+    if [ ! -f "$ACQ_RUNTIME" ]; then
+      printf '%s\n' "acq: ACQ_RUNTIME does not name an existing file: $(acq_quote_value "$ACQ_RUNTIME")" >&2
+      printf '%s\n' "     set ACQ_RUNTIME to an existing Python executable, or unset ACQ_RUNTIME to use runtime discovery" >&2
+      exit 1
+    fi
+    if [ ! -x "$ACQ_RUNTIME" ]; then
+      printf '%s\n' "acq: ACQ_RUNTIME is not executable: $(acq_quote_value "$ACQ_RUNTIME")" >&2
+      printf '%s\n' "     set ACQ_RUNTIME to an existing Python executable, or unset ACQ_RUNTIME to use runtime discovery" >&2
+      exit 1
+    fi
+  fi
   local _py=""
-  if [ -n "${ACQ_RUNTIME:-}" ] && [ -x "${ACQ_RUNTIME}" ]; then
+  if [ -n "${ACQ_RUNTIME:-}" ]; then
     _py="${ACQ_RUNTIME}"
   elif [ -x "${ACQ_SCRIPT_DIR}/py-acq/runtime/bin/python3" ]; then
     _py="${ACQ_SCRIPT_DIR}/py-acq/runtime/bin/python3"

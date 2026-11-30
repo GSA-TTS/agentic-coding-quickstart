@@ -95,3 +95,51 @@ before claiming final acceptance.
 
 Rollback is a reviewed revert of the numeric-transition commits, restoring the
 prior filenames and consumers together. It does not undo or alter evidence.
+
+## Authorized dependency completion and signed integration reconciliation
+
+After the initial handoff, the coordinator authorized pinned test dependency
+setup and reconciliation with the two merged integration follow-ups. Direct
+GitHub reads and fetch established integration head `e112e360`: its only changes
+since `c72cb1d7` are the explicit POSIX runtime-override fix and the Python README
+qualification/support clarification. Neither introduces an ADR reservation.
+This is a merge of separately reviewed work, not new runtime design by the
+numeric transition. The README conflict retains the incoming qualification
+wording and substitutes canonical numeric references. No status or ledger edit
+was required.
+
+The Python tools were installed from `py-acq/requirements-quality.txt` using
+`--require-hashes --no-deps --only-binary :all:`. `pip check` reports no broken
+requirements; pytest is 9.2.0 and coverage is 7.17.0. The test environment is
+outside the checkout at `/tmp/opencode/741-adr-numeric-quality`. Its initial
+project-local location caused Markdown traversal to reject the interpreter
+symlink; relocation emitted filesystem attribute I/O errors. The original
+directory is absent, imports and `pip check` succeed, and actual test execution
+below validates the tools used. No lint exclusions or repository dependencies
+were changed.
+
+Pinned Node dependencies were installed with
+`npm ci --prefix .github/linters --ignore-scripts --no-audit --no-fund`; no package
+scripts execute during setup. The three Bats submodules were initialized at
+their existing recorded commits. No pin or submodule commit changed.
+
+| Completion check | Observed result |
+|---|---|
+| Pinned pytest on `test_coverage_shards.py` | PASS: 35 tests. This file contained all 14 failures and 18 setup errors in the earlier full run. |
+| Pinned pytest on coverage shards, numeric ADRs, incoming POSIX runtime overrides, release workflows and line endings | PASS: 260 tests after merge reconciliation. |
+| Evaluator offline unittest suite | PASS: 33 tests after reconciliation. |
+| `npm run lint:md` | PASS with pinned Markdownlint 0.41.1 after relocation; no diagnostics. |
+| `npm audit --prefix .github/linters --omit=dev --audit-level=high` | PASS: zero vulnerabilities. |
+| Bats `01-test-runner.bats` and `172-pytest-sharded-runner.bats` | PASS: 23 tests. The initial attempted filename `160-vector-runner.bats` did not exist; corrected to actual runner files. |
+| `bash -n acq acq-python` | PASS. |
+| ShellCheck on `acq acq-python` | Two SC2034 warnings at acq lines 71–72. Both reproduce exactly on fetched integration head `e112e360`; unchanged by numeric transition/reconciliation. No suppression or out-of-scope fix. |
+
+No repeated full Python run was performed solely to replace its historical
+report. The dependency-corrected consumer checks above are separate results,
+not a fabricated full-suite pass. Hosted/native/live acceptance remains the
+coordinator's integration gate; workflow-comment edits may need a host push.
+
+The independent reconciliation pass confirms `acq` and `acq-python` equal the
+incoming integration versions after numeric ID substitution, and the README
+equals the incoming support/qualification text after the same substitution.
+All 18 renamed statuses and bodies and the immutable ledger remain unchanged.

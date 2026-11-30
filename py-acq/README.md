@@ -3,7 +3,7 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-11-29"
+last_updated: "2026-11-30"
 ---
 
 # acq-py — Python implementation of acq v1
@@ -15,9 +15,14 @@ Some intentional security and UX differences from Bash are documented; for
 example, a kit outside the pinned built-in bundle is applied only when its ref
 is pinned to a full commit, and a local kit directory is copied into acq's
 private cache and checked there before it is applied. ADR-0065 and ADR-0066
-record the remaining non-CLI behavioural differences and the Tier-3
-qualification state across platforms (`msb/linux-x86_64` is currently
-Tier-3-qualified; remaining cells await host re-qualification). On macOS and
+record the remaining non-CLI behavioural differences and historical platform
+qualification evidence, not a current Tier-3 verdict. A historical
+`msb/linux-x86_64` pass does not establish qualification at the current revision:
+evidence can be invalidated by source changes, age or backend-version changes.
+For the evaluated status, run `python3 -m qualification.gate check` from the
+repository root and consult the current `Tier-3 release gate` CI result; see
+[qualification](../docs/howto/qualification.md). A waiver is not a qualified
+pass, and this README makes no current platform-pass claim. On macOS and
 Linux and ordinary Windows `acq` stay Bash-default during M1 (`ACQ_IMPL` unset
 or empty). On Windows, `ACQ_IMPL=python` or the preview-named `acq-python`
 launchers select this implementation with the managed runtime the archive
@@ -25,6 +30,30 @@ bundles; `ACQ_RUNTIME` names another interpreter (see
 [`docs/howto/acq.md`](../docs/howto/acq.md#which-implementation-runs-on-windows)).
 
 > AI-assisted; owner: Bret Mogilefsky.
+
+## Support boundaries
+
+* **Python SBX fresh creation supports the owned `shell` and `opencode` paths.**
+  They use acq's v2 base kit and translated mixins. Other agents (including
+  `claude` and `codex`) are refused before `sbx create`: their floating built-in
+  v3 bases cannot compose with those mixins. A custom image, extra kit or CLI
+  downgrade does not bypass that refusal. Existing-sandbox reattach is unchanged.
+  This is an implementation boundary, not a live qualification claim; see
+  [backend support](../docs/BACKEND_GUIDE.md#known-limitations) and
+  [the owned SBX base-kit decision](../docs/adr/0069-sbx-base-kit-is-acq-owned.md).
+* **MSB does not install an unbundled agent for you.** Use an image that already
+  supplies that agent; selecting MSB alone is not an agent-installation remedy.
+* **Legacy/Unicode support is limited, not unrestricted parity.** Updated Bash
+  and Python refuse non-ASCII sandbox mutations before target locks or writes.
+  Global credential operations that enumerate candidate sandboxes refuse an
+  ambiguous candidate set rather than partially processing it. Existing ASCII
+  behavior remains supported. Legacy path spellings are retained: there is no
+  automatic key migration, alias rename, generation relocation or recreation.
+  Read-only diagnostics retain their existing unknown/missing reports; exhaustive
+  Unicode state lookup is not claimed. This is not a blanket ban on Unicode
+  workspace paths. See
+  [the limited legacy transition](../docs/adr/0071-quiescent-byte-key-transition.md)
+  for the operation-specific boundaries and operator-managed maintenance policy.
 
 ## Layout decision and coexistence plan
 
