@@ -4,7 +4,7 @@ description: "Approved Python preview decisions, with Bash remaining the default
 status: approved
 tier: 2
 date: 2026-11-25
-last_updated: "2026-11-26"
+last_updated: "2026-11-30"
 decision_makers: ["Peter (repository admin)", "Bret Mogilefsky", "William Zujkowski"]
 category: deployment
 nist_controls: ["CM-3", "CM-5", "SA-11", "SI-7", "SR-3", "AC-6"]
@@ -63,6 +63,27 @@ archive file only when it exactly matches the incoming pinned asset; otherwise i
 fails closed. Backout removes only the proven `acq-python` public command and
 preserves the preview tree, modified and unknown content, and shared
 configuration. Native acceptance remains a separate qualification requirement.
+
+POSIX reinstall preserves unknown entries but excludes the reserved
+`.acq-python-preview-files` and `.acq-python-preview-receipt` basenames from
+the prior tree. Generated replacements are linked from fresh private staged
+files with non-replacing `ln` publication, rather than copied over preserved
+entries. This avoids opening preserved symlink or hardlink targets; a reserved
+basename inserted before publication fails closed, including a directory.
+Receipt-symlink refusal and existing archive/runtime validation remain unchanged.
+The alternative of unlinking then copying leaves a replacement race. Private
+staging protects against other users, not malicious processes running as the
+installing user: this does not promise immutable directory ancestry or a snapshot
+of concurrent same-user edits. Offline regression and guard-mutation evidence
+live in `py-acq/tests/test_preview_metadata.py`; native POSIX qualification is
+still separate.
+
+POSIX archive-file enumeration is checked before validation; collision checks
+run in the installer shell, not a pipeline subshell. This preserves the same
+rejection rules while ensuring that Bash 3.2 invoked as `sh` aborts before
+publication when an existing file differs from the incoming asset. The checked
+file list is reused for inventory generation. Regression and pipeline-mutation
+evidence live in `py-acq/tests/test_preview_collision.py`.
 
 Windows updates never recursively copy the mutable prior preview tree. The
 trusted staged archive is published using a sibling-directory Win32

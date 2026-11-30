@@ -2351,7 +2351,12 @@ if [ -d "$INSTALL_DIR/py-acq/runtime" ]; then
       || die "existing preview runtime contains unsupported links"
   done < "$tmpdir/existing-runtime-links"
 fi
-find "$staging" -type f -print | while IFS= read -r file; do
+# Keep validation in this shell: Bash 3.2 invoked as sh does not reliably abort
+# the parent when die exits a pipeline's while-loop subshell. Capture find's
+# status separately as well; a failed enumeration must not bypass validation.
+find "$staging" -type f -print > "$tmpdir/preview-archive-files" \
+  || die "could not enumerate preview archive files"
+while IFS= read -r file; do
   rel="${file#"$staging"/}"
   case "$rel" in *[!A-Za-z0-9_./+-]*|*../*) die "invalid preview archive filename" ;; esac
   case "$rel" in .acq-python-preview-*) die "archive contains reserved preview receipt" ;; esac
@@ -2362,7 +2367,7 @@ find "$staging" -type f -print | while IFS= read -r file; do
       || die "non-identical existing preview file: $rel"
   fi
   if [ -d "$INSTALL_DIR/$rel" ]; then die "preview archive file collides with a directory: $rel"; fi
-done
+done < "$tmpdir/preview-archive-files"
 for entry in "$staging"/* "$staging"/.[!.]* "$staging"/..?*; do
   { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
   name="${entry##*/}"
@@ -2372,10 +2377,10 @@ for entry in "$staging"/* "$staging"/.[!.]* "$staging"/..?*; do
     fi
   fi
 done
-find "$staging" -type f -print | while IFS= read -r file; do
+while IFS= read -r file; do
   rel="${file#"$staging"/}"
   printf '%s %s\n' "$(sha256_of "$file")" "$rel"
-done > "$tmpdir/preview-files"
+done < "$tmpdir/preview-archive-files" > "$tmpdir/preview-files"
 while IFS= read -r link; do
   link_rel="${link#"$staging"/}"
   link_target="$(readlink "$link")" || die "could not read preview runtime link"
@@ -2392,10 +2397,23 @@ done < "$tmpdir/preview-links" >> "$tmpdir/preview-files"
 publish="$stage_root/publish"
 [ -n "$stage_root" ] || die "preview publication requires same-filesystem staging"
 mkdir "$publish" || die "could not create preview publication staging"
-if [ -d "$INSTALL_DIR" ]; then cp -R "$INSTALL_DIR/." "$publish/" || die "could not preserve existing preview tree"; fi
+if [ -d "$INSTALL_DIR" ]; then
+  for entry in "$INSTALL_DIR"/* "$INSTALL_DIR"/.[!.]* "$INSTALL_DIR"/..?*; do
+    { [ -e "$entry" ] || [ -L "$entry" ]; } || continue
+    case "${entry##*/}" in .acq-python-preview-files|.acq-python-preview-receipt) continue ;; esac
+    cp -R "$entry" "$publish/" || die "could not preserve existing preview tree"
+  done
+fi
 cp -R "$staging/." "$publish/" || die "could not merge preview archive into publication tree"
-cp "$tmpdir/preview-files" "$publish/.acq-python-preview-files" || die "could not write preview file inventory"
-cp "$tmpdir/preview-receipt" "$publish/.acq-python-preview-receipt" || die "could not write preview receipt"
+# Reserved metadata is generated, never preserved. Link fresh private files into
+# the publication directory with no replacement: unlike cp/redirection, ln fails
+# if a raced-in basename exists, without opening a symlink or hardlink target.
+# The directory operand also avoids treating a raced-in metadata directory as the
+# destination directory. Both private directories share the staging filesystem.
+mv "$tmpdir/preview-files" "$stage_root/.acq-python-preview-files" || die "could not stage preview file inventory"
+mv "$tmpdir/preview-receipt" "$stage_root/.acq-python-preview-receipt" || die "could not stage preview receipt"
+ln "$stage_root/.acq-python-preview-files" "$publish/" || die "could not publish preview file inventory"
+ln "$stage_root/.acq-python-preview-receipt" "$publish/" || die "could not publish preview receipt"
 mkdir -p "$BIN_DIR"
 if [ -d "$INSTALL_DIR" ]; then mv "$INSTALL_DIR" "$PREVIEW_BACKUP"; fi
 if ! mv "$publish" "$INSTALL_DIR"; then
