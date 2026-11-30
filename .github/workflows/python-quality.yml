@@ -38,8 +38,8 @@ env:
   ACQ_BUILD_RUNTIME_VERSION: 3.14.10
 
 jobs:
-  quality:
-    name: ruff, mypy, bandit and coverage
+  static:
+    name: Python static checks
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -63,16 +63,84 @@ jobs:
         run: |
           python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements-quality.txt
 
-      - name: ruff
-        run: python -m ruff check --no-cache --output-format=github src
+      - name: Run shared static checks
+        working-directory: .
+        run: python -m scripts.coverage_shards static --require-shipped-runtime
 
-      - name: mypy
-        run: python -m mypy --no-incremental
+  coverage-shards:
+    name: Python coverage ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
+      - name: Install pinned quality tools
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r py-acq/requirements-quality.txt
+      # Same in-process branch measurement and selection as the serial job.
+      # Only the combined suite can enforce the existing floor (ADR-0055m).
+      - name: pytest with sharded coverage (Python 3.14.10)
+        env:
+          SHARD: ${{ matrix.shard }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python -m scripts.coverage_shards worker "$RUNNER_TEMP/coverage-${SHARD}of4" --shard "${SHARD}of4" --head "$(git rev-parse HEAD)" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --require-shipped-runtime
+      - name: Upload successful shard evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard }}of4
+          path: ${{ runner.temp }}/coverage-${{ matrix.shard }}of4/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
-      - name: bandit
-        run: python -m bandit -c pyproject.toml -r src
-
-      # In-process branch coverage of acq_py; the floor is fail_under in
-      # pyproject.toml. The vector suite's subprocess runs are not measured.
-      - name: pytest with coverage (Python 3.14.10)
-        run: python -c 'import sys; assert sys.version_info[:3] == (3, 14, 10), sys.version' && python -m pytest -q --cov --cov-report=term -m "$(python ../scripts/pytest_platform_selection.py linux-neutral)"
+  quality:
+    name: ruff, mypy, bandit and coverage
+    needs: [static, coverage-shards]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require static checks and every coverage shard
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          SHARDS_RESULT: ${{ needs.coverage-shards.result }}
+        run: |
+          set -euo pipefail
+          test "$STATIC_RESULT" = success
+          test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
+      - name: Install pinned quality tools
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r py-acq/requirements-quality.txt
+      # Do not merge directories: duplicate/unexpected evidence must stay visible.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage-artifacts
+      - name: Validate, combine and enforce the existing branch floor
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python -m scripts.coverage_shards aggregate "$RUNNER_TEMP/coverage-artifacts" --head "$(git rev-parse HEAD)" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --require-shipped-runtime

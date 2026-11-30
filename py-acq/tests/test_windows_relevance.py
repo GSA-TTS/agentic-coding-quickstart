@@ -68,6 +68,7 @@ REQUIRED = {
 # prefix ending in "/". A path covered by the list wins over a prefix here
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
+    "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/stage-posix-runtime",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",

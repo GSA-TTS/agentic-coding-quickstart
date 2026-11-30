@@ -145,6 +145,7 @@ py-acq/tests/
 scripts/qualify-backend-cell
 scripts/refresh-kitbundle
 scripts/pytest_shard.py
+scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml

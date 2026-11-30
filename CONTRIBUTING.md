@@ -99,6 +99,26 @@ This project operates under professional standards of conduct. All contributors:
 
 Run CI checks locally before pushing to catch issues early.
 
+### Python quality and coverage
+
+With the hash-pinned `py-acq/requirements-quality.txt` tools installed in your
+development environment, run from the repository root:
+
+```sh
+python -m scripts.coverage_shards static
+python -m scripts.coverage_shards local tmp/local-coverage --jobs 4
+```
+
+The coverage output directory must be new; choose a different path for another
+run. Local execution uses the same four whole-file shards, Linux-neutral test
+selection, branch coverage and final configured floor as CI. `--jobs 1` through
+`--jobs 4` bounds concurrency without changing the four partitions. The runner
+prints the actual interpreter; add `--require-shipped-runtime` to demand exactly
+Python 3.14.10, as CI does. Other compatible versions provide local feedback,
+not qualification of the shipped runtime. CI's `worker` and `aggregate` modes
+use the same implementation and additionally require same-run/head evidence.
+See [ADR-0055m](docs/adr/0055m-parallel-python-quality-coverage.md).
+
 ### Install dependencies
 
 #### Markdown linter (Node.js)

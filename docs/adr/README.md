@@ -5,6 +5,7 @@ in each ADR; corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
+| [0055m](0055m-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
 | [0054](0054-python-kit-scalar-comments.md) | Use quote-aware scalar comments and refuse flow argv in Python kits | proposed |
 | [0054m](0054m-python-vector-pytest-shards.md) | Shard collected Python tests by whole file and retain the vectors gate | proposed |
 | [0053m](0053m-quiescent-byte-key-transition.md) | Refuse ambiguous legacy mutations and preserve existing state | proposed |
