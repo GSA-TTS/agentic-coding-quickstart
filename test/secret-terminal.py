@@ -152,8 +152,7 @@ def check_transcript(mode, observed, root):
 def reader_pid(parent):
     """The reader's own subshell: the deepest descendant of the wrapper.
 
-    wrapper -> command-substitution shell -> the reader's ( ... ) body, which owns
-    the signal traps.
+    wrapper -> command-substitution shell, which owns the reader's signal traps.
     """
     table = subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True, check=True)
     children = {}
@@ -174,15 +173,10 @@ def process_state(pid):
 
 
 def wait_reader_blocked(parent, timeout=5):
-    """Return once the reader subshell is asleep, i.e. blocked in its next read.
+    """Select the existing sleeping-reader schedule (a heuristic, not syscall proof).
 
-    After the last mask the reader only runs non-blocking builtins before it
-    reads again, so a sleeping state means it is blocked in read(2). A signal
-    sent earlier can land between the loop test and the read: bash 3.2 then
-    defers the trap until a byte arrives, stranding the reader (and the
-    terminal settings) with no timed read to recover it. That is a property of
-    the interleaving, not of the restoration under test, so the signal is only
-    sent once the reader has been seen asleep on two polls in a row."""
+    The unsynchronized cancellation stress covers schedules this wait excludes.
+    """
     pid = reader_pid(parent)
     deadline = time.monotonic() + timeout
     asleep = 0
@@ -208,7 +202,7 @@ def collect(fd, process, timeout=5):
     raise AssertionError("terminal test timed out")
 
 
-def exercise(root, scratch, mode):
+def exercise(root, scratch, mode, synchronized=True):
     master, slave = pty.openpty()
     before = termios.tcgetattr(slave)
     result = scratch / (mode + ".result")
@@ -238,6 +232,7 @@ def exercise(root, scratch, mode):
         stdin=slave, stdout=slave, stderr=slave, env=env, preexec_fn=terminal_session,
     )
     observed = bytearray()
+    cancelled_at = None
     try:
         deadline = time.monotonic() + 5
         while b"READY" not in observed and process.poll() is None:
@@ -248,14 +243,17 @@ def exercise(root, scratch, mode):
             assert b"READY" in observed
             assert not termios.tcgetattr(slave)[3] & termios.ECHO, "ECHO ENABLED at prompt"
             if mode in SIGNAL_MODES:
-                os.write(master, PAYLOADS[mode])
+                payload = PAYLOADS[mode]
+                os.write(master, payload)
                 deadline = time.monotonic() + 5
-                while observed.count(MASK) < len(PAYLOADS[mode]):
+                while observed.count(MASK) < len(payload):
                     assert time.monotonic() < deadline, "mask echo timed out"
                     if select.select([master], [], [], 0.05)[0]:
                         observed.extend(os.read(master, 65536))
-            if mode in SIGNAL_MODES:
+            if mode in SIGNAL_MODES and synchronized:
                 wait_reader_blocked(process.pid)
+            if mode in SIGNAL_MODES:
+                cancelled_at = time.monotonic()
             if mode == "interrupt":
                 os.write(master, b"\x03")
             elif mode == "terminate-group":
@@ -277,11 +275,11 @@ def exercise(root, scratch, mode):
                 else:
                     os.write(master, payload)
         try:
-            observed.extend(collect(master, process))
+            observed.extend(collect(master, process, timeout=2 if cancelled_at else 5))
         except AssertionError as error:
             raise AssertionError((mode, str(error))) from error
         rc = process.wait(timeout=5)
-        deadline = time.monotonic() + 2
+        deadline = cancelled_at + 2 if cancelled_at else time.monotonic() + 2
         while termios.tcgetattr(slave) != before and time.monotonic() < deadline:
             time.sleep(0.01)
         assert termios.tcgetattr(slave) == before, (mode, "settings not restored")
@@ -308,8 +306,13 @@ def exercise(root, scratch, mode):
         if mode == "stty-failure":
             assert b"READY" not in observed, "prompt displayed before echo disabled"
     finally:
-        if process.poll() is None:
+        # A cancelled wrapper can exit before its reader. Reap our whole group,
+        # especially a deliberately unbounded mutant; never leave it on the PTY.
+        try:
             os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass  # the test-owned group has already exited
+        if process.poll() is None:
             process.wait()
         os.close(master)
         os.close(slave)
@@ -429,22 +432,19 @@ def negative_controls(root, scratch, run=exercise, leaks=None):
 
 
 def reader_sync_controls(root, scratch):
-    """The signal must wait for the reader to be blocked in read(2).
+    """Retain the sleeping-reader schedule, without claiming syscall certainty.
 
-    bash 3.2 can lose a signal that lands between its pending-trap check and the
-    read(2) call: the trap then waits for the next byte and the reader (and the
-    terminal settings it must restore) is stranded. That window cannot be forced
-    from outside, so the two halves of the synchronization contract are pinned:
-    (1) wait_reader_blocked does not return while the reader is still running;
-    (2) exercise() calls it before it sends any signal, in every signal mode."""
-    flag = scratch / "reader-may-block"
+    The baseline unsynchronized stress below must also pass every attempt.
+    """
+    ready = scratch / "reader-is-running"
     holder = subprocess.Popen(
-        ["bash", "-c", '( while [ ! -e "$1" ]; do :; done; read -r x ); :', "_", str(flag)],
+        ["bash", "-c", '( running=1; trap "running=0" USR1; : > "$1"; while ((running)); do :; done; read -r x ); :', "_", str(ready)],
         stdin=subprocess.PIPE, start_new_session=True)
     try:
         deadline = time.monotonic() + 5
         while True:
             try:
+                assert ready.exists(), "sync fixture not ready"
                 reader_pid(holder.pid)
                 break
             except AssertionError:
@@ -456,7 +456,7 @@ def reader_sync_controls(root, scratch):
             assert "never blocked" in str(error), str(error)
         else:
             raise AssertionError("wait_reader_blocked returned while the reader was still running")
-        flag.write_bytes(b"")
+        os.kill(reader_pid(holder.pid), signal.SIGUSR1)
         wait_reader_blocked(holder.pid, timeout=5)
     finally:
         os.killpg(holder.pid, signal.SIGKILL)
@@ -473,7 +473,8 @@ def reader_sync_controls(root, scratch):
         return real_write(fd, data)
 
     def killpg(pgid, sig):
-        events.append("signal")
+        if sig != signal.SIGKILL:
+            events.append("signal")
         return real_killpg(pgid, sig)
 
     def kill(pid, sig):
@@ -495,6 +496,51 @@ def reader_sync_controls(root, scratch):
     finally:
         os.write, os.killpg, os.kill = real_write, real_killpg, real_kill
         globals()["wait_reader_blocked"] = real_wait
+
+
+def cancellation_window_controls(root, scratch):
+    """Do not wait for a favorable read schedule before sending real Ctrl-C.
+
+    This is stress coverage, not proof of a particular Bash-internal instruction.
+    Every baseline attempt must restore the exact settings without further input.
+    On actual Bash 3.2 the narrowly unbounded mutant must fail for restoration,
+    never an unrelated transcript diagnostic or handler mutation.
+    """
+    for attempt in range(100):
+        where = scratch / ("cancel-window-" + str(attempt))
+        where.mkdir()
+        exercise(root, where, "interrupt", synchronized=False)
+    interpreter = os.environ.get("ACQ_TEST_BASH", "bash")
+    version = subprocess.run([interpreter, "-c", 'printf %s "$BASH_VERSION"'],
+                             capture_output=True, text=True, check=True).stdout
+    if not version.startswith("3.2."):
+        print("Bash 3.2 unbounded-read mutation: not measured with " + version)
+        return
+    source = (root / "acq.backends" / "secret-store.sh").read_text()
+    target = "read_flags+=(-t 1)"
+    assert source.count(target) == 1, "bounded-read mutation target is ambiguous"
+    copy = scratch / "unbounded-reader"
+    (copy / "acq.backends").mkdir(parents=True)
+    (copy / "acq.backends" / "secret-store.sh").write_text(source.replace(target, ":"))
+    unrelated = 0
+    for attempt in range(2000):
+        where = copy / str(attempt)
+        where.mkdir()
+        try:
+            exercise(copy, where, "interrupt", synchronized=False)
+        except AssertionError as error:
+            # Exact restoration failure only. A timeout/transcript failure is
+            # NOT mutation evidence and does not let a broken baseline pass.
+            if error.args == (("interrupt", "settings not restored"),):
+                print("unbounded-read mutant: exact restoration failure, attempt", attempt,
+                      "unrelated transcript failures NOT credited", unrelated)
+                return
+            if "TRANSCRIPT MISMATCH" in str(error):
+                unrelated += 1
+                print("unbounded mutant unrelated failure NOT credited:", repr(error))
+                continue
+            raise
+    raise AssertionError("unbounded-read mutant survived cancellation stress")
 
 
 def mutation_witness_controls(root, scratch):
@@ -531,5 +577,6 @@ if __name__ == "__main__":
     transcript_controls(root)
     mutation_witness_controls(root, scratch)
     reader_sync_controls(root, scratch)
+    cancellation_window_controls(root, scratch)
     negative_controls(root, scratch)
     print("terminal checks passed")

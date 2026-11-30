@@ -992,26 +992,25 @@ acq_secret_unreadable() {
 # echoes the actual characters and never places the value in argv.
 #
 # Hold echo off for the WHOLE entry, not one read at a time: fast pastes can
-# otherwise echo between reads. A subshell owns cleanup traps without replacing
-# the caller's traps. Invoke through command substitution (as below), which
-# owns the cleanup process. Non-TTY input remains useful for offline tests.
-_acq_read_secret_masked() (
+# otherwise echo between reads. MUST invoke through command substitution (as
+# below): that single subshell owns cleanup without replacing the caller's traps.
+# An extra nested subshell destabilizes Bash 3.2 group-signal teardown (ADR-0041).
+_acq_read_secret_masked() {
   local value="" char saved="" prompt="${1:-}" rc
   local read_flags=(-rn1)
-  # Bash 3.2 conflates timed-read EOF and timeout; do not guess from elapsed time.
-  if [ "${BASH_VERSINFO[0]}" -ge 4 ]; then read_flags+=(-t 1); fi
   if [ -t 0 ]; then
+    # Bound deferred Bash 3.2 traps; timeout/EOF both return 1 there.
+    # On a live noncanonical TTY Ctrl-D is an explicit byte handled below.
+    read_flags+=(-t 1)
     exec 8<&0
     saved=$(stty -g) || { echo 'acq: cannot save terminal settings; refusing secret input.' >&2; return 1; }
-    # Embed the stty snapshot: function locals are out of scope when the
-    # command-substitution shell finally runs its EXIT trap.
+    # Embed the snapshot: locals expire before command-substitution EXIT traps.
     # shellcheck disable=SC2064 # snapshot intentionally captured before locals expire
     trap "trap '' INT TERM HUP; stty '$saved' <&8 || { echo 'acq: failed to restore terminal settings.' >&2; exit 1; }" EXIT
     trap 'trap "" INT TERM HUP; exit 130' INT
     trap 'trap "" INT TERM HUP; exit 143' TERM
     trap 'trap "" INT TERM HUP; exit 129' HUP
-    # Keep ISIG enabled so Ctrl-C interrupts; disable canonical editing because
-    # the reader handles backspace and Ctrl-D explicitly.
+    # Keep ISIG for Ctrl-C; handle canonical editing and Ctrl-D ourselves.
     stty -echo -echonl -icanon min 1 time 0 || {
       echo 'acq: cannot disable terminal echo; refusing secret input.' >&2
       return 1
@@ -1022,6 +1021,10 @@ _acq_read_secret_masked() (
     rc=0
     IFS= read "${read_flags[@]}" char || rc=$?
     if [ "$rc" -gt 128 ]; then continue; fi
+    if [ "$rc" -eq 1 ] && [ -n "$saved" ] && [ "${BASH_VERSINFO[0]}" -lt 4 ]; then
+      stty -g <&8 >/dev/null 2>&1 || return 1
+      continue
+    fi
     [ "$rc" -eq 0 ] || return 1
     case "$char" in
       ""|$'\r')  # Enter/newline (or a bare CR from an exotic pty) terminates.
@@ -1041,8 +1044,7 @@ _acq_read_secret_masked() (
         ;;
     esac
   done
-  return 1  # EOF or read failure: never fall back to visible input.
-)
+}
 
 # ---------------------------------------------------------------------------
 # acq_secret_set_interactive SERVICE [SANDBOX] [HOST] [ENV]

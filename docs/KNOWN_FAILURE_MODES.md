@@ -68,7 +68,17 @@ The reader in `acq.backends/secret-store.sh` now holds echo off for the entire
 entry and shows the prompt only after secure terminal setup succeeds. EOF and
 Ctrl-D abort without storing a partial value. Setup failure aborts rather than
 falling back to visible input. Saved terminal settings are restored on completion
-and handled signals. If an untrappable termination leaves echo disabled, run
+and handled signals. The initial whole-entry reader still used an unbounded read
+on Bash 3.2: Ctrl-C could leave echo and canonical editing disabled until another
+keypress when it arrived before the blocking read. Synchronizing tests to a
+sleeping reader did not repair that production window. TTY reads are now bounded
+to one second, including Bash 3.2, so cancellation needs no further input. The
+real controlling-terminal regression retains synchronized cases and adds
+unsynchronized Ctrl-C stress, with exact state restoration required within two
+seconds. A narrowly unbounded mutant must fail specifically on restoration;
+unrelated transcript errors are not mutation evidence. These Linux PTY checks do
+not establish native macOS acceptance. If an untrappable termination leaves echo
+disabled, run
 `stty sane` on the host terminal. See
 [ADR-0041](adr/0041-hold-terminal-echo-off-during-secret-entry.md).
 
