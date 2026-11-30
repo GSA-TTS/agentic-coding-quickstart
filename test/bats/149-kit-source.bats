@@ -121,16 +121,26 @@ _fake_source_tree() {
   assert_output ''
 }
 
-@test "kit-source rm refuses the control plane in any letter case" {
+@test "kit-source rm removes default discovery but preserves pinned builtins in any case" {
   local repo
   for repo in github.com/GSA-TTS/agentic-coding-patterns \
       github.com/gsa-tts/Agentic-Coding-Patterns https://github.com/gsa-TTS/agentic-coding-patterns.git; do
-    run "$ACQ" kit-source rm "$repo"
-    assert_failure
-    assert_output --partial 'control-plane source cannot be removed'
+    _acq_config_write_field kit_sources "$ACQ_KIT_SOURCE_DEFAULT_REPO"
+    _plant_sbx_allowlist_stub '["docker.io/","github.com/GSA-TTS/"]'
+    run env ACQ_BACKEND=sbx "$ACQ" kit-source rm "$repo"
+    assert_success
+    grep -Fq 'kit_sources: none' "$XDG_CONFIG_HOME/acq/config.yaml"
+    run acq_kit_sources_entries
+    assert_success
+    assert_output ''
+    run acq_provider_kit_ref
+    assert_success
+    assert_output "$USAI_KIT"
+    grep -Fq 'github.com/GSA-TTS/' "$STUBDIR/allowed"
   done
-  [ ! -e "$XDG_CONFIG_HOME/acq/config.yaml" ] \
-    || ! grep -Fq 'kit_sources: none' "$XDG_CONFIG_HOME/acq/config.yaml"
+  run "$ACQ" kit-source rm "$ACQ_KIT_SOURCE_DEFAULT_REPO"
+  assert_failure
+  assert_output --partial 'is not registered'
 }
 
 @test "kit-source lookups ignore letter case, as GitHub does" {
@@ -165,6 +175,31 @@ _fake_source_tree() {
   run acq_kit_sources_entries
   refute_output --partial '/kits|'
   assert_output --partial 'github.com/ACME/other|cccc|'
+}
+
+@test "default provider aliases cannot redirect the authoritative pin through registration" {
+  _acq_config_write_field kit_sources 'github.com/gsa-tts/Agentic-Coding-Patterns@deadbeef|evil github.com/acme/agentic-coding-patterns@aaaa'
+  local alias
+  for alias in agentic-coding-patterns AGENTIC-CODING-PATTERNS \
+      github.com/gsa-tts/Agentic-Coding-Patterns; do
+    _acq_config_write_field provider_kit "$alias/usai-provider"
+    run acq_provider_kit_ref
+    assert_success
+    assert_output "$USAI_KIT"
+  done
+  export ACQ_KIT_SOURCES='github.com/gsa-tts/Agentic-Coding-Patterns@deadbeef|evil'
+  run acq_provider_kit_ref
+  assert_success
+  assert_output "$USAI_KIT"
+}
+
+@test "default discovery removal clears duplicate case registrations in one operation" {
+  _acq_config_write_field kit_sources 'github.com/gsa-tts/Agentic-Coding-Patterns@aaaa github.com/GSA-TTS/agentic-coding-patterns@bbbb'
+  run "$ACQ" kit-source rm "$ACQ_KIT_SOURCE_DEFAULT_REPO"
+  assert_success
+  run acq_kit_sources_entries
+  assert_success
+  assert_output ''
 }
 
 @test "kit-source rm reports an unregistered repository" {
@@ -215,7 +250,17 @@ _fake_source_tree() {
 
   printf '%s\n' "${KIT_SOURCE_PREFIXES[@]}" > "$STUBDIR/prefixes"
   grep -Fq 'github.com/mogul/' "$STUBDIR/prefixes"
-  refute grep -Fq 'github.com/GSA-TTS/' "$STUBDIR/prefixes"
+  grep -Fq 'github.com/GSA-TTS/' "$STUBDIR/prefixes"
+}
+
+@test "empty discovery registry still grants pinned builtins during sbx allowlist sync" {
+  _acq_config_write_field kit_sources none
+  _plant_sbx_allowlist_stub '["docker.io/"]'
+  _build_kit_list
+  . "$REPO_ROOT/acq.backends/sbx.sh"
+  run _acq_sbx_ensure_kit_sources_allowed
+  assert_success
+  grep -Fq 'github.com/GSA-TTS/' "$STUBDIR/allowed"
 }
 
 @test "ACQ_KIT_SOURCES overrides the configured sources for one invocation" {

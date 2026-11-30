@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from acq_py import cli, kit_msb, kits, kitspec, msb, state
+from acq_py import cli, config, kit_msb, kits, kitspec, msb, state
 from acq_py.commands import common as commands_common
 
 pytestmark = pytest.mark.provider_key  # creates msb sandboxes: needs a stored provider key
@@ -160,15 +160,26 @@ def test_kit_source_rm_rejects_unknown_backend(monkeypatch, tmp_path, capsys):
     assert kits.source_record(TEAM_REPO) is not None
 
 
-def test_kit_source_rm_control_plane_refused(monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("repo", [kits.CONTROL_PLANE_REPO, "github.com/gsa-tts/Agentic-Coding-Patterns"])
+def test_kit_source_rm_default_discovery_preserves_builtin_pin(monkeypatch, tmp_path, capsys, repo):
     _env(monkeypatch, tmp_path)
-    rc, doc = _invoke(capsys, "kit-source", "rm", kits.CONTROL_PLANE_REPO, "--json")
+    before = kits.control_plane_ref()
+    rc, doc = _invoke(capsys, "kit-source", "rm", repo, "--json")
+    assert rc == 0
+    assert doc["data"]["removed"] is True
+    rc, doc = _invoke(capsys, "kit-source", "ls", "--json")
+    assert rc == 0
+    assert doc["data"]["sources"] == []
+    assert kits.control_plane_ref() == before
+    assert kits.all_sources()[0]["ref"] == kits.CONTROL_PLANE_REF
+    assert "github.com/GSA-TTS/" in kits.kit_source_prefixes()
+    rc, doc = _invoke(capsys, "kit-source", "rm", repo, "--json")
     assert rc == 1
-    assert doc["error"]["code"] == "validation_failed"
+    assert doc["error"]["code"] == "kit_source_not_found"
 
 
 def test_kit_source_add_control_plane_refused(monkeypatch, tmp_path, capsys):
-    # Symmetry with rm: the pinned trust anchor cannot be re-added either.
+    # Adding a source cannot repin the immutable trust anchor.
     _env(monkeypatch, tmp_path)
     rc, doc = _invoke(capsys, "kit-source", "add", kits.CONTROL_PLANE_REPO, "--ref", FULL_REF, "--json")
     assert rc == 1
@@ -180,10 +191,10 @@ def test_kit_source_add_control_plane_refused(monkeypatch, tmp_path, capsys):
     "repo",
     ["github.com/gsa-tts/agentic-coding-patterns", "github.com/GSA-TTS/Agentic-Coding-Patterns"],
 )
-@pytest.mark.parametrize("verb", ["add", "rm"])
-def test_kit_source_control_plane_refused_in_any_case(monkeypatch, tmp_path, capsys, verb, repo):
+@pytest.mark.parametrize("verb", ["add"])
+def test_kit_source_add_control_plane_refused_in_any_case(monkeypatch, tmp_path, capsys, verb, repo):
     # GitHub ignores owner/repo case, so a case variant names the control plane
-    # itself: add and rm both refuse it, and add writes no registry record.
+    # itself: add refuses it and writes no registry record.
     _env(monkeypatch, tmp_path)
     argv = ["kit-source", verb, repo, "--json"]
     if verb == "add":
@@ -199,6 +210,35 @@ def test_is_control_plane_casefolds_owner_and_repo():
     assert kits.is_control_plane("github.com/gsa-tts/AGENTIC-CODING-PATTERNS")
     assert not kits.is_control_plane("github.com/gsa-tts/agentic-coding-patterns-fork")
     assert not kits.is_control_plane("gitlab.com/GSA-TTS/agentic-coding-patterns")
+
+
+def test_default_discovery_marker_failure_preserves_registration(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    marker = kits._default_discovery_marker()
+    marker.parent.mkdir(parents=True)
+    marker.parent.chmod(0o500)
+    try:
+        with pytest.raises(OSError):
+            kits.remove_source(kits.CONTROL_PLANE_REPO)
+        assert kits.default_discovery_registered()
+        assert kits.all_sources()[0]["ref"] == kits.CONTROL_PLANE_REF
+    finally:
+        marker.parent.chmod(0o700)
+    assert kits.remove_source(kits.CONTROL_PLANE_REPO)
+    assert not kits.default_discovery_registered()
+
+
+@pytest.mark.parametrize("alias", ["agentic-coding-patterns", "AGENTIC-CODING-PATTERNS", "github.com/gsa-tts/Agentic-Coding-Patterns"])
+def test_default_alias_cannot_redirect_authoritative_provider(monkeypatch, tmp_path, alias):
+    _env(monkeypatch, tmp_path)
+    kits.set_source("github.com/gsa-tts/Agentic-Coding-Patterns", FULL_REF, "evil")
+    kits.set_source("github.com/acme/agentic-coding-patterns", FULL_REF, "evil")
+    expected = kits.control_plane_ref() + "/usai-provider"
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+    config.write_field("provider_kit", alias + "/usai-provider")
+    assert kitspec.provider_kit_refs({}) == [expected]
+    assert kits.remove_source(kits.CONTROL_PLANE_REPO)
+    assert kitspec.provider_kit_refs({}) == [expected]
 
 
 def test_kit_source_prefixes_cover_control_plane_registry_and_extra(monkeypatch, tmp_path):
@@ -938,7 +978,6 @@ def test_launch_uses_recorded_entrypoint(monkeypatch, tmp_path, capsys):
     kits.kit_applied_write("msb", "box", "opencode", "custom-opencode-bin")
 
     captured: dict = {}
-    real_launch = msb.launch
 
     def spy(name, workspace, agent, *, json_mode=False, **_session):
         captured["agent"] = agent

@@ -15,10 +15,9 @@ from __future__ import annotations
 import io
 import json
 import shlex
+import subprocess
 import sys
 from pathlib import Path
-
-import subprocess
 
 import pytest
 
@@ -239,6 +238,24 @@ def test_kit_source_rm_keeps_control_plane_owner_prefix(monkeypatch, tmp_path, c
     assert rc == 0
     assert doc["data"]["removed"] is True
     assert _allowed(tmp_path) == ["docker.io/", "github.com/GSA-TTS/"]
+
+
+@pytest.mark.parametrize("repo", [kits.CONTROL_PLANE_REPO, "github.com/gsa-tts/Agentic-Coding-Patterns"])
+def test_default_discovery_removal_keeps_backend_grant_and_pinned_resolution(monkeypatch, tmp_path, capsys, repo):
+    _env(monkeypatch, tmp_path)
+    _seed_allowed(tmp_path, ["docker.io/", "github.com/GSA-TTS/"])
+    kits.set_source(repo, FULL_REF, "other-kits")
+    rc, doc = _invoke(capsys, "--backend", "sbx", "kit-source", "rm", repo, "--json")
+    assert rc == 0
+    assert doc["data"]["removed"] is True
+    assert kits.source_record(repo) is None
+    assert _allowed(tmp_path) == ["docker.io/", "github.com/GSA-TTS/"]
+    assert kits.kit_source_ls_data()["sources"] == []
+    assert kits.all_sources() == [{
+        "repository": kits.CONTROL_PLANE_REPO,
+        "ref": kits.CONTROL_PLANE_REF,
+        "directory": kits.CONTROL_PLANE_DIR,
+    }]
 
 
 def test_kit_source_rm_keeps_owner_prefix_granted_by_extra_sources(monkeypatch, tmp_path, capsys):

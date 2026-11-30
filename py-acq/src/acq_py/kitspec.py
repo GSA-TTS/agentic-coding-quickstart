@@ -1379,19 +1379,20 @@ def config_read_field(key: str) -> str:
 
 def _registry_entry(repo: str) -> dict | None:
     for src in kits.all_sources():
-        if src.get("repository") == repo:
+        if kits.same_repo(src.get("repository") or "", repo):
             return src
     return None
 
 
 def _resolve_source_repo(want: str) -> str:
     """``_acq_kit_source_resolve_repo``: a full repo, or a unique registered basename."""
-    if want == kits.CONTROL_PLANE_REPO.rsplit("/", 1)[-1]:
+    if want.casefold() == kits.CONTROL_PLANE_REPO.rsplit("/", 1)[-1].casefold():
         return kits.CONTROL_PLANE_REPO
     if "/" in want:
-        if _registry_entry(want) is None:
+        entry = _registry_entry(want)
+        if entry is None:
             raise KitSelectionError(f"kit source '{want}' is not trusted")
-        return want
+        return entry["repository"]
     found = [s["repository"] for s in kits.all_sources() if (s.get("repository") or "").rsplit("/", 1)[-1] == want]
     if not found:
         raise KitSelectionError(f"kit source name '{want}' is not registered")

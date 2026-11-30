@@ -420,7 +420,7 @@
       "vectors": ["cli/kit-source-rm-unknown-backend"]
     },
     {
-      "contract": "ADR-0056 §46 kit-source add/rm both refuse the control-plane trust anchor (symmetry)",
+      "contract": "ADR-0074 kit-source add refuses control-plane repinning; rm removes optional shipped-default discovery registration while immutable built-in trust remains",
       "vectors": ["cli/kit-source-add-control-plane", "cli/kit-source-add-control-plane-case", "cli/kit-source-rm-control-plane", "cli/kit-source-rm-control-plane-case"]
     },
     {

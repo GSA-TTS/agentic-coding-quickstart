@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-11-29"
+last_updated: "2026-11-30"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -11,6 +11,19 @@ keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 # Known Failure Modes
 
 This document captures real-world failure patterns when using Docker SBX + USAi + agent frameworks. If you're hitting something weird, it's probably in here.
+
+### Tracked compatibility follow-up: discovery opt-out during forward migration
+
+The Bash-to-Python forward importer skips the control-plane source and interprets
+`kit_sources: none` as an empty registry. It does not currently carry the Bash
+default-discovery opt-out into Python's `kit-sources/default-discovery-disabled`
+marker. Therefore Python can list default discovery again after migration.
+Immutable built-in trust and pinning are unaffected. Until the importer preserves
+that discovery intent, run `acq kit-source rm
+github.com/GSA-TTS/agentic-coding-patterns` after migration to opt out again.
+The concrete follow-up is to preserve explicit omission/`none` during forward
+import without re-enabling an existing Python opt-out. Pickup trigger: the next
+forward-migration compatibility increment. See [ADR-0074](adr/0074-separate-source-registration-from-builtin-trust.md).
 
 ---
 

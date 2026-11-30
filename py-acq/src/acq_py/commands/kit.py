@@ -522,15 +522,11 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
             f"invalid repository: {parsed.repo!r} (want host/owner/repo)",
             emit_json,
         )
-    if kits.is_control_plane(repo):
-        return common._operational_failure(
-            "kit-source rm",
-            errors.VALIDATION_FAILED,
-            "the built-in control-plane source cannot be removed",
-            "team/personal sources can be removed; the control plane is the pinned trust anchor",
-            emit_json,
-        )
-    if kits.source_record(repo) is None:
+    registered = (
+        kits.default_discovery_registered() if kits.is_control_plane(repo)
+        else kits.source_record(repo) is not None
+    )
+    if not registered:
         return common._operational_failure(
             "kit-source rm",
             errors.KIT_SOURCE_NOT_FOUND,
