@@ -11,10 +11,19 @@ import json
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
-
-from acq_py import kits, msb, provider_input, state
+from acq_py import (
+    kit_msb,
+    kit_sbx,
+    kits,
+    msb,
+    msb_clone,
+    provider_input,
+    security,
+    state,
+)
 from provider_input_helpers import current_generation
 
 pytestmark = pytest.mark.provider_key
@@ -140,3 +149,105 @@ raise SystemExit(_stub_sbx.main(["sbx", *args]))
     assert generation.is_dir() and current_generation(root) == generation
     assert state.record_path("sbx", "box").read_bytes() == record
     assert kits._provenance_path("sbx", "box").read_bytes() == provenance
+
+
+def _init_clone_source(workspace):
+    for args in (["init"], ["config", "user.name", "Test"], ["config", "user.email", "test@example.invalid"],
+                 ["commit", "--allow-empty", "-m", "initial"]):
+        subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=workspace,
+                       check=True, capture_output=True, text=True)
+
+
+@pytest.mark.parametrize("removal", ["present", "unknown", "absent", "success"])
+@pytest.mark.parametrize("clone", [False, True])
+def test_failed_msb_create_cleans_owned_records_only_when_guest_is_gone(monkeypatch, tmp_path, removal, clone):
+    workspace = _environment(monkeypatch, tmp_path, "msb")
+    if clone:
+        _init_clone_source(workspace)
+    monkeypatch.setenv("REMOVAL_OUTCOME", removal)
+    snapshot = tmp_path / "recovery.json"
+    monkeypatch.setenv("RECOVERY_SNAPSHOT", str(snapshot))
+    _wrapper(monkeypatch, tmp_path, "msb", '''
+import json, os, sys
+from pathlib import Path
+from acq_py import _stub_msb, msb, provider_input, security, state
+args = sys.argv[1:]
+if args[0] == "exec" and any("created=0\\n" in arg for arg in args):
+    raise SystemExit(1)
+if args[0] == "remove":
+    paths = [state.record_path("msb", "box"), msb.held_path("box"),
+             security.host_config_dir("box"), provider_input.input_root("msb", "box")]
+    files = [f for p in paths for f in (p.rglob("*") if p.is_dir() else [p]) if f.is_file()]
+    Path(os.environ["RECOVERY_SNAPSHOT"]).write_text(json.dumps({str(f): f.read_bytes().hex() for f in files}))
+    if os.environ["REMOVAL_OUTCOME"] in ("absent", "success"):
+        rc = _stub_msb.main(["msb", *args])
+        if os.environ["REMOVAL_OUTCOME"] == "success":
+            raise SystemExit(rc)
+    print("backend-private-diagnostic", file=sys.stderr)
+    raise SystemExit(1)
+if args[0] == "list" and os.environ["REMOVAL_OUTCOME"] in ("unknown", "success"):
+    print("backend-private-diagnostic", file=sys.stderr)
+    raise SystemExit(1)
+raise SystemExit(_stub_msb.main(["msb", *args]))
+''')
+
+    rc, doc, err = _cli("msb", "create", "shell", str(workspace), "--name", "box", *(["--clone"] if clone else []))
+    assert rc == 1 and "error" in doc
+    assert "agent user" in doc["error"]["message"]
+    paths = [state.record_path("msb", "box"), msb.held_path("box"),
+             security.host_config_dir("box"), provider_input.input_root("msb", "box")]
+    before = json.loads(snapshot.read_text())
+    assert before
+    if removal in ("present", "unknown"):
+        assert all(p.exists() for p in paths)
+        assert {p: Path(p).read_bytes().hex() for p in before} == before
+        assert "host records were kept" in err
+        assert "acq --backend msb rm box" in err
+        assert msb_clone.present("box") is clone
+    else:
+        assert all(not p.exists() for p in paths)
+        assert "host records were kept" not in err
+        assert not msb_clone.present("box")
+    assert "backend-private-diagnostic" not in err
+
+
+@pytest.mark.parametrize("backend", ["sbx", "msb"])
+@pytest.mark.parametrize("artifact", ["provider", "host_config", "provenance", "cli_kits"])
+@pytest.mark.parametrize("listing", ["absent", "unknown"])
+def test_rm_recognizes_each_owned_orphan_artifact(monkeypatch, tmp_path, backend, artifact, listing):
+    _environment(monkeypatch, tmp_path, backend)
+    paths = {
+        "provider": provider_input.input_root(backend, "box"),
+        "host_config": kit_sbx.host_config_dir("box") if backend == "sbx" else security.host_config_dir("box"),
+        "provenance": kits._provenance_path(backend, "box"),
+        "cli_kits": kit_msb._cli_kits_path("box", backend),
+    }
+    target = paths[artifact]
+    if artifact in ("provider", "host_config"):
+        target.mkdir(parents=True)
+        leaf = target / "owned-record"
+    else:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        leaf = target
+    leaf.write_text("unreadable-schema-contents", encoding="utf-8")
+    other = target.with_name(target.name + ".unrelated")
+    other.write_text("keep unrelated records", encoding="utf-8")
+    monkeypatch.setenv("LISTING_OUTCOME", listing)
+    _wrapper(monkeypatch, tmp_path, backend, f'''
+import os, sys
+from acq_py import _stub_{backend}
+args = sys.argv[1:]
+if args[0] in ("rm", "remove") or (args[0] in ("ls", "list") and os.environ["LISTING_OUTCOME"] == "unknown"):
+    raise SystemExit(1)
+raise SystemExit(_stub_{backend}.main(["{backend}", *args]))
+''')
+
+    rc, doc, err = _cli(backend, "rm", "box")
+    if listing == "absent":
+        assert rc == 0, (doc, err)
+        assert doc["data"]["removed"] is True and doc["data"]["backend_absent"] is True
+        assert not target.exists()
+    else:
+        assert rc == 1 and "host records were kept" in doc["error"]["message"]
+        assert leaf.read_text() == "unreadable-schema-contents"
+    assert other.read_text() == "keep unrelated records"
