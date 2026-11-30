@@ -157,21 +157,36 @@ def test_failed_owned_update_restores_old_root(tmp_path):
     assert _run_installer(tmp_path, *args).returncode == 0
     root = tmp_path / "home/.local/share/acq-python-preview"
     receipt = (root / ".acq-python-preview-receipt").read_bytes()
+    root_inode = root.stat().st_ino
     (root / "unknown").write_text("keep\n")
     shim = tmp_path / "shim"
     shim.mkdir()
     mv = shim / "mv"
-    mv.write_text('#!/bin/sh\ncase "$1" in */publish) exit 1 ;; esac\nexec /bin/mv "$@"\n')
+    witness = shim / "publication-failure"
+    mv.write_text(
+        '#!/bin/sh\n'
+        'for arg do\n'
+        '  case "$arg" in */publication/acq-python-preview)\n'
+        '    printf "injected\\n" > "$ACQ_TEST_PUBLICATION_WITNESS"\n'
+        '    exit 1 ;;\n'
+        '  esac\n'
+        'done\n'
+        'exec /bin/mv "$@"\n'
+    )
     mv.chmod(0o755)
     env = {**os.environ, "HOME": str(tmp_path / "home"), "PATH": f"{shim}:{os.environ['PATH']}"}
+    env["ACQ_TEST_PUBLICATION_WITNESS"] = str(witness)
     for key in tuple(env):
         if key.startswith("ACQ_INSTALL_") or key == "XDG_DATA_HOME":
             env.pop(key)
     result = subprocess.run(["sh", str(ROOT / "install.sh"), *args], env=env, capture_output=True, timeout=30)
+    assert witness.read_text() == "injected\n"
     assert result.returncode == 1 and b"restored" in result.stderr
+    assert root.stat().st_ino == root_inode
     assert (root / ".acq-python-preview-receipt").read_bytes() == receipt
     assert (root / "unknown").read_text() == "keep\n"
     assert (tmp_path / "home/.local/bin/acq-python").exists()
+    assert not root.with_name(root.name + ".acq-python-preview-previous").exists()
 
 
 def _repack_release_with_links(tmp_path, links, files=()):

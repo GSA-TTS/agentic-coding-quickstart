@@ -3,7 +3,7 @@ title: "acq How-To Guide"
 description: "Detailed how-to for acq, the pluggable-backend wrapper for agentic-coding-quickstart"
 status: canonical
 tier: 2
-last_updated: "2026-11-29"
+last_updated: "2026-11-30"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "howto", "sandbox"]
 related_files: ["docs/BACKEND_GUIDE.md", "docs/CONCEPTS.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md"]
@@ -284,6 +284,17 @@ configuration, elevate, enable Windows features, or reboot. Existing backend
 setup is preserved. Use the [backend guide](../BACKEND_GUIDE.md) for separate
 setup and `msb doctor` for authoritative host-readiness checks. Stable Bash
 installer routes retain their existing prerequisite and consent behavior.
+
+On POSIX, preview updates preserve the existing tree in the staged replacement.
+Publication, move-aside and rollback use `mv -n` with an existing parent-directory
+operand and a matching source basename, then check that the source disappeared.
+This prevents directory nesting and treats a no-clobber skip as failure. If
+publication fails and the root remains absent, the previous installation is
+restored. If a concurrent root blocks restoration, it is left untouched and the
+previous root remains at `<install-dir>.acq-python-preview-previous/<basename>`.
+Inspect that recovery directory and move it aside before reinstalling. This is
+not a snapshot guarantee against malicious same-user mutation, nor an atomic
+no-replace syscall guarantee on every BSD/macOS `mv` implementation.
 
 For an offline or air-gapped install (or before the first release tag with the
 acq v1 archives is published), install from a local asset set:
