@@ -7,6 +7,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
+| [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |
 | [0073](0073-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
 | [0054](0054-python-kit-scalar-comments.md) | Use quote-aware scalar comments and refuse flow argv in Python kits | proposed |
 | [0072](0072-python-vector-pytest-shards.md) | Shard collected Python tests by whole file and retain the vectors gate | proposed |

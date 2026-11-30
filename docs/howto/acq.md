@@ -932,9 +932,21 @@ exact `sbx settings set kit.allowedSources …` recovery command. Fix the cause 
 apply the printed command) and re-run `acq kit-source rm`; it is safe to repeat.
 
 GitHub ignores letter case in owners and repositories, so `kit-source rm` does
-too where trust is concerned. It refuses the shipped default (the pinned
-control-plane repository) in any letter case, and the control plane's owner
-prefix always stays on the backend allowlist. Owner prefixes compare
+too where trust is concerned. Removing the shipped-default registration is
+supported: it removes optional provider discovery, **not** the immutable
+control-plane trust anchor. Bash persists an empty registry as `kit_sources: none`;
+Python persists `kit-sources/default-discovery-disabled` under its host state root.
+The source no longer appears in discovery listings; a second removal reports
+that it is not registered. The shipped provider candidate, built-in kits,
+validator and schemas remain available at the shipped pin, regardless of registry
+entries, repository case or a colliding source basename. Python still refuses
+`kit-source add` for the control-plane repository; manually deleting only the
+`kit-sources/default-discovery-disabled` file under the host state root restores
+its default discovery registration (there is no CLI re-enable verb).
+See [ADR-0074](../adr/0074-separate-source-registration-from-builtin-trust.md).
+
+The control plane's owner prefix always stays on the backend allowlist: removal
+does not promise zero built-in fetches or revoke built-in trust. Owner prefixes compare
 case-insensitively, and when one is revoked every letter-case variant that sbx
 lists is dropped with it.
 

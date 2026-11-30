@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/kit-source-rm-control-plane",
-  "oracle": "ADR-0056 §46 kit-source rm refuses to remove the pinned control-plane trust anchor (symmetry with add); the registry is seeded with it, so an rm that skipped the refusal would remove it and exit 0",
+  "oracle": "ADR-0074 kit-source rm removes the shipped-default discovery registration without removing immutable built-in trust; persisted pin and backend state are covered by the CLI implementation tests",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -17,16 +17,15 @@
     "timeout_ms": 5000
   },
   "expect": {
-    "exit": 1,
+    "exit": 0,
     "stdout": {
       "mode": "json",
       "value": {
         "schema_version": 1,
         "command": "kit-source rm",
-        "error": {
-          "code": "validation_failed",
-          "message": "the built-in control-plane source cannot be removed",
-          "remediation": "team/personal sources can be removed; the control plane is the pinned trust anchor"
+        "data": {
+          "repository": "github.com/GSA-TTS/agentic-coding-patterns",
+          "removed": true
         }
       },
       "normalize": []

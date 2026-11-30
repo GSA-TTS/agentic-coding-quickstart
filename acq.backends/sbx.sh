@@ -243,7 +243,7 @@ _acq_sbx_sh_quote() {
 
 # _acq_sbx_prefix_remains PREFIX REPO — true when a source that stays trusted
 # once REPO is removed still needs PREFIX: the pinned control plane (always
-# trusted; kit-source rm refuses it), another registry entry, or an
+# trusted independently of discovery registration), another registry entry, or an
 # ACQ_EXTRA_KIT_SOURCES grant. GitHub ignores letter case, so prefixes compare
 # ASCII-lower-cased.
 _acq_sbx_prefix_remains() {

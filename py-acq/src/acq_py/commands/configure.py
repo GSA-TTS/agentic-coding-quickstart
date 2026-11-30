@@ -203,6 +203,8 @@ def _kit_sources_setting() -> Setting:
         if src["directory"] != kits.CONTROL_PLANE_DIR:
             entry += f"|{src['directory']}"
         entries.append(entry)
+    if not kits.default_discovery_registered():
+        return Setting("kit_sources", " ".join(entries) or "none", CONFIG)
     if not entries:
         return Setting("kit_sources", None, DEFAULT)
     return Setting("kit_sources", " ".join(entries), CONFIG)
@@ -419,7 +421,7 @@ def provider_kit_candidates() -> list[tuple[str, str]]:
     ls`` uses, so it never fetches."""
     out = [(PROVIDER_KIT_DEFAULT, f"{PROVIDER_KIT_DEFAULT} (shipped)")]
     seen = {PROVIDER_KIT_DEFAULT}
-    for src in kits.all_sources():
+    for src in kits.discovery_sources():
         if not src["ref"]:
             continue
         _status, provider_kits = kits.discover_provider_kits(src["repository"])

@@ -3519,6 +3519,11 @@ _acq_kit_source_owner_prefix() {
 # shellcheck disable=SC2120  # EXCLUDE_REPO is passed by sbx.sh (another file), which per-file analysis cannot see
 acq_kit_source_prefixes() {
   local exclude="${1:-}" entries repo rest prefix prefix_lc seen=""
+  # Built-in trust is not optional discovery: fresh backend sync must retain its
+  # required grant even after the last registration is removed.
+  prefix=$(_acq_kit_source_owner_prefix "$ACQ_KIT_SOURCE_DEFAULT_REPO")
+  seen=" $(_acq_ascii_lower "$prefix") "
+  printf '%s\n' "$prefix"
   entries=$(acq_kit_sources_entries) || return 1
   while IFS='|' read -r repo rest; do
     [ -n "$repo" ] || continue
@@ -3550,6 +3555,17 @@ EOF
 # ignoring ASCII case. The echoed repo is the REGISTERED spelling, which callers
 # that rewrite the registry must use.
 _acq_kit_source_entry_for_repo() {
+  if _acq_kit_source_is_control_plane "${1:-}"; then
+    printf '%s|%s|%s\n' \
+      "$ACQ_KIT_SOURCE_DEFAULT_REPO" "$ACQ_KIT_SOURCE_DEFAULT_REF" "$ACQ_KIT_SOURCE_DEFAULT_DIR"
+    return 0
+  fi
+  _acq_kit_source_registered_entry "$@"
+}
+
+# Registry-only lookup: removal must not mistake the immutable fallback for a
+# removable registration. Authoritative resolution uses the wrapper above.
+_acq_kit_source_registered_entry() {
   local wanted="${1:-}" repo ref dir entries wanted_lc
   [ -n "$wanted" ] || return 1
   entries=$(acq_kit_sources_entries) || entries=""
@@ -3570,15 +3586,6 @@ EOF
   done <<EOF
 $entries
 EOF
-  # The pinned Patterns release is acq's CONTROL PLANE (validator + schemas), so
-  # it stays resolvable even when the registry is overridden for one invocation
-  # (ACQ_KIT_SOURCES) or emptied: the default provider kit must not vanish just
-  # because an extra source was added for this run.
-  if _acq_kit_source_is_control_plane "$wanted"; then
-    printf '%s|%s|%s\n' \
-      "$ACQ_KIT_SOURCE_DEFAULT_REPO" "$ACQ_KIT_SOURCE_DEFAULT_REF" "$ACQ_KIT_SOURCE_DEFAULT_DIR"
-    return 0
-  fi
   return 1
 }
 
@@ -3591,7 +3598,7 @@ _acq_kit_source_resolve_repo() {
   # carry a credential.
   shown=$(kit_ref_display "$want")
   # The shipped default source is the pinned control plane: always resolvable.
-  if [ "$want" = "${ACQ_KIT_SOURCE_DEFAULT_REPO##*/}" ]; then
+  if [ "$(_acq_ascii_lower "$want")" = "$(_acq_ascii_lower "${ACQ_KIT_SOURCE_DEFAULT_REPO##*/}")" ]; then
     printf '%s\n' "$ACQ_KIT_SOURCE_DEFAULT_REPO"
     return 0
   fi
@@ -3775,7 +3782,7 @@ _acq_kit_source_rewrite() {
   entries=$(acq_kit_sources_entries) || return 1
   while IFS='|' read -r repo ref dir; do
     [ -n "$repo" ] || continue
-    if [ "$repo" = "$drop" ]; then
+    if [ "$repo" = "$drop" ] || { _acq_kit_source_is_control_plane "$drop" && _acq_kit_source_is_control_plane "$repo"; }; then
       seen=1
       continue
     fi
@@ -3904,9 +3911,8 @@ _acq_kit_source_is_control_plane() {
   [ "$(_acq_ascii_lower "${1:-}")" = "$(_acq_ascii_lower "$ACQ_KIT_SOURCE_DEFAULT_REPO")" ]
 }
 
-# acq_kit_source_rm REPO — drop one registered source. The pinned control plane
-# (the shipped default, in any letter case) is refused, as Python refuses it:
-# it is the trust anchor and stays resolvable whatever the registry says.
+# acq_kit_source_rm REPO — drop one discovery registration, including the
+# shipped default. Immutable built-in resolution and its backend grant remain.
 acq_kit_source_rm() {
   local repo_arg="${1:-}" repo summary
   if [ -z "$repo_arg" ]; then
@@ -3918,13 +3924,8 @@ acq_kit_source_rm() {
     echo "acq: kit-source rm: invalid repository '$repo_arg'" >&2
     return 1
   }
-  if _acq_kit_source_is_control_plane "$repo"; then
-    echo "acq: kit-source rm: the built-in control-plane source cannot be removed." >&2
-    echo "     Team/personal sources can be removed; the control plane is the pinned trust anchor." >&2
-    return 1
-  fi
   local entry
-  if ! entry=$(_acq_kit_source_entry_for_repo "$repo"); then
+  if ! entry=$(_acq_kit_source_registered_entry "$repo"); then
     echo "acq: kit source '${repo}' is not registered." >&2
     return 1
   fi

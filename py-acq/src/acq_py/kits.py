@@ -589,6 +589,19 @@ def import_source(repo: str, ref: str, directory: str) -> bool:
 
 def remove_source(repo: str) -> bool:
     """Remove one registered source; returns ``True`` when it was present."""
+    if is_control_plane(repo):
+        if not default_discovery_registered():
+            return False
+        # Legacy/case-variant records are optional registration data too. Never
+        # touch the shipped source table; let filesystem failures fail closed.
+        if _seeded_records() is None:
+            for rec in list_source_records():
+                registered = rec.get("repository") or ""
+                if is_control_plane(registered):
+                    _source_path(registered).unlink()
+        # Removing discovery must never remove or repin the immutable anchor.
+        state.atomic_write_text(_default_discovery_marker(), "disabled\n")
+        return True
     if source_record(repo) is None:
         return False
     # When seeded (test seam) there is no on-disk record to unlink: the removal is
@@ -599,6 +612,23 @@ def remove_source(repo: str) -> bool:
         except OSError:
             pass
     return True
+
+
+def _default_discovery_marker() -> Path:
+    return _kit_source_dir() / "default-discovery-disabled"
+
+
+def default_discovery_registered() -> bool:
+    """The shipped discovery registration defaults on; rm persists an opt-out."""
+    return not _default_discovery_marker().exists()
+
+
+def discovery_sources() -> list[dict]:
+    """Optional discovery registrations, separate from immutable resolution."""
+    return [
+        src for src in all_sources()
+        if not is_control_plane(src["repository"]) or default_discovery_registered()
+    ]
 
 
 def all_sources() -> list[dict]:
@@ -638,7 +668,8 @@ def kit_source_prefixes(exclude: str | None = None) -> list[str]:
     removing it, then the legacy ``ACQ_EXTRA_KIT_SOURCES`` grants as given.
     ``exclude`` matches the registered spelling exactly, as the registry is keyed;
     a case-variant record is a separate entry that still counts. The control plane
-    is never left out: it is the pinned trust anchor and cannot be removed.
+    is never left out: removing discovery registration cannot remove the pinned
+    trust anchor.
     Prefixes that differ only in letter case are listed once, under the first
     spelling seen.
     """
@@ -698,7 +729,7 @@ def kit_source_ls_data() -> dict:
     source is reported (status ``unreachable``), never an operational failure.
     """
     sources = []
-    for src in all_sources():
+    for src in discovery_sources():
         status, pkits = discover_provider_kits(src["repository"])
         sources.append(
             {
