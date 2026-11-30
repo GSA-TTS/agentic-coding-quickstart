@@ -661,6 +661,8 @@ def _clear_host_records(backend: str, name: str) -> None:
     else:
         kit_sbx.remove_host_config(name)
         kit_msb.cli_kits_remove(name, backend="sbx")
+        # The guest mounts this generation: discard it only after confirmed removal.
+        provider_input.remove(backend, name)
 
 
 def _has_host_records(backend: str, name: str) -> bool:
@@ -2490,10 +2492,14 @@ def _heal_after_start(command: str, name: str, record: dict | None, emit_json: b
         return None, exit_code
     result = kit_msb.ensure_kits_applied(name, plan.kits, ro_required=security.requires_ro_mount(record),
                                          ssh_auth_sock=sock)
-    if result.incomplete:
+    if result.incomplete or not result.agent_user:
+        failed = (f"these kits were not re-applied: {', '.join(result.incomplete)}"
+                  if result.incomplete else "setup failed for the agent user")
+        if result.incomplete and not result.agent_user:
+            failed += "; setup also failed for the agent user"
         return None, common._operational_failure(
             command, errors.FAILURE,
-            f"sandbox '{name}' is running, but these kits were not re-applied: {', '.join(result.incomplete)}",
+            f"sandbox '{name}' is running, but {failed}",
             f"check the warnings above, then retry 'acq {command} {name}'", emit_json,
         )
     try:
