@@ -806,11 +806,16 @@ or `acq.<sandbox>.<service>` (sandbox-scoped); a sandbox-scoped key takes preced
 over the global one for the same service (supporting USAi per-sandbox
 billing-code keys).
 
-A secret typed at a prompt is read without echo. One exception on Windows: in
+A secret typed at a prompt is read without echo. On Windows, in
 Git Bash's terminal (mintty), the Python `acq` sees its input as a pipe rather
-than a console and cannot hide what you type, so it prints a warning first. Pipe
-the value there instead (`printf '%s' "$TOKEN" | acq secret set -g usai`), or run
-`acq` from a native console such as Windows Terminal, PowerShell or cmd. The
+than a console and cannot hide what you type, so it refuses before prompting or
+reading. Failed stdin-handle or pipe-name inspection also refuses before reading.
+Confirmed ordinary pipes and redirected files remain supported. Pipe the value
+from a trusted source or redirect a protected UTF-8 file; never put a literal
+secret in a command or shell history. Alternatively, run `acq` from a native
+PowerShell or cmd console, including in Windows Terminal (a Git Bash tab is not
+a native console). Native Git Bash/mintty qualification is still required;
+simulated handle tests do not prove live terminal behavior. The
 Python `acq` always runs its Windows DPAPI helper as
 `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe`, never found on
 `PATH`, so a `powershell.exe` planted in a workspace is never used.
