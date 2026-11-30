@@ -582,10 +582,14 @@ def _discard_half_created(backend: str, name: str, *, clone: bool = False) -> No
     this create made the scratch clone, which goes too once the guest is gone.
     """
     adapter = common._adapter(backend)
-    _remove_quietly(adapter, name)
+    if not _remove_confirmed(adapter, name):
+        print(f"acq: warning: sandbox '{name}' removal could not be confirmed; its host records were kept. "
+              f"Check that the {backend} backend is working, then run 'acq --backend {backend} rm {name}' "
+              "before retrying the create.", file=sys.stderr)
+        return
     _clear_host_records(backend, name)
     if clone:
-        _drop_fresh_clone(adapter, name)
+        _clone_cleanup_quietly(name)
 
 
 def _drop_fresh_clone(adapter, name: str) -> None:
@@ -666,9 +670,25 @@ def _clear_host_records(backend: str, name: str) -> None:
 
 
 def _has_host_records(backend: str, name: str) -> bool:
-    """True when any per-sandbox host record exists, readable or not."""
-    held = backend == "msb" and (msb.held_path(name).exists() or msb_clone.present(name))
-    return held or state.record_path(backend, name).exists() or kits.kit_applied_present(backend, name)
+    """Recognize the artifacts ``_clear_host_records`` owns, without reading their contents.
+
+    A failed create can leave only a mounted provider generation or config, not
+    a state record. Dangling links also count because cleanup owns the link.
+    MSB's scratch clone is cleaned separately by ``rm`` after guest removal.
+    """
+    paths = [state.record_path(backend, name), kits._kit_applied_path(backend, name),
+             kits._provenance_path(backend, name), provider_input.input_root(backend, name),
+             kit_msb._cli_kits_path(name, backend)]
+    if backend == "msb":
+        paths.extend([msb.held_path(name), security.host_config_dir(name)])
+        link = ssh_agent.link_path(name)
+        if link is not None:
+            paths.append(Path(link))
+        if msb_clone.present(name):
+            return True
+    else:
+        paths.append(kit_sbx.host_config_dir(name))
+    return kits.kit_applied_present(backend, name) or any(p.exists() or p.is_symlink() for p in paths)
 
 
 def _lock_failure(command: str, name: str, exc: lock.SandboxLockTimeout, emit_json: bool) -> int:
