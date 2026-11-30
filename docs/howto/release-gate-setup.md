@@ -1,24 +1,42 @@
 ---
 title: "Release Gate Setup (maintainer)"
-description: "The repository settings and token that make the Tier-3 release gate hold a release, so merging the release PR needs no manual verification"
+description: "Current release wiring and administrator prerequisites for independent Bash and Python channels"
 status: canonical
 tier: 3
-last_updated: "2026-11-09"
+last_updated: "2026-11-30"
 audience: "maintainers"
 keywords: ["release", "release-please", "tier-3", "gate", "branch protection", "required check", "token"]
-related_files: ["docs/howto/qualification.md", "docs/adr/0044m-live-cross-platform-qualification-matrix-and-transcript.md", ".github/workflows/release.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
+related_files: ["docs/howto/qualification.md", "docs/adr/0044m-live-cross-platform-qualification-matrix-and-transcript.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", ".github/workflows/release.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
 load_priority: "on-demand"
 review_cycle: "quarterly"
 ---
 
 # Release Gate Setup (maintainer)
 
-The goal: **merging the release-please PR is the only manual step in a release**, and
-it is held automatically when a Tier-3 cell is stale, blocked, or waived past its
-expiry (ADR-0044m).
+## Approved M1 boundary and unresolved wiring
+
+[ADR-0053](../adr/0053-opt-in-python-prerelease-channel.md) approves independent
+Bash stable 4.x releases and manually authorized Python `v5.0.0-rc.N` previews.
+Opt-in-safe code may merge before qualification is recorded on accepted `main`;
+publication still requires current native evidence and separate approval of the
+exact source and staged bytes. Red Python qualification blocks Python
+publication, not Bash releases.
+
+**The current workflow does not yet implement that separation.** It places the
+Python Tier-3 gate and Python archive builder on release-please's stable tag
+path. It also runs a red Tier-3 PR check before accepted-main evidence can be
+recorded. Administrators must reconcile merge-check policy, stable Bash asset
+production, manual RC publication, signing and ledger custody. Keep the failure
+visible; do not disable it or convert a prerelease label into a waiver. Enabling
+`ENABLE_RELEASES` alone is not the approved channel implementation.
+
+The sections below describe existing wiring and token prerequisites, not an
+instruction to activate releases or require this check unconditionally on M1
+integration. The historical goal was one manual release-PR merge followed by
+automatic evidence-gated publication (ADR-0044m).
 
 The ADR-0042m reusable builder in `.github/workflows/build-assets.yml` builds all
-five installable archives, standalone validator wheelhouses, provenance and
+four installable archives, standalone validator wheelhouses, provenance and
 checksums, then verifies local offline installs on Linux, macOS and Windows.
 `release.yml` calls it at the release-please tag and publishes the downloaded
 `dist` after attesting every file. The builder also runs without publishing on
@@ -50,7 +68,7 @@ What remains is repository configuration, which only a maintainer can do.
 
 ## Status at handoff
 
-In the `mogul/agentic-coding-quickstart` handoff branch, the proposed ruleset,
+In the retired development fork, the proposed ruleset,
 CODEOWNERS review and required checks are not enforced, and the Tier-3 check
 runs as an advisory check. `GSA-TTS/agentic-coding-quickstart` maintainers
 decide whether and how to enforce them; workflow presence does not establish
@@ -117,7 +135,12 @@ so adding the secret is the whole change; nothing to edit.
 Verify: the next release PR shows the token owner as author, and the
 `Tier-3 release gate` check appears on it without needing approval.
 
-## 3. Require the gate on `main` (do this only after step 2)
+## 3. Decide channel-scoped required-check policy
+
+For M1, apply ADR-0053's merge-before-publication distinction first. The
+historical unconditional policy below is a reference, not authorization to
+block independent Bash releases on Python evidence or waive a red Python gate.
+The administrator owns the final ruleset and publication enforcement.
 
 Settings > Branches (or Rules) > the `main` protection rule:
 

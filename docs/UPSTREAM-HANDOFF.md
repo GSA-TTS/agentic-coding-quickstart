@@ -1,4 +1,16 @@
+---
+title: "Python integration handoff"
+description: "M1 review inputs, stable ADR identifiers and separate merge/publication boundaries"
+status: draft
+tier: 2
+last_updated: "2026-11-30"
+related_files: ["docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/adr/README.md", "docs/howto/release-gate-setup.md", "docs/M1-ASSEMBLY-REVIEW.md"]
+---
+
 # Upstream handoff
+
+The [assembly review](M1-ASSEMBLY-REVIEW.md) records the fixed-input audit,
+proposed identifier mapping, blocked checks and final-candidate review scope.
 
 This branch brings the Python `acq` implementation and its supporting work, developed
 in a personal fork that has since been retired, into
@@ -6,17 +18,17 @@ in a personal fork that has since been retired, into
 decision. Repository settings described here are checkout records, not a live
 GitHub settings audit.
 
-**Tracking.** What remains to land this work (the other PRs it depends on or
-conflicts with, the checklist, and who decides what) is coordinated in
-GSA-TTS/agentic-coding-quickstart#709, not in this file. This file keeps only the
-review inputs below.
+**Decision boundary.** [ADR-0053](adr/0053-opt-in-python-prerelease-channel.md)
+approves M1 opt-in integration before publication: ordinary commands and
+installers remain Bash, and Python publication requires separate approval of
+accepted-main source, staged bytes and current native evidence. It does not
+authorize a default flip, release activation or evidence-ledger changes.
 
-**ADR identifiers.** The fork's decisions carry an `m` suffix (`0038m` to `0052m`) so
-they could be issued there without colliding with upstream numbers. They are renamed
-to the next free upstream numbers, with every reference updated, right before this
-branch merges; until then the `m` form is the identifier in all text and links, and
-the mapping table below is the key. The old-to-new table will be added to the merge
-PR description.
+**ADR identifiers.** Eighteen imported decisions currently use `0038m` through
+`0055m`. Keep those identifiers until maintainers approve one combined mapping
+against the current main and reserved branch inventory. A rename touches code,
+tests, workflow references and the qualification surface; it requires fresh
+evidence, not relabeling old transcripts or rewriting ledger assertions.
 
 ## What is included
 
@@ -47,10 +59,11 @@ PR description.
   offline on Linux and Windows. On pull requests it runs as a dry run
   (uploading workflow artifacts only, cross-building `macos-arm64` on Linux
   because Apple-silicon runners did not start on the fork);
-  `.github/workflows/release.yml` calls it at the release tag with `sign: true`
-  (building `macos-arm64` natively on `macos-15`), runs secret-gated signing,
-  attests every file in `dist`, and publishes the complete set to the GitHub
-  Release (ADR-0042m, ADR-0050m).
+  `.github/workflows/release.yml` currently calls it at the release-please tag
+  with `sign: true`, runs secret-gated signing, attests `dist`, and publishes
+  that set. This is not yet ADR-0053's independent Bash stable/manual Python RC
+  routing. Administrators must reconcile the release path before activation
+  (ADR-0042m, ADR-0050m, ADR-0053).
 
 ## Suggested review order
 
@@ -70,7 +83,7 @@ PR description.
 5. Resolve the governance and administration choices below before relying on
    the proposed gates. All ADRs are linked in the [ADR index](adr/README.md).
 
-## Fork ADR mapping (`m` identifiers, renamed before merge)
+## Imported ADR inventory (identifiers retained pending mapping approval)
 
 Statuses below are the recorded frontmatter statuses, not upstream approvals.
 “None” means no upstream ADR is explicitly extended or superseded by this
@@ -93,6 +106,9 @@ record; sibling fork decisions are cited in the records themselves.
 | [0050m — Release signing scaffolding](adr/0050m-release-signing-scaffolding.md) | accepted | Secret-gated Sigstore, Authenticode and macOS signing that is a no-op until upstream configures credentials. | None; extends ADR-0042m's release provenance. |
 | [0051m — acq supplies the sbx sandbox base kit instead of a built-in agent](adr/0051m-sbx-base-kit-is-acq-owned.md) | accepted | Passes acq's own base kit to `sbx create` so a change in sbx's built-in agent kit format cannot break create. | Builds on ADR-0030 (acq's devenv base image). |
 | [0052m — msb's shell agent and the ro-mount canary use acq's base image](adr/0052m-msb-base-image-is-acq-owned.md) | accepted | The Bash msb backend and the canary use the same base image as the Python backend. | Builds on ADR-0030. |
+| [0053m — Fail-closed limited legacy transition](adr/0053m-quiescent-byte-key-transition.md) | proposed | Refuses ambiguous non-ASCII mutations without automatic legacy key migration. | Extends ADR-0041m. |
+| [0054m — Python vector pytest shards](adr/0054m-python-vector-pytest-shards.md) | proposed | Retains whole-file coverage and fail-closed aggregate checks. | None. |
+| [0055m — Parallel Python quality coverage](adr/0055m-parallel-python-quality-coverage.md) | proposed | Shares bounded local and hosted coverage partitions. | Extends ADR-0049m. |
 
 ## Governance facts for upstream decision
 
@@ -104,11 +120,9 @@ record; sibling fork decisions are cited in the records themselves.
   touching the Tier-3 surface while its gate was red, followed by later or still
   pending re-qualification. ADR-0048m records the project lead's Windows default
   approval before every original gate held. These records remain review inputs.
-- **Fork precedence:** [`AGENTS.fork.md`](../AGENTS.fork.md) overrides AGENTS.md
-  for fork authorization, attribution, approval boundaries and ADR lifecycle.
-  Its authorization is fork-only; it does not grant upstream write authority.
-  Upstream decides its disposition and any replacement policy. Its `m`-suffix
-  rule is applied as described under "ADR identifiers" above: renumber at merge.
+- **Retired permissions:** [`AGENTS.fork.md`](../AGENTS.fork.md) is a deprecated,
+  non-operative archive. Current authorization follows `AGENTS.md` and applicable
+  maintainer instructions; archived permissions do not override them.
 - **ADR-0045m gates:** distinct-agent review, human-only merging and fresh live
   evidence are recorded policy. Required checks and reviews are not enforced
   in the fork. The dated ADR note records PR-only, signed-commit, no-delete and
@@ -119,8 +133,8 @@ record; sibling fork decisions are cited in the records themselves.
   expire on 2027-02-05 and cite the retired fork's qualification issue (the
   earlier msb/Linux x86_64 waiver was retired by a live PASS run). They are
   retained as evidence metadata, not silently transferred acceptance. Live
-  qualification is tracked in GSA-TTS/agentic-coding-quickstart#709; new live runs
-  can replace the waivers.
+  qualification requires new reviewed live runs; historical waiver references
+  and ledger changes remain under administrator custody.
 - **Releases and tokens:** `ENABLE_RELEASES` is recorded as unset in the fork.
   A fork experiment exercised the PR/gate/tag sequence but proposed `4.0.1`
   against a `4.1.1` manifest without release tags; that PR was closed. Upstream
@@ -135,6 +149,7 @@ record; sibling fork decisions are cited in the records themselves.
 
 ## CI and administration assumptions
 
+The following describes the current workflow, not approved channel separation.
 `vars.ENABLE_RELEASES == 'true'` directly gates `Release PR` and
 `Tier-3 release gate (release)`; `Release Tag` and asset jobs depend on them.
 `secrets.RELEASE_PLEASE_TOKEN` is optional and falls back to `github.token`.
@@ -158,13 +173,18 @@ upstream policy, not an enforced required-check list:
 
 The release workflow separately uses `Tier-3 release gate (release)` before
 creating a tag. A PR uses the base branch's qualification rules; changing the
-gate and satisfying it are separate reviews.
+gate and satisfying it are separate reviews. ADR-0053 allows opt-in-safe merging
+before accepted-main evidence, but the current PR check is still red. The
+administrator must explicitly reconcile required-check policy with that
+sequencing, retaining a visible blocking gate for Python publication and an
+independent Bash release path. A prerelease label does not waive qualification.
 
-[CODEOWNERS](../.github/CODEOWNERS) has nine entries: `*` names
+[CODEOWNERS](../.github/CODEOWNERS) has ten entries: `*` names
 `@GSA-TTS/agentic-coding-team`; each of `/.github/workflows/`, `/AGENTS.md`,
 `/SECURITY.md`, `/docs/qualification-ledger.json`, `/qualification/`,
 `/scripts/qualify-backend-cell`, `/scripts/qualify-msb-ro-mount` and
-`/.github/CODEOWNERS` names `@GSA-TTS/agentic-coding-admins`. Those teams cannot
+`/.github/CODEOWNERS` and `/py-acq/src/acq_py/hostexec.py` names
+`@GSA-TTS/agentic-coding-admins`. Those teams cannot
 own paths in the personal fork. Upstream must confirm team eligibility and
 choose whether to require their reviews.
 
@@ -173,21 +193,18 @@ repository (the remote whose URLs are all `GSA-TTS/agentic-coding-quickstart`,
 normally `origin`), or to a personal fork named with `--remote` (ADR-0044m, amendment
 of 2026-11-14). It never pushes `main` or a tag and refuses any other `GSA-TTS`
 repository. Whether an agent may run it without per-run approval, and whether
-workflows should run on those branches, are maintainer decisions tracked in
-GSA-TTS/agentic-coding-quickstart#709.
+workflows should run on those branches, are maintainer decisions. Running the
+publisher requires separate approval of its network writes.
 
-## Open work and the merge checklist
+## Integration and evidence boundaries
 
-Moved to GSA-TTS/agentic-coding-quickstart#709, so there is one place to update:
-landing the qualification evaluator (#699) first, reconciling this branch onto it,
-renumbering the `m` ADRs, removing fork leftovers, repository settings and
-CODEOWNERS, live Tier-3 qualification on each host, release and signing enablement,
-and the cross-repository follow-ups. Two constraints from that checklist matter when
-reading this branch:
-
-- Merge with a merge commit, not squash or rebase, so revisions recorded in
-  `docs/qualification-ledger.json` stay ancestors of `HEAD`; recorded entries cannot
-  carry over a Tier-3 surface change or an ADR-renaming commit and are re-recorded
-  after merge, on a commit that is on `main`.
+- Carry current `main` into the candidate with signed merges, preserving its
+  ancestry. The evaluator and prior ancestry restoration are already integrated.
+  Choose final integration text and strategy separately: M1 is non-breaking only
+  if all ordinary Bash contracts remain intact. Historical breaking titles and
+  closing keywords are not authorization to ship M2 or close issues.
+- Recorded entries cannot carry over a Tier-3 surface change or ADR-renaming
+  commit. Fresh evidence is recorded after acceptance on `main`; no existing
+  transcript or waiver is silently reidentified.
 - Offline tests, and local runs of the oracles that are not recorded as transcripts,
   are not live qualification evidence.
