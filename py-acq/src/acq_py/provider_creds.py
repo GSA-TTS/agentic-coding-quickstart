@@ -210,7 +210,7 @@ def _scope_path(backend: str, sandbox: str) -> Path:
 
 
 def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
-    """Read one schema-versioned record; strict reads distinguish failure from absence."""
+    """Read a schema-versioned record; only file absence permits a strict fallback."""
     try:
         raw = path.read_text(encoding="utf-8")
     except FileNotFoundError:
@@ -230,8 +230,6 @@ def _read_record(path: Path, *, strict: bool, label: str) -> dict | None:
             raise state.StateSchemaError(f"credential record for {label!r} is not a JSON object")
         return None
     schema = doc.get("schema")
-    if schema is None:
-        return None  # legacy v0 (no marker)
     if not isinstance(schema, int) or isinstance(schema, bool) or schema != CREDS_SCHEMA:
         if strict:
             raise state.StateSchemaError(
