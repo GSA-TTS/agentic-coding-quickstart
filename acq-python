@@ -121,7 +121,7 @@ fi
 # relative entry in it (e.g. "PYTHONPATH=:/opt/x") would put the current
 # directory back on sys.path despite -P.
 if [ -d "$SELF_DIR/py-acq/src" ]; then
-  PYTHONPATH="$SELF_DIR/py-acq/src" exec "$py" -P -m acq_py "$@"
+  PYTHONPATH="$SELF_DIR/py-acq/src" exec "$py" -B -P -m acq_py "$@"
 fi
 unset PYTHONPATH
-exec "$py" -P -m acq_py "$@"
+exec "$py" -B -P -m acq_py "$@"

@@ -246,7 +246,7 @@ if ($acqImpl -cne "bash") {
         # Started by acq.cmd: hand Python the arguments exactly as acq.cmd got
         # them. A separate powershell.exe owns no PowerShell pipeline, so the
         # child writing straight to the inherited handles loses nothing.
-        $argumentLine = '-P -m acq_py'
+        $argumentLine = '-B -P -m acq_py'
         foreach ($argument in $launcherArgs) {
             $argumentLine += ' ' + (ConvertTo-AcqCommandLineArgument -Value $argument)
         }
@@ -255,7 +255,7 @@ if ($acqImpl -cne "bash") {
     # Called from a PowerShell prompt or script: PowerShell has parsed the line
     # (quote a literal '--' there), and the call operator keeps the output in the
     # caller's pipeline, so `acq version --json | ConvertFrom-Json` works.
-    & $acqPythonExe -P -m acq_py @args
+    & $acqPythonExe -B -P -m acq_py @args
     exit $LASTEXITCODE
 }
 

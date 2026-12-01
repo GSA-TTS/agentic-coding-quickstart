@@ -342,7 +342,7 @@ def _assert_python_ran(report: dict, exe: Path, argv: list[str]) -> None:
     assert report["argv"] == argv
     # Safe-path mode, as `python.exe -P -m acq_py ARGS`.
     assert report["safe_path"] is True
-    assert report["orig_argv"][1:4] == ["-P", "-m", "acq_py"], report["orig_argv"]
+    assert report["orig_argv"][1:5] == ["-B", "-P", "-m", "acq_py"], report["orig_argv"]
 
 
 def _assert_failed_closed(result: subprocess.CompletedProcess[str]) -> None:

@@ -97,7 +97,7 @@ def test_valid_absolute_override_wins_and_forwards_arguments(launch):
     lines = log.read_text().splitlines()
     assert lines == [
         "explicit", "-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)",
-        "explicit", "-P", "-m", "acq_py", "argument with spaces", "", "--json",
+        "explicit", "-B", "-P", "-m", "acq_py", "argument with spaces", "", "--json",
     ]
 
 

@@ -6,7 +6,7 @@ const root = path.join(__dirname, 'installed');
 // Invoke the managed runtime directly on Windows; cmd.exe quoting is not needed.
 const windows = process.platform === 'win32';
 const command = windows ? path.join(root, 'py-acq/runtime/python.exe') : path.join(root, 'acq-python');
-const args = windows ? ['-I', '-m', 'acq_py', ...process.argv.slice(2)] : process.argv.slice(2);
+const args = windows ? ['-B', '-I', '-m', 'acq_py', ...process.argv.slice(2)] : process.argv.slice(2);
 const result = spawnSync(command, args, {stdio: 'inherit'});
 if (result.error) {
   console.error('acq-python: installed preview runtime unavailable');
