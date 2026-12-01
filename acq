@@ -924,10 +924,10 @@ _acq_exec_python() {
   # acq is stdlib-only, so the user's PYTHONPATH is never inherited: an empty or
   # relative entry would put the current directory back on sys.path despite -P.
   if [ -d "${ACQ_SCRIPT_DIR}/py-acq/src" ]; then
-    PYTHONPATH="${ACQ_SCRIPT_DIR}/py-acq/src" exec "$_py" -P -m acq_py "$@"
+    PYTHONPATH="${ACQ_SCRIPT_DIR}/py-acq/src" exec "$_py" -B -P -m acq_py "$@"
   fi
   unset PYTHONPATH
-  exec "$_py" -P -m acq_py "$@"
+  exec "$_py" -B -P -m acq_py "$@"
 }
 
 _acq_impl="${ACQ_IMPL:-bash}"
