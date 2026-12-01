@@ -125,6 +125,11 @@ def validate_candidate_runs(evidence: dict, status, candidate: dict, archive: st
             raise ValueError('blocked/skipped candidate execution is not a pass')
         attempt = doc['attempts'][0]
         env = attempt['environment']
+        from qualification.matrix import host_mismatch
+        expected_os = 'Windows' if status.platform.startswith('windows-') else (
+            'Darwin' if status.platform.startswith('macos-') else 'Linux')
+        if env['os'] != expected_os or host_mismatch(status.platform, env['arch'], env['hypervisor']):
+            raise ValueError('candidate transcript native host mismatch')
         if (attempt['verdict'], env['rev'], env['artifact_sha256'], env['backend'], env['backend_version']) != (
             'PASS', candidate['source_sha'], candidate['assets'][archive], status.backend,
             evidence['tier3'][f'{status.backend}/{status.platform}']['backend_version'],

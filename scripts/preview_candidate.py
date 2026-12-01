@@ -69,7 +69,7 @@ def run(args) -> int:
     # POSIX source is not in isolated Python's path; use the same shim as builder.
     shim = ('import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); '
             'sys.argv[0]="acq_py"; runpy.run_module("acq_py",run_name="__main__")')
-    command = [str(runtime.resolve()), '-I', '-c', shim, str(source.resolve())]
+    command = [str(runtime.resolve()), '-B', '-I', '-c', shim, str(source.resolve())]
     ident = subprocess.check_output([*command, 'version', '--json'], text=True, timeout=30)
     data = json.loads(ident)['data']
     if (data['acq_version'], data['source_revision']) != (args.version, args.source_sha):
