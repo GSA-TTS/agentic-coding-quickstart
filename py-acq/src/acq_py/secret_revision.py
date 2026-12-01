@@ -1,4 +1,4 @@
-"""Non-secret store identity and write epochs (ADR-0053).
+"""Non-secret store identity and write epochs (ADR-0076).
 
 Callers hold the secret-store lock. This module never accepts a credential value.
 """

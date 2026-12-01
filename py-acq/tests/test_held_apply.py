@@ -1,4 +1,4 @@
-"""HeldRecord schema 2, apply evidence and the read-only snapshot (ADR-0053)."""
+"""HeldRecord schema 2, apply evidence and the read-only snapshot (ADR-0076)."""
 
 from __future__ import annotations
 

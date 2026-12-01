@@ -1,4 +1,4 @@
-"""Applied-credential evidence: identity, per-service entries, and status (ADR-0053).
+"""Applied-credential evidence: identity, per-service entries, and status (ADR-0076).
 
 Pure data and validation, no I/O. Nothing here ever sees a credential value: an
 identity names where a credential came from (source, scope, store authority,
@@ -190,5 +190,5 @@ class ApplySnapshot:
 
     @property
     def reuse_eligible(self) -> bool:
-        """Always False: older and Bash writers can change the shared store unversioned (ADR-0053)."""
+        """Always False: older and Bash writers can change the shared store unversioned (ADR-0076)."""
         return False

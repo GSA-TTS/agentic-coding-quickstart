@@ -893,7 +893,7 @@ def _fresh_guest(backend: str, adapter, name: str, *, ro_mount: bool) -> None:
 
 
 def _confirm_delivery(name: str) -> None:
-    """Promote the credential deliveries a create or start has proven (ADR-0053).
+    """Promote the credential deliveries a create or start has proven (ADR-0076).
 
     Called only once the guest is exec-ready and its trust gate passed. A record
     that cannot be written leaves the pending evidence in place, which is never

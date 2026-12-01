@@ -633,7 +633,7 @@ def create(
     argv += secret_flags
     argv.append(image)  # positional image (last)
     # A new incarnation: its own instance token, and each delivery recorded as
-    # pending before msb is asked to do anything (ADR-0053). A same-name record
+    # pending before msb is asked to do anything (ADR-0076). A same-name record
     # left by a guest removed outside acq is replaced, never inherited.
     begun = HeldRecord(name, complete=False, apply={
         service: apply_entry(identity, status="pending") for service, identity in identities.items()
@@ -1373,7 +1373,7 @@ class HeldRecord:
     """What acq knows about the bindings sandbox ``name`` holds (no values).
 
     ``instance`` is acq's own token for this incarnation of the sandbox and
-    ``apply`` its per-service delivery evidence (ADR-0053); both stay empty on a
+    ``apply`` its per-service delivery evidence (ADR-0076); both stay empty on a
     record written before they existed, which reads as unknown.
     """
 
@@ -1538,7 +1538,7 @@ def held_forget(name: str) -> None:
         pass
 
 
-# --- effective identity and the read-only apply snapshot (ADR-0053) -----------
+# --- effective identity and the read-only apply snapshot (ADR-0076) -----------
 
 EffectiveIdentity = apply_record.EffectiveIdentity
 ApplySnapshot = apply_record.ApplySnapshot
@@ -1654,7 +1654,7 @@ def store_shared() -> Iterator[None]:
         raise MsbError(errors.TIMEOUT, str(exc), "retry once the other acq command finishes") from None
 
 
-# --- apply evidence: the write protocol (ADR-0053) ---------------------------
+# --- apply evidence: the write protocol (ADR-0076) ---------------------------
 
 
 def _sync(rec: HeldRecord, fresh: HeldRecord) -> None:

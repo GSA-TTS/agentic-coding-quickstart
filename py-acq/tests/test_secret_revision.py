@@ -1,4 +1,4 @@
-"""Credential epoch evidence through the store API (ADR-0053)."""
+"""Credential epoch evidence through the store API (ADR-0076)."""
 
 import json
 import os

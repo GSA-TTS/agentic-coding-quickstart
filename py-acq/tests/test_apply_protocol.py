@@ -1,4 +1,4 @@
-"""The credential apply write protocol, end to end against the stub msb (ADR-0053).
+"""The credential apply write protocol, end to end against the stub msb (ADR-0076).
 
 Each test drives a real CLI verb or adapter call and reads the evidence off disk
 the way a consumer would. The stub msb stands in for the backend; its side

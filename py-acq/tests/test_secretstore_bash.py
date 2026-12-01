@@ -95,7 +95,7 @@ def _store_dir() -> Path:
 
 def _snapshot(root: Path) -> dict[str, bytes]:
     # The non-secret authority markers beside the store and the revision sidecars
-    # and locks under the acq state directory (ADR-0053) are Python-only: Bash
+    # and locks under the acq state directory (ADR-0076) are Python-only: Bash
     # neither reads nor writes them, and the dot-name keeps the markers out of
     # every listing of acq.* keys.
     return {
