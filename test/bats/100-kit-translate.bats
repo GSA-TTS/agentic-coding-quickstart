@@ -286,7 +286,8 @@ GITSTUB
   printf 'name: demo\n' >"$src/kits/demo/spec.yaml"
   git -C "$src" init -q
   git -C "$src" add kits
-  git -C "$src" -c user.name=t -c user.email=t@example.test commit -q -m kit
+  # Disposable fixture objects do not use the developer's signing identity.
+  git -C "$src" -c commit.gpgsign=false -c user.name=t -c user.email=t@example.test commit -q -m kit
   sha=$(git -C "$src" rev-parse HEAD)
   printf '#!/bin/sh\necho ran >>"%s"\n' "$marker" >"$hooks/post-checkout"
   chmod +x "$hooks/post-checkout"

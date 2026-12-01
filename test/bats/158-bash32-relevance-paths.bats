@@ -134,6 +134,7 @@ py-acq/requirements-quality.txt
 py-acq/tests/
 scripts/qualify-backend-cell
 scripts/refresh-kitbundle
+scripts/check-sdk-preparation-mutations
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml

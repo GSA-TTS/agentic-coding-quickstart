@@ -36,7 +36,7 @@ load 'helper'
   mkdir -p "$other"
   (
     cd "$other" && git init -q -b other-branch-marker &&
-      git -c user.email=t@example.gov -c user.name=t commit -q --allow-empty -m x
+      git -c commit.gpgsign=false -c user.email=t@example.gov -c user.name=t commit -q --allow-empty -m x
   )
   run env ACQ_BACKEND=sbx GIT_DIR="$other/.git" GIT_WORK_TREE="$other" "$ACQ" version
   assert_success

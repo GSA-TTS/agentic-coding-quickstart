@@ -75,6 +75,13 @@ REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null) || {
 }
 cd "$REPO_ROOT" || exit 2
 
+# Hook-inherited GIT_INDEX_FILE/GIT_DIR override -C when scanning submodules.
+# Capture our root first, then let each repository select its own index.
+_local_vars=$(git rev-parse --local-env-vars) || exit 2
+for _var in $_local_vars; do
+  unset "$_var"
+done
+
 FIXED=0
 DRIFT=0
 
