@@ -154,6 +154,17 @@ scripts/refresh-kitbundle
 scripts/pytest_shard.py
 scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
+scripts/preview_candidate.py
+scripts/preview_collisions.py
+scripts/preview_packaging.py
+scripts/preview_publish_gate.py
+scripts/preview_publisher.py
+scripts/preview_routes.py
+scripts/preview_tap.py
+scripts/preview_tools.py
+scripts/preview-npm-install.cjs
+scripts/preview-npm/
+.github/workflows/python-preview.yml
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml
