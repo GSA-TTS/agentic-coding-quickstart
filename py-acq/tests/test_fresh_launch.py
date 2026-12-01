@@ -89,6 +89,9 @@ def test_changed_renderer_shape_refuses(selection):
 @pytest.fixture
 def operational(tmp_path, monkeypatch, selection):
     """Real mounted receipts/coordinator/parser; only backend/store boundaries fake."""
+    # Historical foreground ownership regressions are synthetic-only. Production
+    # dispatch refuses this unevidenced CLI path; see the separate refusal test.
+    monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
     monkeypatch.setattr(provider_input, "input_root", lambda backend, name: tmp_path / "inputs" / name)
     monkeypatch.setattr(provider_validator, "validate_bundles", lambda paths: None)
     inputs = fresh_inputs.prepare("box")
@@ -148,6 +151,20 @@ def operational(tmp_path, monkeypatch, selection):
         return parse_result(identity, returncode=0, stdout=b'{"sourceOutcome":"live","metadataOutcome":"not-requested"}')
 
     monkeypatch.setattr(msb_preparation, "_run_job", producer)
+    # Synthetic transport bridge only: existing producer fixtures exercise the
+    # coordinator's real parser/order checks, not CLI or SDK native compatibility.
+    def sdk_transport(name, identity, *, recheck, **paths):
+        from acq_py.runtime_preparation import build_argv
+
+        argv = build_argv(**{key: paths[key] for key in
+            ("node", "artifact", "provider_root", "global_dir", "base_config")})
+        argv = ("/bin/sh", "-c", 'exec "$@"', "fixture", "/bin/sh", "-c",
+                msb_preparation._CLEAN_LAUNCH, "fixture", paths["ca_bundle"],
+                "usai" if paths["usai"] else "none", *argv)
+        return msb_preparation._run_job((), name, identity, argv, "agent", 0, set(),
+                                       msb_preparation._INITIAL_ENV)
+
+    monkeypatch.setattr(fresh_launch.sdk_guest_preparation, "run_preparation", sdk_transport)
     return SimpleNamespace(doc=doc, inputs=inputs, events=events, snapshot=snapshot, old=old, host=host, producer=producer)
 
 

@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Run five targeted mutants in private copies, never edit the working tree."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MUTANTS = (
+    ("refresh-before-admission", "sdk_guest_preparation.py",
+     "        recheck()\n        kit_msb.hc_clear", "        kit_msb.hc_clear",
+     "test_sdk_guest_preparation.py", "test_child_success_rechecks_before_clearing_quarantine"),
+    ("stopped-no-autostart", "sdk_preparation.py",
+     "sandbox.ping()", "sandbox.ensure_running()",
+     "test_sdk_preparation.py", "test_context_connects_with_ping_without_start_or_name_reconnect"),
+    ("replacement-refusal", "sdk_preparation.py",
+     'if type(error).__name__ == "SandboxReplacedError":', 'if False:',
+     "test_sdk_preparation.py", "test_context_stopped_or_replaced_never_dispatches_or_reconnects"),
+    ("managed-policy-refusal", "sdk_context_runtime.py",
+     "            require_no_managed_policy()", "            pass",
+     "test_sdk_context_runtime.py", "test_machine_policy_refuses_before_import_even_when_empty"),
+    ("cancellation-quarantine", "sdk_guest_preparation.py",
+     '    _persist_quarantine(name)', "    pass",
+     "test_sdk_guest_preparation.py", "test_child_loss_or_cancellation_retains_quarantine"),
+)
+
+
+def main():
+    for name, module, original, replacement, test, case in MUTANTS:
+        with tempfile.TemporaryDirectory(prefix="sdk-mutant-") as temporary:
+            root = Path(temporary) / "py-acq"
+            shutil.copytree(ROOT / "py-acq/src", root / "src",
+                            ignore=shutil.ignore_patterns("__pycache__"))
+            (root / "tests").mkdir()
+            for file in (test, "conftest.py"):
+                shutil.copyfile(ROOT / "py-acq/tests" / file, root / "tests" / file)
+            shutil.copyfile(ROOT / "py-acq/pyproject.toml", root / "pyproject.toml")
+            target = root / "src/acq_py" / module
+            text = target.read_text()
+            if original not in text:
+                raise SystemExit(f"mutation anchor missing: {name}")
+            target.write_text(text.replace(original, replacement))
+            env = {key: value for key, value in os.environ.items()
+                   if key not in ("GITHUB_TOKEN", "USAI_API_KEY", "PYTHONPATH")}
+            result = subprocess.run([sys.executable, "-m", "pytest", "-q",
+                str(root / "tests" / test), "-k", case], cwd=root, env=env,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+            output = result.stdout.decode(errors="replace")
+            if result.returncode != 1 or " failed" not in output or "ERROR collecting" in output:
+                print(output)
+                raise SystemExit(f"mutation did not fail its assertion: {name}")
+            print(f"KILLED {name}: targeted assertion failed")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
