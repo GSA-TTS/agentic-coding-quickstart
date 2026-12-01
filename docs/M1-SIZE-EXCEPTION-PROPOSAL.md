@@ -1,7 +1,7 @@
 ---
 title: "M1 Size Exception Proposal"
-description: "Measured migration size-limit findings and a bounded proposal pending maintainer approval"
-status: draft
+description: "Measured migration size-limit findings and the maintainer-approved, time-boxed M1 exception"
+status: canonical
 tier: 2
 last_updated: "2026-12-01"
 related_files: ["CONTRIBUTING.md", "docs/M1-ASSEMBLY-REVIEW.md"]
@@ -9,17 +9,24 @@ related_files: ["CONTRIBUTING.md", "docs/M1-ASSEMBLY-REVIEW.md"]
 
 # M1 Size Exception Proposal
 
-**PROPOSED — pending explicit maintainer approval. This document grants no waiver.**
+**APPROVED — time-boxed exception for the M1 integration only (maintainer decision, 2026-12-01).**
 
-## Decision requested
+The maintainer approved retaining the measured files and functions below for this
+delivery only. The exception does not cover future growth, other changes, or any
+unit not listed. Reduction of the oversized Python modules and functions is
+deferred until the dependent stacked work (credential refresh and the Python
+uninstall companion) has landed, so that no stacked change is rebased twice; it
+is tracked as follow-up work in the project issue tracker. The large legacy Bash
+files are not part of that follow-up unless separately approved.
+
+## Decision recorded
 
 Allow the measured M1 integration files/functions below to retain their current
 boundaries for this delivery only. Splitting lifecycle, locking, platform and
 packaging modules during acceptance would expand the behavioral review surface
 without addressing the trigger-coverage or vector-isolation defects. Existing
 offline regressions and independent review provide bounded evidence, not proof
-of native qualification. Future growth is not covered; the maintainer may reject
-this proposal or require separately scoped reductions before acceptance.
+of native qualification. Future growth is not covered.
 
 The existing installer exception covers only `install.sh` and `install.ps1`;
 those are listed for completeness, not silently extended to other modules.
