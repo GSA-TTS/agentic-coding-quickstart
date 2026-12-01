@@ -77,11 +77,15 @@ on:
   pull_request:
     branches:
       - main
+      - migration/python-cross-platform
+  push:
+    branches:
+      - migration/python-cross-platform
   merge_group:
     branches: [main]
 
 concurrency:
-  group: bash32-compat-${{ github.head_ref || github.ref }}
+  group: bash32-compat-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -115,6 +119,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       relevant: ${{ steps.filter.outputs.relevant }}
+      skip_reason: ${{ steps.filter.outputs.skip_reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -123,9 +128,29 @@ jobs:
       - name: Compute relevance from the PR or merge-group diff
         id: filter
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           set -euo pipefail
+          # Pushes have no PR base. Run everything rather than risk a false skip
+          # on a new branch, a multi-commit push, or an unavailable before SHA.
+          if [ "$EVENT_NAME" = "push" ]; then
+            echo "relevant=true" >>"$GITHUB_OUTPUT"
+            echo "Push run: running the complete bash 3.2 suite."
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]; then
+            echo "relevant=false" >>"$GITHUB_OUTPUT"
+            echo "skip_reason=python-target-pr" >>"$GITHUB_OUTPUT"
+            echo "Python-target PR: skipping the bash 3.2 offline suite."
+            exit 0
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] || [ "$EVENT_NAME" = "merge_group" ]; then
+            echo "relevant=true" >>"$GITHUB_OUTPUT"
+            echo "Main-target PR or merge-group run: running the complete bash 3.2 suite."
+            exit 0
+          fi
           # Fail CLOSED on any error in this step: if the diff can't be
           # computed for any reason, fail rather than silently skipping the
           # real check. An error here must surface as a
@@ -146,6 +171,8 @@ jobs:
           # pins (a gitlink change reports as the submodule path).
           changed="$(git diff --name-only "$BASE_SHA" -- \
             'acq' \
+            'acq-python.cmd' \
+            'acq-python.ps1' \
             'acq.backends' \
             'acq.cmd' \
             'acq.ps1' \
@@ -156,6 +183,7 @@ jobs:
             'scripts/test-acq-lib.sh' \
             'scripts/test-acq-bats' \
             'scripts/test-acq-bash32' \
+            'scripts/test-py-acq-sharded' \
             'scripts/bats-shard' \
             'scripts/fetch-bash32-oci.py' \
             'scripts/scan-heredoc-subst.py' \
@@ -186,6 +214,19 @@ jobs:
             '.github/keys/chet-ramey-bash-release-signing-key.asc' \
             '.github/workflows/release.yml' \
             '.github/workflows/macos-uninstall-acceptance.yml' \
+            'scripts/run-vectors' \
+            'scripts/gen-install-assets' \
+            'scripts/stage-posix-runtime' \
+            'scripts/stage-windows-runtime' \
+            'scripts/assemble-release' \
+            'scripts/gen-provenance' \
+            'installer' \
+            'package.json' \
+            'test/vectors' \
+            'acq-python' \
+            'py-acq/src' \
+            'qualification' \
+            'test/fixtures' \
             '.github/workflows/bash32-compat.yml')"
           if [ -n "$changed" ]; then
             echo "relevant=true" >>"$GITHUB_OUTPUT"
@@ -457,6 +498,26 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      # The vector runner is itself a bash script that macOS developers run with
+      # the system bash 3.2, so exercise it under 3.2 against the Python CLI.
+      # Shard-independent, so run it on one leg only.
+      - name: Run vector corpus under bash 3.2
+        if: matrix.shard == 1
+        run: |
+          set -euo pipefail
+          PYTHONPATH="$PWD/py-acq/src" PATH="/opt/bash32/bin:$PATH" \
+            /opt/bash32/bin/bash scripts/run-vectors --acq "python -m acq_py"
+
+      # macOS /bin/sh is bash 3.2 in POSIX mode: the POSIX entry points must parse there.
+      # Shard-independent, so run it on one leg only.
+      - name: Parse POSIX entry points under bash 3.2 --posix
+        if: matrix.shard == 1
+        run: |
+          set -euo pipefail
+          for f in acq-python install.sh scripts/gen-install-assets; do
+            /opt/bash32/bin/bash --posix -n "$f"
+          done
+
   # Always-posting gate: this is what branch protection actually requires,
   # under the ORIGINAL required-check name ("acq offline suite under bash
   # 3.2") — unchanged from before this fix, so no branch-protection/ruleset
@@ -491,6 +552,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           RELEVANT: ${{ needs.changes.outputs.relevant }}
+          SKIP_REASON: ${{ needs.changes.outputs.skip_reason }}
           PREPARE_RESULT: ${{ needs.prepare-bash32.result }}
           TEST_RESULT: ${{ needs.test-acq-bash32.result }}
         run: |
@@ -515,7 +577,12 @@ jobs:
               ;;
             false)
               if [ "$PREPARE_RESULT" = "skipped" ] && [ "$TEST_RESULT" = "skipped" ]; then
-                echo "Gate passes: no bash-3.2-relevant paths changed; suite skipped."
+                if [ "$SKIP_REASON" = "python-target-pr" ]; then
+                  echo "Gate passes: Python-target PR; bash-3.2 suite skipped by policy."
+                else
+                  echo "::error::skipped suite without the Python-target policy reason (reason='${SKIP_REASON:-<none>}') — failing closed."
+                  exit 1
+                fi
               else
                 echo "::error::irrelevant diff but prepare=$PREPARE_RESULT, offline suite=$TEST_RESULT (expected both skipped)."
                 exit 1

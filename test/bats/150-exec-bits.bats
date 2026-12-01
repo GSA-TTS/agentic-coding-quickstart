@@ -33,23 +33,33 @@ FIXER_REL='scripts/fix-exec-bits'
 INDEX_VALIDATOR_REL='scripts/validate-git-executable-modes'
 
 EXPECTED_EXECUTABLES='acq
+acq-python
+scripts/assemble-release
 scripts/bats-shard
 scripts/diagnose-tls-intercept
 scripts/fetch-bash32-oci.py
 scripts/fix-exec-bits
+scripts/gen-install-assets
+scripts/gen-provenance
 scripts/install-provider-input-wheelhouse
 scripts/probe-msb-node-startup
 scripts/probe-msb-posthoc-ports
 scripts/probe-msb-startup
+scripts/qualify-backend-cell
+scripts/refresh-kitbundle
 scripts/rotate-apikey
 scripts/run-shellcheck
+scripts/run-vectors
 scripts/scan-heredoc-subst.py
 scripts/setup-provider-input-validator
+scripts/stage-posix-runtime
+scripts/stage-windows-runtime
 scripts/summarize-bats-timing
 scripts/test-acq-bash32
 scripts/test-acq-bats
 scripts/test-probe-msb-node-startup.py
 scripts/test-probe-msb-startup.py
+scripts/test-py-acq-sharded
 scripts/test-uninstall-macos
 scripts/validate-git-executable-modes
 scripts/verify-backends
@@ -177,6 +187,48 @@ _make_index_fixture() {
   assert [ -x acq.backends/lib.sh ]
 }
 
+@test "exec-bits: inherited commit index is retained at root and isolated from submodules" {
+  _mkrepo
+  # These relative paths deliberately have opposite modes in the two indexes.
+  printf 'root metadata\n' > .gitattributes
+  printf 'root installer\n' > install.sh
+  chmod 644 .gitattributes install.sh
+  git add .gitattributes install.sh
+  mkdir vendor
+  git init -q vendor/child
+  git -C "$REPO/vendor/child" config user.email t@example.com
+  git -C "$REPO/vendor/child" config user.name t
+  git -C "$REPO/vendor/child" config commit.gpgsign false
+  printf 'child metadata\n' > vendor/child/.gitattributes
+  printf 'child installer\n' > vendor/child/install.sh
+  chmod 755 vendor/child/.gitattributes vendor/child/install.sh
+  git -C "$REPO/vendor/child" add .gitattributes install.sh
+  git -C "$REPO/vendor/child" commit -qm init
+  printf '[submodule "child"]\n\tpath = vendor/child\n\turl = ./vendor/child\n' > .gitmodules
+  git add .gitmodules vendor/child
+  local index="$REPO/.git/commit-index"
+  cp .git/index "$index"
+  run env GIT_INDEX_FILE="$index" GIT_DIR="$REPO/.git" \
+    bash scripts/fix-exec-bits --check
+  assert_success
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_success
+  # A staged mode in the alternate root index must not fall back to .git/index.
+  git --git-dir=.git --work-tree=. update-index --chmod=+x .gitattributes
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_success
+  env GIT_INDEX_FILE="$index" git update-index --chmod=-x entry
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_failure
+  assert_output --partial 'unexpected +x (index says 100644)  entry'
+  refute_output --partial 'vendor/child/'
+  # Child drift must still be detected against the child's own index.
+  chmod 644 vendor/child/install.sh
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_failure
+  assert_output --partial 'needs +x   vendor/child/install.sh'
+}
+
 @test "exec-bits: THIS repo's tracked modes match the index" {
   # The invariant the pre-commit hook enforces, asserted on the real checkout so
   # a committed 644-on-an-entry-point cannot slip through.
@@ -203,7 +255,7 @@ _make_index_fixture() {
   chmod 644 acq
   run bash "$REPO_ROOT/$INDEX_VALIDATOR_REL" --root "$REPO"
   assert_success
-  assert_output --partial 'OK - 27 intended executables are stage-0 100755'
+  assert_output --partial 'OK - 37 intended executables are stage-0 100755'
 }
 
 @test "exec-bits: Git-index validator rejects a staged 100644 entry point" {

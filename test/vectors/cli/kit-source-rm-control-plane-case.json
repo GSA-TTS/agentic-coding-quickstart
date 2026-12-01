@@ -1,0 +1,40 @@
+{
+  "schema": 1,
+  "id": "cli/kit-source-rm-control-plane-case",
+  "oracle": "ADR-0074 kit-source rm supports shipped-default discovery removal under any owner/repo letter case while retaining immutable built-in trust",
+  "tier": 1,
+  "backend": null,
+  "platform": "any",
+  "invoke": {
+    "argv": ["{acq}", "kit-source", "rm", "github.com/gsa-tts/Agentic-Coding-Patterns", "--json"],
+    "env": {
+      "ACQ_KIT_SOURCE_SEED": "[{\"repository\": \"github.com/gsa-tts/Agentic-Coding-Patterns\", \"ref\": \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\", \"directory\": \"integrations/isolation/acq-kits\"}]",
+      "ACQ_SBX_INSTALLED": "0",
+      "ACQ_MSB_INSTALLED": "0"
+    },
+    "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "ACQ_MSB_BIN", "ACQ_SBX_BIN", "ACQ_SBX_VERSION", "ACQ_MSB_VERSION", "SBX_HOME", "MSB_HOME", "ACQ_KIT_SOURCE_DISCOVERY"],
+    "stdin": "",
+    "timeout_ms": 5000
+  },
+  "expect": {
+    "exit": 0,
+    "stdout": {
+      "mode": "json",
+      "value": {
+        "schema_version": 1,
+        "command": "kit-source rm",
+        "data": {
+          "repository": "github.com/gsa-tts/Agentic-Coding-Patterns",
+          "removed": true
+        }
+      },
+      "normalize": []
+    },
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
+  },
+  "isolation": {
+    "offline": true,
+    "ssh_stubs": false,
+    "redirect": ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+  }
+}

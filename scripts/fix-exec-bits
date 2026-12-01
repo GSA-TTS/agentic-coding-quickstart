@@ -122,7 +122,14 @@ _scan() {
       # the author still intends to commit as a mode change.
       printf '  unexpected +x (index says 100644)  %s%s\n' "$label" "$path"
     fi
-  done < <(git -C "$dir" ls-files -s -z)
+  done < <(
+    # Keep commit repository/index selectors for the root scan. Submodules must
+    # discover their own repository and index, even for identically named paths.
+    if [ -n "$label" ]; then
+      unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+    fi
+    git -C "$dir" ls-files -s -z
+  )
 }
 
 printf 'fix-exec-bits: checking tracked file modes against the git index\n'

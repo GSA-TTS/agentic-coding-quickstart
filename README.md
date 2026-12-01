@@ -52,7 +52,8 @@ Open a terminal — **Terminal** (macOS) or **PowerShell** (Windows). You'll typ
 (or paste) the commands below into this window.
 
 > **Before you start:** the sandbox runs on your machine's hardware
-> virtualization. Apple Silicon Macs are ready to go. Windows 11 needs the
+> virtualization. Apple Silicon Macs are ready to go; Intel Macs are not
+> supported. Windows 11 needs the
 > **Windows Hypervisor Platform** enabled — see the box below. Linux needs KVM
 > (`/dev/kvm`). For the full platform requirements, see
 > [supported hosts](docs/howto/acq.md#msb-host-setup).
@@ -73,7 +74,7 @@ Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All
 Restart when it finishes. After that, the installer (or `msb doctor`) will confirm
 the host is ready. On a work or managed device you may not be able to enable it
 yourself — ask your IT administrator to turn on "Windows Hypervisor Platform."
-If it can't be enabled, the installer stops with a clear message telling you so.
+The acq v1 installer reports missing WHP with repair guidance after installing acq.
 
 </details>
 
@@ -101,6 +102,37 @@ irm https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.2.
 
 <!-- x-release-please-end -->
 
+> **Installer versions:** these one-liners fetch the installers published with
+> the pinned GSA-TTS release, and the rest of this step describes them. The
+> `install.sh` and `install.ps1` in this repository are dual-channel installers:
+> the default Bash route retains stable installation behavior. Their explicit
+> pinned Python preview route installs a checksum-verified release archive, with an independent
+> `SHA256SUMS` pin and opportunistic GitHub attestation verification. The preview does not probe or install a backend, choose
+> a package manager, install Git Bash, or edit PATH.
+> See [acq v1 installers](docs/howto/acq.md#acq-v1-installers).
+>
+> **Windows Python M1 preview:** a stable release installer defaults to the
+> ordinary Bash channel. To install a published Python preview, download the
+> preview installer and invoke it with its explicit published RC pin:
+>
+> ```powershell
+> .\install.ps1 -Channel python -Version 5.0.0-rc.N
+> ```
+>
+> Replace `5.0.0-rc.N` only with the preview release pin supplied in that
+> release's notes; this repository does not claim that a preview is published.
+>
+> **Windows with the M1 preview installer:** ordinary `acq` remains the Bash
+> default and needs Git for Windows. Use `acq-python` or `ACQ_IMPL=python` to
+> select the managed Python preview runtime (`py-acq\runtime\python.exe`);
+> `ACQ_RUNTIME` (an absolute path to `python.exe`) selects an IT-approved
+> interpreter instead. If no Python interpreter qualifies, the explicit preview
+> command stops with the remedies rather than falling back to Bash. The launcher runs
+> under your PowerShell execution policy, so a default Windows 11 client needs
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (see
+> [First-Run Snags](#first-run-snags)). Details:
+> [Which implementation runs on Windows](docs/howto/acq.md#which-implementation-runs-on-windows).
+
 That's it — you don't have to choose *how* to install. The installer:
 
 - **picks the best method already on your computer** — Homebrew or npm on
@@ -114,8 +146,8 @@ That's it — you don't have to choose *how* to install. The installer:
 
 **Answer "yes" to each prompt** — it may take a few minutes. When it finishes,
 **close and reopen your terminal** so the new `acq` command is available, then
-continue to Step 3. (On Windows, the installer stops with clear guidance if
-virtualization isn't enabled — see the box in Step 1. And if a later `acq`
+continue to Step 3. (On Windows, the acq v1 installer reports missing
+virtualization with repair guidance — see the box in Step 1. And if a later `acq`
 command reports that *running scripts is disabled*, that's PowerShell's
 execution policy, not `acq` — see the `PSSecurityException` box in
 [First-Run Snags](#first-run-snags).)
@@ -289,6 +321,9 @@ To allow local scripts for **your user only**, then re-run the command:
 ```powershell
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
+
+This is a one-time prerequisite: `acq.cmd` starts `acq.ps1` under your own
+policy and deliberately does not pass `-ExecutionPolicy Bypass`.
 
 `RemoteSigned` runs local scripts but still requires a signature on scripts
 downloaded from the internet. On a **managed device** the policy may be set by

@@ -1,0 +1,146 @@
+# Python quality gates for py-acq: ruff (lint), mypy (types) and bandit
+# (security lint) on py-acq/src, plus pytest with a branch-coverage floor.
+#
+# Configuration lives in py-acq/pyproject.toml ([tool.ruff], [tool.mypy],
+# [tool.bandit], [tool.coverage.*]). The tools are CI-only and pinned with hashes,
+# transitive dependencies included, in py-acq/requirements-quality.txt; acq
+# itself still installs nothing at runtime (ADR-0060). ADR-0067 records the
+# tool choice, the pinning and cooldown policy, and how the pins are updated.
+#
+# The gates start at zero findings: the existing findings were fixed when the
+# gates were added, so there is no baseline file and any new finding fails.
+#
+# Security hardening per NIST SR-3 (actions pinned by SHA, hash-locked tools)
+# and AC-6 (read-only token, no persisted credentials).
+
+name: Python quality
+
+on:
+  pull_request:
+    branches:
+      - main
+      - migration/python-cross-platform
+  push:
+    branches:
+      - main
+      - migration/python-cross-platform
+  merge_group:
+    branches: [main]
+
+concurrency:
+  group: python-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+env:
+  # Must match build-assets.yml: product tests execute at the shipped version.
+  ACQ_BUILD_RUNTIME_VERSION: 3.14.10
+
+jobs:
+  static:
+    name: Python static checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: py-acq
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
+
+      # --no-deps with --require-hashes: the file lists every transitive
+      # dependency, so pip resolves nothing on its own. --only-binary: wheels
+      # only, so no sdist build step runs code at install time.
+      - name: Install pinned quality tools
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r requirements-quality.txt
+
+      - name: Run shared static checks
+        working-directory: .
+        run: python -m scripts.coverage_shards static --require-shipped-runtime
+
+  coverage-shards:
+    name: Python coverage ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
+      - name: Install pinned quality tools
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r py-acq/requirements-quality.txt
+      # Same in-process branch measurement and selection as the serial job.
+      # Only the combined suite can enforce the existing floor (ADR-0073).
+      - name: pytest with sharded coverage (Python 3.14.10)
+        env:
+          SHARD: ${{ matrix.shard }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python -m scripts.coverage_shards worker "$RUNNER_TEMP/coverage-${SHARD}of4" --shard "${SHARD}of4" --head "$(git rev-parse HEAD)" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --require-shipped-runtime
+      - name: Upload successful shard evidence
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-${{ matrix.shard }}of4
+          path: ${{ runner.temp }}/coverage-${{ matrix.shard }}of4/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  quality:
+    name: ruff, mypy, bandit and coverage
+    needs: [static, coverage-shards]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Require static checks and every coverage shard
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          SHARDS_RESULT: ${{ needs.coverage-shards.result }}
+        run: |
+          set -euo pipefail
+          test "$STATIC_RESULT" = success
+          test "$SHARDS_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: ${{ env.ACQ_BUILD_RUNTIME_VERSION }}
+      - name: Install pinned quality tools
+        run: |
+          python -m pip install --require-hashes --no-deps --only-binary :all: -r py-acq/requirements-quality.txt
+      # Do not merge directories: duplicate/unexpected evidence must stay visible.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/coverage-artifacts
+      - name: Validate, combine and enforce the existing branch floor
+        env:
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          python -m scripts.coverage_shards aggregate "$RUNNER_TEMP/coverage-artifacts" --head "$(git rev-parse HEAD)" --run "$RUN_ID" --attempt "$RUN_ATTEMPT" --require-shipped-runtime

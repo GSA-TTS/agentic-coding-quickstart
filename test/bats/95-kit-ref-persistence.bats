@@ -37,12 +37,48 @@ load 'helper'
   assert_equal "${#ACQ_CLI_KITS[@]}" "0"
 }
 
+@test "cli-kits: empty record warns once without exposing or enrolling live extras" {
+  load_acq
+  ACQ_CLI_KITS=(); ACQ_EXTRA_KITS=""
+  acq_cli_kits_write msb emptybox
+  local before; before=$(cat "$(_acq_cli_kits_file msb emptybox)")
+  ACQ_EXTRA_KITS="/private/SENTINEL /private/SENTINEL"
+  acq_cli_kits_load msb emptybox 2> "$STUBDIR/warning"
+  assert_equal "$ACQ_EXTRA_KITS" ""
+  run cat "$STUBDIR/warning"
+  assert_output --partial 'ACQ_EXTRA_KITS adds 1 unrecorded kit reference'
+  assert_output --partial 'one-time'
+  assert_output --partial 'future restart'
+  assert_output --partial 'recreate'
+  refute_output --partial SENTINEL
+  assert_equal "$(cat "$(_acq_cli_kits_file msb emptybox)")" "$before"
+}
+
 @test "cli-kits: no record at all is a no-op (in-memory set untouched)" {
   load_acq
   ACQ_CLI_KITS=("/still/here")
   acq_cli_kits_load msb legacybox
   assert_equal "${#ACQ_CLI_KITS[@]}" "1"
   assert_equal "${ACQ_CLI_KITS[0]}" "/still/here"
+}
+
+@test "cli-kits: drift compares both recorded roles and explicit kit stays untouched" {
+  load_acq
+  ACQ_CLI_KITS=("/recorded/cli"); ACQ_EXTRA_KITS="/recorded/extra"
+  acq_cli_kits_write sbx rolesbox
+  ACQ_EXTRA_KITS="/recorded/cli /recorded/extra /recorded/cli"
+  run _acq_warn_live_extra_kits sbx rolesbox
+  assert_success
+  refute_output --partial 'ACQ_EXTRA_KITS adds'
+  ACQ_CLI_KITS=("/explicit/kit")
+  ACQ_EXTRA_KITS="/private/SENTINEL /private/SENTINEL"
+  run _acq_warn_live_extra_kits sbx rolesbox
+  assert_output --partial 'ACQ_EXTRA_KITS adds 1'
+  refute_output --partial SENTINEL
+  assert_equal "${ACQ_CLI_KITS[0]}" "/explicit/kit"
+  run _acq_warn_live_extra_kits sbx absentbox
+  assert_success
+  refute_output --partial 'ACQ_EXTRA_KITS adds'
 }
 
 @test "cli-kits: ACQ_EXTRA_KITS is persisted and reloaded" {
@@ -89,7 +125,7 @@ SPEC
   assert_regex "$log" 'ocistartbox:/home/agent/oci-engine-marker'
   run cat "$(_acq_cli_kits_file msb ocistartbox)"
   assert_output --partial 'dir=integrations/isolation/acq-kits/oci-engine'
-   assert_output --partial 'ref=941a286f912b99475429c3c00db49a99af5b241e'
+  assert_output --partial 'ref=941a286f912b99475429c3c00db49a99af5b241e'
 }
 
 @test "cli-kits: backend keying — an sbx read does not see an msb record" {
@@ -101,7 +137,7 @@ SPEC
   assert_equal "${ACQ_CLI_KITS[0]}" "SENTINEL"
 }
 
-# End-to-end (#33 / Paseo): provision with --kit persists the ref; a later resume
+# End-to-end: provision with --kit persists the ref; a later resume
 # with an EMPTY in-memory set reloads it and the heal re-applies the kit's file.
 @test "cli-kits: provision persists --kit and resume heal re-applies it" {
   load_acq

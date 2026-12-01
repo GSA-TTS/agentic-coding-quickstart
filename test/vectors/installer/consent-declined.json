@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "installer/consent-declined",
+  "oracle": "ADR-0053 preview installer: PATH and profiles remain unchanged without consent",
+  "tier": 1,
+  "backend": null,
+  "platform": "linux",
+  "invoke": {
+    "argv": ["sh", "install.sh", "--channel", "python", "--ref", "5.0.0-rc.1", "--source", "test/fixtures/installer"],
+    "env": {},
+    "unset": [],
+    "stdin": "",
+    "timeout_ms": 10000
+  },
+  "expect": {
+    "exit": 0,
+    "stdout": {
+      "mode": "contains",
+      "value": "PATH and shell profiles were not changed",
+      "normalize": []
+    }
+  },
+  "isolation": {
+    "offline": true,
+    "ssh_stubs": false,
+    "redirect": []
+  }
+}

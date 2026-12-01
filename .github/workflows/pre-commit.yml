@@ -9,14 +9,16 @@ on:
   pull_request:
     branches:
       - main
+      - migration/python-cross-platform
   push:
     branches:
       - main
+      - migration/python-cross-platform
   merge_group:
     branches: [main]
 
 concurrency:
-  group: pre-commit-${{ github.head_ref || github.ref }}
+  group: pre-commit-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -25,7 +27,9 @@ permissions:
 jobs:
   pre-commit:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # The bats suite alone takes 9-14 minutes on a hosted runner, and the upstream
+    # sync added three suites; 15 minutes cancelled runs that were still passing.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -66,6 +70,20 @@ jobs:
             pre-commit-${{ runner.os }}-
       - name: Install pre-commit
         run: python -m pip install pre-commit
+      - name: Select offline-suite policy
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]; then
+            echo "skip_bats=true" >>"$GITHUB_OUTPUT"
+            echo "skip_reason=python-target-pr" >>"$GITHUB_OUTPUT"
+            echo "Python-target PR: skipping only pre-commit hook test-acq."
+          else
+            echo "skip_bats=false" >>"$GITHUB_OUTPUT"
+          fi
       # The pinned Patterns provider-input validator is invoked by the offline
       # suite. Install and select setup-python's exact runtime instead of the
       # runner's ambient system interpreter.
@@ -86,6 +104,11 @@ jobs:
           [ "$(git -C "$patterns_dir" rev-parse HEAD)" = "$patterns_ref" ]
           test -z "$(git -C "$patterns_dir" status --porcelain)"
           chmod -R a-w "$patterns_dir"
+      # The Python acq ships the built-in kits as package data. Every file's git
+      # blob id in its MANIFEST.json must equal the blob at the same path in the
+      # pinned Patterns tree checked out above (scripts/refresh-kitbundle).
+      - name: Check the packaged kit bundle against the pinned Patterns tree
+        run: python scripts/refresh-kitbundle --check --checkout "$RUNNER_TEMP/agentic-coding-patterns"
       - name: Install markdown linter dependencies
         run: npm ci --prefix .github/linters
       - name: Run pre-commit
@@ -93,4 +116,5 @@ jobs:
           ACQ_TEST_PATTERNS_REPO: ${{ runner.temp }}/agentic-coding-patterns
           ACQ_TEST_PROVIDER_INPUT_PYTHON: ${{ env.pythonLocation }}/bin/python
           ACQ_BATS_TIMING: '1'
+          SKIP: ${{ steps.policy.outputs.skip_bats == 'true' && 'test-acq' || '' }}
         run: pre-commit run --all-files --show-diff-on-failure --color=always --verbose

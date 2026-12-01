@@ -3,7 +3,7 @@ title: "Contributing to Agentic Coding Quickstart"
 description: "Development, verification, and contribution workflow for acq"
 status: canonical
 tier: 2
-last_updated: "2026-11-05"
+last_updated: "2026-11-30"
 ---
 
 # Contributing to Agentic Coding Quickstart
@@ -78,7 +78,7 @@ This project operates under professional standards of conduct. All contributors:
 | ----------------------------------- | ---------------------------------------------------------- |
 | `acq`                               | Entry point — pluggable-backend wrapper (msb by default, or sbx) |
 | `acq.backends/`                     | Backend adapters (`common.sh`, `sbx.sh`, `msb.sh`, `kit-translate.sh`, `secret-store.sh`, `progress.sh`, `prompt.sh`) |
-| `install.sh`                        | One-line `curl \| sh` installer (auto-selects brew/npm/clone; direct `sh install.sh` still installs the default release tag from the repo, not the current checkout) |
+| `install.sh`, `install.ps1`         | Bash-default dual-channel installers (ADR-0053). Ordinary invocation retains the stable Bash route; an explicit pinned Python preview uses an isolated root and preview-named commands. The preview verifies the release archive and provenance, supports offline assets, and never installs the current checkout (see `docs/howto/acq.md`, "acq v1 installers"). |
 | `scripts/rotate-apikey`             | Rotate your USAi API key secret (`acq usai-rotate-api-key`) |
 | `scripts/test-acq-bats`             | Offline unit suite for acq (bats-core) |
 | `scripts/test-acq-bash32`           | Same suite, or a syntax preflight, under a verified Bash 3.2.57 (helpers: `scan-heredoc-subst.py`, `fetch-bash32-oci.py`) |
@@ -98,6 +98,26 @@ This project operates under professional standards of conduct. All contributors:
 ## Local Development Checks
 
 Run CI checks locally before pushing to catch issues early.
+
+### Python quality and coverage
+
+With the hash-pinned `py-acq/requirements-quality.txt` tools installed in your
+development environment, run from the repository root:
+
+```sh
+python -m scripts.coverage_shards static
+python -m scripts.coverage_shards local tmp/local-coverage --jobs 4
+```
+
+The coverage output directory must be new; choose a different path for another
+run. Local execution uses the same four whole-file shards, Linux-neutral test
+selection, branch coverage and final configured floor as CI. `--jobs 1` through
+`--jobs 4` bounds concurrency without changing the four partitions. The runner
+prints the actual interpreter; add `--require-shipped-runtime` to demand exactly
+Python 3.14.10, as CI does. Other compatible versions provide local feedback,
+not qualification of the shipped runtime. CI's `worker` and `aggregate` modes
+use the same implementation and additionally require same-run/head evidence.
+See [ADR-0073](docs/adr/0073-parallel-python-quality-coverage.md).
 
 ### Install dependencies
 
@@ -123,8 +143,9 @@ npm ci --prefix .github/linters
 > [!NOTE]
 > `npm run check` auto-fixes some issues (markdown, whitespace, EOF) — review and stage the changes it makes.
 
-This repo carries almost no application code, so it has no broad test suite. The
-kits it applies — and their tests (permission-matrix, model-sync, per-kit
+This repository carries Bash and Python implementations with offline Bats,
+pytest, vector and qualification-evaluator suites. The community kits it
+applies — and their tests (permission-matrix, model-sync, per-kit
 `scripts/verify`) — live in the
 [agentic-coding-patterns](https://github.com/GSA-TTS/agentic-coding-patterns)
 repo under `integrations/isolation/acq-kits/`. Changes to provider config,
@@ -321,7 +342,7 @@ inside a sandbox (no nested sandboxes).
 Focused live checks for specific fixes (also require a sandbox-capable host):
 
 ```bash
-./scripts/verify-issue-320          # sbx 0.38 re-attach heal loop (#320)
+./scripts/verify-issue-320          # sbx 0.38 re-attach heal loop
 ./scripts/verify-sbx-startup-barrier # sbx startup barrier before attach
 ./scripts/verify-ports-live         # msb post-hoc port publish (ADR-0015)
 ./scripts/verify-net-default-egress # msb create-time published port (ADR-0019)
@@ -525,10 +546,15 @@ All code must comply with:
 
 ### Architecture Decision Records (ADRs)
 
+For Python integration review, start with the
+[M1 assembly review](docs/M1-ASSEMBLY-REVIEW.md) and the
+[ADR index](docs/adr/README.md). Publication approval remains separate; see the
+[release gate setup guide](docs/howto/release-gate-setup.md).
+
 Major architectural changes require an ADR before implementation:
 
 - Format: MADR (Markdown Architecture Decision Record)
-- Location: `docs/adr/`
+- Location: [ADR index](docs/adr/README.md)
 - Naming: `NNNN-title-of-decision.md`
 - See: `docs/adr/0002-version-management-and-release-automation.md` for template
 
@@ -558,7 +584,19 @@ For code contributions:
 
 ## Release Process
 
-Releases are **fully automated** via GitHub Actions and release-please:
+ADR-0053 separates integration, preview publication and the later default flip.
+Bash's stable 4.x release line remains independent. Python previews use manually
+authorized `v5.0.0-rc.N` releases from accepted `main` revisions; merging code or
+passing offline checks does not authorize publication.
+
+The checked-in `release.yml` separates Bash's guarded main/4.x PR, tag and
+stable asset path from the Python builder and Tier-3 evidence. The Python
+builder remains nonpublishing `rc.0` fixture infrastructure, not a real preview
+publisher. Administrator activation, manual RC inputs and required-check policy
+remain separately gated. Intel Mac support/assets are not required. See
+[release gate setup](docs/howto/release-gate-setup.md).
+
+The release-please version-management contract is:
 
 1. Commits to `main` are analyzed for conventional commit types
 2. Version bump is determined automatically:
@@ -567,7 +605,7 @@ Releases are **fully automated** via GitHub Actions and release-please:
    - `BREAKING CHANGE:` → Major version bump
 3. CHANGELOG.md is auto-updated
 4. Git tag is created (`vX.Y.Z`)
-5. GitHub release is published with release notes
+5. Publication follows the separately approved channel, signing and evidence policy
 
 **No manual version bumping is required** — just use correct commit types!
 

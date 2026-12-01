@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "id": "installer/offline-install",
+  "oracle": "ADR-0053 preview installer: installs the explicit pinned preview from the offline asset set alone",
+  "tier": 1,
+  "backend": null,
+  "platform": "linux",
+  "invoke": {
+    "argv": ["sh", "install.sh", "--channel", "python", "--ref", "5.0.0-rc.1", "--source", "test/fixtures/installer", "--yes"],
+    "env": {},
+    "unset": [],
+    "stdin": "",
+    "timeout_ms": 10000
+  },
+  "expect": {
+    "exit": 0,
+    "stdout": {
+      "mode": "contains",
+      "value": "verified acq-",
+      "normalize": []
+    }
+  },
+  "isolation": {
+    "offline": true,
+    "ssh_stubs": false,
+    "redirect": []
+  }
+}

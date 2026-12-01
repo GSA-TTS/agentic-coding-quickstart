@@ -412,6 +412,7 @@ def negative_controls(root, scratch, run=exercise, leaks=None):
         assert source.count(old) == 1, (name, "patch target not found exactly once")
         copy = scratch / ("leak-" + name)
         (copy / "acq.backends").mkdir(parents=True)
+        (copy / "acq.backends" / "userdirs.sh").write_bytes((root / "acq.backends" / "userdirs.sh").read_bytes())
         (copy / "acq.backends" / "secret-store.sh").write_text(source.replace(old, new))
         # A signal delivered to the whole foreground group (Ctrl-C, killpg) races
         # the wrapper against the reader's trap, so a leaky handler does not run
@@ -521,6 +522,7 @@ def cancellation_window_controls(root, scratch):
     assert source.count(target) == 1, "bounded-read mutation target is ambiguous"
     copy = scratch / "unbounded-reader"
     (copy / "acq.backends").mkdir(parents=True)
+    (copy / "acq.backends" / "userdirs.sh").write_bytes((root / "acq.backends" / "userdirs.sh").read_bytes())
     (copy / "acq.backends" / "secret-store.sh").write_text(source.replace(target, ":"))
     unrelated = 0
     for attempt in range(2000):

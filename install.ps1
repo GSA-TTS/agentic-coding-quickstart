@@ -1,3 +1,41 @@
+# install.ps1 - user-scoped installer for the acq v1 Python replacement (ADR-0060).
+#
+# Downloads the checksum-verified Windows release archive (acq-windows-x64.zip —
+# the enumerated offline asset set: readable source + bundled Python.org embedded
+# runtime + exact-hash wheelhouse + launcher scripts + SHA256SUMS + provenance),
+# extracts it under LOCALAPPDATA, and offers to put it on the user PATH.
+#
+# Guarantees (ADR-0060, ADR-0056):
+#   * dry-run       -DryRun            prints actions, makes no writes, no network
+#   * consent       PATH edits are consent-gated (default NO; -Yes skips)
+#   * checksum      the zip is verified against SHA256SUMS; mismatch fails closed
+#   * user-scope    installs only under LOCALAPPDATA; never elevates
+#   * update        re-running against a pinned, checksum-verified release is the
+#                   only update path — there is no `acq update` command
+#
+# Windows x64 only (ADR-0060 platform matrix). Windows ARM64 is out of scope.
+
+[CmdletBinding()]
+param(
+    [string]$Version = "4.2.1", # x-release-please-version
+    [string]$InstallDir = "",
+    [string]$Source = "",
+    [string]$Channel = $(if ($null -ne $env:ACQ_INSTALL_CHANNEL) { $env:ACQ_INSTALL_CHANNEL } else { 'bash' }),
+    [string]$PackageUrl = "",
+    [string]$MsbPackageId = $env:ACQ_MSB_WINGET_ID,
+    [switch]$NoMsb,
+    [switch]$NoPath,
+    [switch]$RemovePreview,
+    [string]$Sha256 = "",
+    [switch]$NoAttestation,
+    [switch]$NoPrereqCheck,
+    [switch]$DryRun,
+    [switch]$Yes,
+    [switch]$Help
+)
+
+
+function Invoke-StableBashInstall {
 # install.ps1 - Windows preview installer for acq.
 #
 # This installer keeps Windows support deliberately scoped: it installs the acq
@@ -762,3 +800,948 @@ Ensure-Path
 Write-Step "Done"
 Write-Host "Try it now: acq version"
 Write-Host "Next, start a sandbox: acq run opencode C:\path\to\your\project"
+
+}
+$ErrorActionPreference = "Stop"
+
+if ($Channel -cne 'bash' -and $Channel -cne 'python') {
+    [Console]::Error.WriteLine("unknown channel '$Channel'"); exit 2
+}
+if ($Channel -ceq 'bash') {
+    $stableParams = @{}
+    foreach ($key in $PSBoundParameters.Keys) {
+        if ($key -ne 'Channel') { $stableParams[$key] = $PSBoundParameters[$key] }
+    }
+    Invoke-StableBashInstall @stableParams
+    exit $LASTEXITCODE
+}
+$ReleaseBaseUrl = "https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v$Version"
+$PackageName = "acq-windows-x64.zip"
+$SumsName = "SHA256SUMS"
+$ProvenanceName = "provenance.json"
+$RuntimeRelative = "py-acq\runtime\python.exe"
+$LauncherRelative = "acq-python.cmd"
+
+function Show-Usage {
+    @"
+install.ps1 - install acq (explicit Python preview)
+
+Downloads and verifies the Windows release archive, installs it under
+LOCALAPPDATA in a separate preview root. PATH is not edited. Update by re-running this
+installer against a pinned release. A successful update retains the previous root
+beside the install directory; inspect and move that backup aside before another update.
+
+Usage:
+  irm <release-url>/install.ps1 | iex
+  .\install.ps1 [-InstallDir <path>] [-Source <url|dir>] [-Version <ver>]
+                [-Channel <name>] [-DryRun] [-Yes] [-Help]
+
+Options:
+  -InstallDir <path>   User-writable install location, as an absolute path.
+                       Default: %LOCALAPPDATA%\Programs\acq-python-preview
+  -Source <url|dir>    Release source. A URL fetches SHA256SUMS, provenance.json
+                       and the zip; a local offline asset set is read in place.
+  -Version <ver>       Required explicit X.Y.Z-rc.N preview pin.
+  -Channel <name>      bash (default stable route) or python (explicit preview).
+  -RemovePreview       Remove only exact generated preview shims; preserve the
+                       preview tree, receipts, foreign shims, and modifications.
+  -Sha256 <digest>     Expected SHA-256 of SHA256SUMS (64 hex characters).
+  -NoAttestation       Skip attestation (also ACQ_INSTALL_NO_ATTESTATION=1).
+  -NoPrereqCheck       Skip the post-install sandbox prerequisite report.
+  -DryRun              Print actions without making changes.
+  -Yes                 Assume yes for the PATH prompt (non-interactive/CI).
+  -Help                Show this help.
+
+This installer never elevates, enables Windows features, or reboots.
+"@
+}
+
+function Write-Step {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    Write-Host "==> $Message"
+}
+
+function Write-Warn {
+    param([Parameter(Mandatory = $true)][string]$Message)
+    Write-Warning $Message
+}
+
+function Confirm-Action {
+    param([Parameter(Mandatory = $true)][string]$Prompt)
+
+    if ($Yes) { return $true }
+    # A non-interactive run never infers consent (ADR-0056 section 50): fail closed.
+    if ([Console]::IsInputRedirected -or -not [Environment]::UserInteractive) { return $false }
+    # Under -NonInteractive, Read-Host throws even with a console attached; that
+    # is a refusal, not a crash.
+    try { $answer = Read-Host "$Prompt [y/N]" }
+    catch { return $false }
+    return $answer -match '^(y|yes)$'
+}
+
+function Invoke-InstallCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$Description,
+        [Parameter(Mandatory = $true)][scriptblock]$Command
+    )
+
+    if ($DryRun) {
+        Write-Host "  [dry-run] $Description"
+        return
+    }
+    & $Command
+}
+
+function Test-AbsolutePath {
+    param([string]$Path)
+    # Fully qualified only: drive-rooted (C:\ or C:/) or UNC (\\server\share). A
+    # bare name, a drive-relative C:x or a driveless \x resolves against the
+    # current directory or drive. A UNC path needs both the server and the
+    # share: \\server alone names no directory that can be written to.
+    if (-not $Path) { return $false }
+    return (($Path -match '^[A-Za-z]:[\\/]') -or ($Path -match '^[\\/]{2}[^\\/]+[\\/][^\\/]'))
+}
+
+function Format-Shown {
+    param([string]$Value)
+    # The value with every character outside printable ASCII replaced by '?', so
+    # a value echoed back in a message cannot carry control characters to the
+    # terminal (install.sh's `shown` helper).
+    return ($Value -replace '[^\x20-\x7E]', '?')
+}
+
+function Test-ProcessAlive {
+    param([string]$ProcessId)
+
+    # Leftover move-aside dirs and temporary ownership markers are named for the
+    # PID of the run that made them. A PID that is still alive may be another
+    # install into the same directory, running right now and between moving its
+    # files aside and moving the new ones in, so its entries are skipped. A
+    # non-numeric suffix is a lookalike, not a leftover. This run's own PID is
+    # never treated as alive: a recycled PID would make a leftover look like this
+    # run's, and its sweep must not be blocked. PID 1 counts as init rather than
+    # an installer, as in install.sh. A reused PID only means the leftover waits
+    # for a later run.
+    if ($ProcessId -notmatch '\A[0-9]+\z') { return $false }
+    # TryParse, not a cast: a suffix too large for Int64 is a leftover name, not
+    # a reason to abort the install, and it can never be a live PID.
+    $target = 0L
+    if (-not [int64]::TryParse($ProcessId, [ref]$target)) { return $false }
+    # A value above Int32.MaxValue parses but cannot name a Windows PID, and the
+    # Get-Process conversion to Int32 would throw; treat it as not alive.
+    if ($target -le 1 -or $target -eq $PID -or $target -gt [int]::MaxValue) { return $false }
+    return [bool](Get-Process -Id ([int]$target) -ErrorAction SilentlyContinue)
+}
+
+function Get-DefaultInstallDir {
+    # LOCALAPPDATA counts only when it is fully qualified, the rule acq applies to
+    # XDG_* and HOME (see acq.backends/userdirs.sh): a relative value would
+    # resolve against the current directory. Otherwise the profile's Local
+    # AppData known folder is used; GetFolderPath asks Windows for it rather than
+    # reading the environment.
+    $base = $env:LOCALAPPDATA
+    if (-not (Test-AbsolutePath $base)) {
+        $base = [Environment]::GetFolderPath([Environment+SpecialFolder]::LocalApplicationData)
+    }
+    if (Test-AbsolutePath $base) {
+        return (Join-Path $base "Programs\acq-python-preview")
+    }
+    throw "LOCALAPPDATA is not set to an absolute path. install.ps1 requires a user profile to install under."
+}
+
+function Resolve-Source {
+    # Empty -> default release URL. A local directory -> the offline asset set.
+    if (-not $Source) {
+        return @{ Url = "$ReleaseBaseUrl"; IsUrl = $true }
+    }
+    if ($Source -match '^http://') { throw 'refusing plaintext HTTP preview source; use HTTPS or an offline directory' }
+    if ($Source -match '^https://') {
+        $uri = [Uri]$Source
+        if ($uri.UserInfo -or $uri.Query -or $uri.Fragment) { throw 'preview source must not contain credentials, query or fragment' }
+        return @{ Url = $Source; IsUrl = $true }
+    }
+    if ($Source -match '^[A-Za-z][A-Za-z0-9+.-]*://') { throw 'unsupported preview source protocol' }
+    return @{ Url = $Source; IsUrl = $false }
+}
+
+function Get-PreviewAsset {
+    param([string]$Url, [string]$Destination)
+    # HttpClient supports both Windows PowerShell 5.1 and PowerShell 7. Automatic
+    # redirects are disabled: every hop is checked before a request is sent.
+    Add-Type -AssemblyName System.Net.Http
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $handler = New-Object Net.Http.HttpClientHandler
+    $handler.AllowAutoRedirect = $false
+    if ($handler.PSObject.Properties['SslProtocols']) { $handler.SslProtocols = [Security.Authentication.SslProtocols]::Tls12 }
+    $client = New-Object Net.Http.HttpClient($handler)
+    $client.Timeout = [TimeSpan]::FromSeconds(120)
+    try {
+        $current = [Uri]$Url
+        for ($hop = 0; $hop -le 5; $hop++) {
+            if ($current.Scheme -cne 'https' -or $current.UserInfo) { throw 'refusing non-HTTPS preview redirect' }
+            $response = $client.GetAsync($current).GetAwaiter().GetResult()
+            try {
+                $status = [int]$response.StatusCode
+                if ($status -in @(301, 302, 303, 307, 308)) {
+                    if (-not $response.Headers.Location) { throw 'preview redirect has no location' }
+                    $current = New-Object Uri($current, $response.Headers.Location)
+                    continue
+                }
+                [void]$response.EnsureSuccessStatusCode()
+                [IO.File]::WriteAllBytes($Destination, $response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult())
+                return
+            }
+            finally { $response.Dispose() }
+        }
+        throw 'too many preview redirects'
+    }
+    finally { $client.Dispose(); $handler.Dispose() }
+}
+
+function Get-ExpectedHash {
+    param(
+        [Parameter(Mandatory = $true)][string]$SumsPath,
+        [ValidateNotNullOrEmpty()][string]$Name = $PackageName
+    )
+
+    foreach ($line in (Get-Content -LiteralPath $SumsPath)) {
+        if ($line -match "^([0-9a-fA-F]{64})\s+\*?$([regex]::Escape($Name))\s*$") {
+            return $Matches[1].ToLowerInvariant()
+        }
+    }
+    throw "SHA256SUMS has no entry for $Name; refusing to install an unverified file."
+}
+
+function Test-ReleaseAttestation {
+    param([string]$Archive, [hashtable]$Resolved)
+    if ($NoAttestation -or $env:ACQ_INSTALL_NO_ATTESTATION -eq '1' -or -not $Resolved.IsUrl) { return }
+    if ($Resolved.Url -notmatch '^https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/releases/download/[^?#]+$') { return }
+    $repo = $Matches[1]
+    $gh = Get-Command gh -CommandType Application -ErrorAction SilentlyContinue
+    if (-not $gh) {
+        Write-Host "  attestation unavailable: gh missing; continuing"
+        return
+    }
+    # gh gained `attestation` in 2.49; an older gh cannot verify, which is the
+    # same as having no verifier.
+    $help = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', '--help') -Wait -PassThru -NoNewWindow -RedirectStandardError "$Archive.gh-help.err" -RedirectStandardOutput "$Archive.gh-help.out"
+    if ($help.ExitCode -ne 0) {
+        Write-Host "  attestation unavailable: this gh has no 'attestation' command; continuing"
+        return
+    }
+    # Capture native stderr without Windows PowerShell turning it into a
+    # terminating error before we can distinguish absence from failed verification.
+    $log = "$Archive.attestation.log"
+    $process = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', ('"' + $Archive + '"'), '--repo', $repo) -Wait -PassThru -NoNewWindow -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+    $message = (Get-Content -LiteralPath $log -Raw) + (Get-Content -LiteralPath "$log.out" -Raw)
+    # Absence first: some gh releases print "no attestations found" yet exit 0.
+    # Success then needs gh's own success line, not just exit status 0.
+    if ($message -match 'no attestations found|no attestations associated|HTTP 404: Not Found') {
+        Write-Host "  attestation absent for $PackageName; continuing"
+    }
+    elseif ($process.ExitCode -eq 0 -and $message -cmatch 'Verification succeeded') {
+        Write-Host "  verified attestation for $PackageName"
+    }
+    else { throw "attestation verification failed for ${PackageName}: $message" }
+}
+
+function Test-MsbVersion {
+    param([string]$Text)
+    # Keep the >= 0.6.9 floor and blocked 0.7.0-0.7.2 range in lockstep with
+    # install.sh, acq.backends/msb.sh and ADR-0032. Compare components, not suffixes.
+    if ($Text -notmatch '(?<![0-9])([0-9]+)\.([0-9]+)\.([0-9]+)(?=\s|$)') { return $false }
+    try { $major = [uint64]$Matches[1]; $minor = [uint64]$Matches[2]; $patch = [uint64]$Matches[3] }
+    catch { return $false }
+    if ($major -eq 0 -and $minor -eq 7 -and $patch -le 2) { return $false }
+    return ($major -gt 0 -or $minor -gt 6 -or ($minor -eq 6 -and $patch -ge 9))
+}
+
+function Test-WhpAvailable {
+    # The API tests actual host capability; a DISM feature flag can disagree
+    # when another Windows virtualization component provides the hypervisor.
+    try {
+        if (-not ('AcqInstaller.Whp' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace AcqInstaller {
+    public static class Whp {
+        public const uint WHvCapabilityCodeHypervisorPresent = 0;
+        [DllImport("WinHvPlatform.dll", ExactSpelling = true)]
+        public static extern int WHvGetCapability(uint code, out uint present,
+            uint size, out uint written);
+    }
+}
+'@
+        }
+        [uint32]$present = 0
+        [uint32]$written = 0
+        $result = [AcqInstaller.Whp]::WHvGetCapability(
+            [AcqInstaller.Whp]::WHvCapabilityCodeHypervisorPresent,
+            [ref]$present, 4, [ref]$written)
+        return ($result -eq 0 -and $written -ge 4 -and $present -ne 0)
+    }
+    catch { return $false }
+}
+
+function Install-PinnedMsb {
+    # Same pin and verified bundle layout as ADR-0032 and install.sh. Never
+    # execute the upstream installer, which resolves to the newest release.
+    $base = 'https://github.com/superradcompany/microsandbox/releases/download/v0.7.7'
+    $bundle = 'microsandbox-windows-x86_64.zip'
+    $root = $env:MSB_HOME
+    if (-not $root) { $root = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.microsandbox' }
+    if (-not (Test-AbsolutePath $root)) { throw "MSB_HOME must be absolute" }
+    $scratch = Join-Path ([IO.Path]::GetTempPath()) ('acq-msb-' + [guid]::NewGuid().ToString('N'))
+    try {
+        New-Item -ItemType Directory -Path $scratch | Out-Null
+        $zip = Join-Path $scratch $bundle
+        # Pinned here, not read from the release's checksums.sha256, so a tampered
+        # download host cannot supply both a bundle and a matching checksum.
+        # Checked against v0.7.7's checksums.sha256 and GitHub's asset digest.
+        $expected = 'ae526aa2d7bfc230a6e9149d2b7483ac0992462c221a8add85d1429a005575e0'
+        Invoke-WebRequest -Uri "$base/$bundle" -OutFile $zip
+        if (-not $expected -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ine $expected) {
+            throw "pinned msb checksum mismatch"
+        }
+        $extract = Join-Path $scratch 'extract'
+        Expand-Archive -LiteralPath $zip -DestinationPath $extract
+        Publish-PinnedMsb -Extract $extract -Root $root
+    }
+    finally { Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue }
+}
+
+function Publish-PinnedMsb {
+    param([string]$Extract, [string]$Root)
+    foreach ($name in @('msb.exe', 'libkrunfw.dll')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $Extract $name) -PathType Leaf)) {
+            throw "pinned bundle missing $name"
+        }
+    }
+    $bin = Join-Path $Root 'bin'
+    $lib = Join-Path $Root 'lib'
+    New-Item -ItemType Directory -Force -Path $bin, $lib | Out-Null
+    # Windows cannot overwrite a running image; check before starting to copy.
+    foreach ($name in @('msb.exe', 'microsandbox.exe')) {
+        $target = Join-Path $bin $name
+        if (Test-Path -LiteralPath $target) {
+            try {
+                $stream = [IO.File]::Open($target, 'Open', 'ReadWrite', 'None')
+                $stream.Close()
+            }
+            catch { throw "$target is in use; close msb processes and retry" }
+        }
+    }
+    Copy-Item -LiteralPath (Join-Path $Extract 'msb.exe') -Destination (Join-Path $bin 'msb.exe') -Force
+    Copy-Item -LiteralPath (Join-Path $Extract 'msb.exe') -Destination (Join-Path $bin 'microsandbox.exe') -Force
+    Copy-Item -LiteralPath (Join-Path $Extract 'libkrunfw.dll') -Destination $lib -Force
+    Write-Host "  installed pinned msb 0.7.7 into $Root"
+    Add-UserPath -Directory $bin
+}
+
+function Show-Prerequisites {
+    Write-Step "Next steps: sandbox prerequisites (one backend is sufficient)"
+    $msb = Get-Command msb -CommandType Application -ErrorAction SilentlyContinue
+    if ($msb) {
+        try {
+            $text = (& $msb.Source --version 2>$null | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $text) { $text = 'unknown' }
+        }
+        catch { $text = 'unknown' }
+        if (Test-MsbVersion $text) { Write-Host "  msb: found ($text; supported)" }
+        else {
+            Write-Host "  msb: found ($text; out-of-policy or unknown version)"
+            Write-Host "    Fix: re-run install.ps1 in an interactive PowerShell to install the pinned msb, or see docs/howto/msb.md"
+        }
+    }
+    else {
+        Write-Host "  msb: missing"
+        Write-Host "    Fix: answer yes below, or see docs/howto/msb.md"
+        # -Yes consents only to PATH changes, never to backend installation.
+        if (-not $Yes -and -not [Console]::IsInputRedirected) {
+            if (Confirm-Action "Install pinned msb?") { Install-PinnedMsb }
+        }
+    }
+    if (Get-Command sbx -CommandType Application -ErrorAction SilentlyContinue) { Write-Host "  sbx: found" }
+    else {
+        Write-Host "  sbx: missing"
+        Write-Host "    Fix: brew install docker/tap/sbx && sbx login (on a supported Homebrew host; see docs/howto/sbx.md)"
+    }
+    if (Test-WhpAvailable) { Write-Host "  hardware virtualization: found (Windows Hypervisor Platform)" }
+    else {
+        Write-Host "  hardware virtualization: missing (Windows Hypervisor Platform unavailable)"
+        Write-Host "    Fix: msb doctor --fix"
+        Write-Host "    From an elevated shell: Enable-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -All"
+    }
+    if (Get-Command git -CommandType Application -ErrorAction SilentlyContinue) { Write-Host "  git: found" }
+    else {
+        Write-Host "  git: missing"
+        Write-Host "    Fix: winget install --id Git.Git -e"
+    }
+}
+
+function Install-AcqZip {
+    $resolved = Resolve-Source
+
+    Write-Step "Installing acq $Version"
+    Write-Host "  package:     $PackageName"
+    Write-Host "  channel:     $Channel"
+    Write-Host "  source:      $($resolved.Url)"
+    Write-Host "  install dir: $InstallDir"
+
+    if ($DryRun) {
+        if ($resolved.IsUrl) {
+            Write-Host "  [dry-run] download $($resolved.Url)/$SumsName, $($resolved.Url)/$ProvenanceName and $($resolved.Url)/$PackageName"
+        }
+        else {
+            Write-Host "  [dry-run] read $($resolved.Url)/$SumsName, $($resolved.Url)/$ProvenanceName and $($resolved.Url)/$PackageName from the offline asset set"
+        }
+        if ($sha256Given) { Write-Host "  [dry-run] verify SHA256SUMS against -Sha256 before reading entries" }
+        Write-Host "  [dry-run] verify $PackageName SHA-256 against $SumsName"
+        Write-Host "  [dry-run] require the provenance manifest ($ProvenanceName)"
+        Write-Host "  [dry-run] expand $PackageName into $InstallDir"
+        Write-Host "  [dry-run] verify the enumerated set (launchers, backend tree, runtime, source, wheelhouse) is present"
+        Write-Host "  [dry-run] install $ProvenanceName and separate preview ownership receipt"
+        Write-Host "  [dry-run] publish only acq-python.cmd and acq-python.ps1 in the preview bin; PATH unchanged"
+        return
+    }
+
+    $tmpRoot = Join-Path ([System.IO.Path]::GetTempPath()) ("acq-install-" + [guid]::NewGuid().ToString("N"))
+    $markerTmp = $null
+    try {
+        New-Item -ItemType Directory -Force -Path $tmpRoot | Out-Null
+        $zipPath = Join-Path $tmpRoot $PackageName
+        $sumsPath = Join-Path $tmpRoot $SumsName
+        $provenancePath = Join-Path $tmpRoot $ProvenanceName
+
+        if ($resolved.IsUrl) {
+            Get-PreviewAsset "$($resolved.Url)/$SumsName" $sumsPath
+            try { Get-PreviewAsset "$($resolved.Url)/$ProvenanceName" $provenancePath }
+            catch { throw "could not download $($resolved.Url)/$ProvenanceName" }
+            Get-PreviewAsset "$($resolved.Url)/$PackageName" $zipPath
+        }
+        else {
+            if (-not (Test-Path -LiteralPath (Join-Path $resolved.Url $SumsName) -PathType Leaf)) {
+                throw "offline asset set at $($resolved.Url) has no $SumsName."
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $resolved.Url $ProvenanceName) -PathType Leaf)) {
+                throw "offline asset set at $($resolved.Url) has no $ProvenanceName."
+            }
+            if (-not (Test-Path -LiteralPath (Join-Path $resolved.Url $PackageName) -PathType Leaf)) {
+                throw "offline asset set at $($resolved.Url) has no $PackageName."
+            }
+            Copy-Item -LiteralPath (Join-Path $resolved.Url $SumsName) -Destination $sumsPath
+            Copy-Item -LiteralPath (Join-Path $resolved.Url $ProvenanceName) -Destination $provenancePath
+            Copy-Item -LiteralPath (Join-Path $resolved.Url $PackageName) -Destination $zipPath
+        }
+
+        if ($sha256Given) {
+            $sumsActual = (Get-FileHash -Algorithm SHA256 -LiteralPath $sumsPath).Hash
+            if ($sumsActual -ine $Sha256) { throw "SHA256SUMS pin mismatch; refusing to install" }
+            Write-Host "  verified SHA256SUMS pin"
+        }
+        $expected = Get-ExpectedHash -SumsPath $sumsPath
+        $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) {
+            throw "SHA-256 verification failed for $PackageName. Expected $expected, got $actual."
+        }
+        Write-Host "  verified $PackageName SHA-256: $actual"
+
+        Test-ReleaseAttestation -Archive $zipPath -Resolved $resolved
+
+        # As in install.sh, provenance is a required companion asset, and
+        # SHA256SUMS lists it, so it is verified like the archive before anything
+        # is extracted: an unchecked provenance record would be a claim, not evidence.
+        if (-not (Test-Path -LiteralPath $provenancePath -PathType Leaf)) {
+            throw "release is missing the provenance manifest ($ProvenanceName)"
+        }
+        $provExpected = Get-ExpectedHash -SumsPath $sumsPath -Name $ProvenanceName
+        $provActual = (Get-FileHash -Algorithm SHA256 -LiteralPath $provenancePath).Hash.ToLowerInvariant()
+        if ($provActual -ne $provExpected) {
+            throw "checksum mismatch for $ProvenanceName (expected $provExpected, got $provActual)"
+        }
+
+        $extractDir = Join-Path $tmpRoot "extract"
+        Expand-Archive -LiteralPath $zipPath -DestinationPath $extractDir -Force
+
+        # The zip may wrap its contents in a single top-level directory.
+        $sourceDir = $extractDir
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $LauncherRelative))) {
+            $children = @(Get-ChildItem -LiteralPath $extractDir -Directory)
+            if ($children.Count -eq 1 -and (Test-Path -LiteralPath (Join-Path $children[0].FullName $LauncherRelative))) {
+                $sourceDir = $children[0].FullName
+            }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $LauncherRelative) -PathType Leaf)) {
+            throw "release archive is missing the '$LauncherRelative' launcher."
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $RuntimeRelative) -PathType Leaf)) {
+            throw "release archive is missing the bundled runtime ($RuntimeRelative)."
+        }
+        # acq-python.cmd explicitly starts acq.ps1 with Python selected and imports
+        # acq_py from py-acq\src; ordinary ACQ_IMPL=bash runs the `acq` dispatcher,
+        # which sources acq.backends\common.sh first. Each is a fail-closed
+        # gate, as in install.sh, so an incomplete zip never installs a launcher
+        # that cannot start.
+        foreach ($required in @("acq-python.ps1", "acq.ps1", "acq", "acq.backends\common.sh", "py-acq\src\acq_py\__init__.py")) {
+            if (-not (Test-Path -LiteralPath (Join-Path $sourceDir $required) -PathType Leaf)) {
+                throw "release archive is missing $required."
+            }
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $sourceDir "wheelhouse") -PathType Container)) {
+            throw "release archive is missing the dependency wheelhouse (wheelhouse/)"
+        }
+
+        # Only the preview bin goes on PATH. The ordinary dispatcher is private,
+        # so this directory cannot make an acq.cmd shadow the Bash installation.
+        $previewBin = Join-Path $sourceDir 'bin'
+        if (Get-Item -LiteralPath $previewBin -Force -ErrorAction SilentlyContinue) { throw 'preview archive must not supply bin; only preview shims may be exposed' }
+        New-Item -ItemType Directory -Path $previewBin | Out-Null
+        [IO.File]::WriteAllText((Join-Path $previewBin 'acq-python.cmd'), (Get-PreviewCmdText), [Text.Encoding]::ASCII)
+        [IO.File]::WriteAllText((Join-Path $previewBin 'acq-python.ps1'), (Get-PreviewPs1Text), [Text.Encoding]::ASCII)
+        Copy-Item -LiteralPath $provenancePath -Destination (Join-Path $sourceDir $ProvenanceName)
+        $files = @(Get-ChildItem -LiteralPath $sourceDir -Recurse -Force -File)
+        foreach ($file in $files) {
+            if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'preview archive contains links' }
+            $rel = $file.FullName.Substring($sourceDir.Length + 1)
+            $target = Join-Path $InstallDir $rel
+            Test-PreviewPath $target
+            $present = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+            if ($present) {
+                if ($present.PSIsContainer -or ($present.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                    (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -cne (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash) {
+                    throw "non-identical existing preview file: $rel"
+                }
+            }
+        }
+        $manifest = @($files | ForEach-Object {
+            @{ path = $_.FullName.Substring($sourceDir.Length + 1); sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+        })
+        $receipt = @{ channel = 'python'; version = $Version; source = $resolved.Url; archive = $PackageName;
+            sha256 = $actual; checksums_sha256 = (Get-FileHash -LiteralPath $sumsPath -Algorithm SHA256).Hash;
+            provenance_sha256 = $provActual; root = $InstallDir; files = $manifest }
+        $parent = Split-Path -Parent $InstallDir
+        New-Item -ItemType Directory -Path $parent -Force | Out-Null
+        $publish = Join-Path $parent ('.acq-python-preview-stage-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $publish | Out-Null
+        $priorRootMoved = $false
+        try {
+            # A preview root is user-writable. Never recursively preserve it:
+            # a scan followed by Copy-Item -Recurse has a junction-swap race.
+            # A checked root is renamed as one directory; the retained backup is
+            # never recursively removed. This permits exact-content updates
+            # without traversing mutable prior content.
+            foreach ($item in @(Get-ChildItem -LiteralPath $sourceDir -Force)) {
+                Copy-Item -LiteralPath $item.FullName -Destination $publish -Recurse -Force -ErrorAction Stop
+            }
+            $receipt | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $publish '.acq-python-preview-receipt.json') -Encoding utf8
+            Test-PreviewTreeHasNoReparsePoints
+            if (Test-Path -LiteralPath $previewBackup) { throw 'preview recovery backup retained; inspect and move it aside before reinstalling' }
+            if (Test-Path -LiteralPath $InstallDir) {
+                Move-PreviewDirectoryNoClobber $InstallDir $previewBackup
+                $priorRootMoved = $true
+            }
+            try { Move-PreviewDirectoryNoClobber $publish $InstallDir }
+            catch {
+                $publicationFailure = $_
+                if ($priorRootMoved) {
+                    try { Move-PreviewDirectoryNoClobber $previewBackup $InstallDir }
+                    catch { throw 'preview publication and rollback failed; prior root retained in recovery backup; inspect both directories' }
+                }
+                throw $publicationFailure
+            }
+        }
+        finally {
+            if (Test-Path -LiteralPath $publish) { Remove-Item -LiteralPath $publish -Recurse -Force }
+        }
+        return
+
+        # Publish without destroying anything this installer did not create:
+        # -InstallDir can name any directory. Record the exact top-level names
+        # the installer owns in a marker file, overwrite only those names, and
+        # refuse any other collision. The marker is written before anything
+        # moves, so a failed run leaves a directory the next run can finish.
+        # Get-Item (not Test-Path) is used for existence so dangling links and
+        # junctions are seen too.
+        $ownedMarker = ".acq-v1-install"
+        # Stage the companion manifest with the archive entries so it gets the
+        # same collision protection and ownership record as every release name.
+        Copy-Item -LiteralPath $provenancePath -Destination (Join-Path $sourceDir $ProvenanceName) -Force
+        if ($InstallDir.Length -gt 3) { $InstallDir = $InstallDir.TrimEnd('\', '/') }  # keep a drive root like C:\
+        $existing = Get-Item -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue
+        if ($existing) {
+            if ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                throw "$InstallDir is a symlink or junction; refusing to install through it. Pass -InstallDir with a real directory."
+            }
+            if (-not $existing.PSIsContainer) {
+                throw "$InstallDir exists and is not a directory; move it aside or pass -InstallDir."
+            }
+        }
+        New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
+        $markerPath = Join-Path $InstallDir $ownedMarker
+        $owned = @()
+        $wasMarked = Test-Path -LiteralPath $markerPath -PathType Leaf
+        if ($wasMarked) {
+            $owned = @(Get-Content -LiteralPath $markerPath | Select-Object -Skip 1)
+        }
+        $entries = @(Get-ChildItem -LiteralPath $sourceDir -Force)
+        foreach ($entry in $entries) {
+            $present = Get-Item -LiteralPath (Join-Path $InstallDir $entry.Name) -Force -ErrorAction SilentlyContinue
+            if ($present -and ($owned -notcontains $entry.Name)) {
+                throw "$InstallDir already contains '$($entry.Name)', which this installer did not create (not listed in $ownedMarker). Move it aside or pass -InstallDir; nothing was changed."
+            }
+        }
+        # Every release name is now absent or already ours; keep previously owned
+        # names too (leftovers from an older release are still ours to replace).
+        $names = @($owned) + @($entries | ForEach-Object { $_.Name }) | Select-Object -Unique
+        # Write the marker to .acq-v1-install.tmp.<pid> and rename it into place,
+        # as install.sh does. A run interrupted inside Set-Content then leaves the
+        # previous marker intact instead of a truncated one, which the collision
+        # check above would read as "these files are not ours" and refuse the
+        # next run's own files. The finally block removes the temporary marker if
+        # the rename never happens (ADR-0060).
+        #
+        # ReplaceFile (File.Replace) and rename (File.Move), not Move-Item -Force:
+        # on Windows Move-Item -Force deletes the destination before it moves, so
+        # a failed move leaves no marker at all and the next run refuses its own
+        # files. Both primitives below fail closed with the old marker in place.
+        # File.Replace needs an existing destination, hence the branch for a
+        # first install.
+        $markerTmp = Join-Path $InstallDir "$ownedMarker.tmp.$PID"
+        Set-Content -LiteralPath $markerTmp -Value (@($Version) + $names) -Encoding ascii
+        try {
+            if (Test-Path -LiteralPath $markerPath -PathType Leaf) {
+                [IO.File]::Replace($markerTmp, $markerPath, [NullString]::Value)
+            }
+            else {
+                [IO.File]::Move($markerTmp, $markerPath)
+            }
+        }
+        catch {
+            $detail = if ($_.Exception.InnerException) { $_.Exception.InnerException.Message } else { $_.Exception.Message }
+            throw "could not write ${markerPath}: $detail"
+        }
+        $markerTmp = $null
+        # Leftover move-aside dirs and temporary markers hold only acq's own
+        # files, but only trust that in a directory that was already marked
+        # before this run: a first install must not sweep a name it cannot prove
+        # is an interrupted run's. The suffix is a process id, so entries of a
+        # live process are skipped (Test-ProcessAlive, above), a non-numeric
+        # suffix is a lookalike rather than a leftover, and a reparse point is
+        # never followed. The sweep is best effort: a leftover this run cannot
+        # remove must not stop the install, or every later one.
+        if ($wasMarked) {
+            foreach ($stale in @(Get-ChildItem -LiteralPath $InstallDir -Force -Directory -Filter ".acq-previous.*")) {
+                if ($stale.Name -notmatch '\A\.acq-previous\.([0-9]+)\z') { continue }
+                $stalePid = $Matches[1]
+                if (Test-ProcessAlive -ProcessId $stalePid) { continue }
+                if ($stale.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                Remove-Item -LiteralPath $stale.FullName -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            foreach ($stale in @(Get-ChildItem -LiteralPath $InstallDir -Force -File -Filter "$ownedMarker.tmp.*")) {
+                if ($stale.Name -notmatch ('\A' + [regex]::Escape($ownedMarker) + '\.tmp\.([0-9]+)\z')) { continue }
+                $stalePid = $Matches[1]
+                if (Test-ProcessAlive -ProcessId $stalePid) { continue }
+                if ($stale.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+                Remove-Item -LiteralPath $stale.FullName -Force -ErrorAction SilentlyContinue
+            }
+        }
+        $previous = Join-Path $InstallDir ".acq-previous.$PID"
+        New-Item -ItemType Directory -Path $previous | Out-Null
+        foreach ($entry in $entries) {
+            $target = Join-Path $InstallDir $entry.Name
+            if (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue) {
+                Move-Item -LiteralPath $target -Destination (Join-Path $previous $entry.Name)
+            }
+            Move-Item -LiteralPath $entry.FullName -Destination $target
+        }
+        # Only owned entries were moved into $previous, so removing it is safe.
+        Remove-Item -LiteralPath $previous -Recurse -Force
+    }
+    finally {
+        if ($markerTmp -and (Test-Path -LiteralPath $markerTmp)) {
+            Remove-Item -LiteralPath $markerTmp -Force -ErrorAction SilentlyContinue
+        }
+        if (Test-Path -LiteralPath $tmpRoot) {
+            Remove-Item -LiteralPath $tmpRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Add-UserPath {
+    param([Parameter(Mandatory = $true)][string]$Directory)
+
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    $parts = @()
+    if ($userPath) {
+        $parts = $userPath -split ';' | Where-Object { $_ }
+    }
+
+    if ($parts -contains $Directory) {
+        Write-Host "  $Directory is already on your user PATH."
+        return
+    }
+
+    if ($DryRun) {
+        Write-Host "  [dry-run] add $Directory to your user PATH"
+        return
+    }
+
+    if (-not (Confirm-Action "Add $Directory to your user PATH?")) {
+        Write-Warn "Not changing PATH. Add this directory to your user PATH yourself: $Directory"
+        return
+    }
+
+    $newPath = if ($userPath) { "$userPath;$Directory" } else { $Directory }
+    [Environment]::SetEnvironmentVariable("Path", $newPath, "User")
+    $env:Path = "$env:Path;$Directory"
+    Write-Host "  Added $Directory to your user PATH."
+}
+
+function Test-PreviewPath {
+    param([string]$Path)
+    if ($Path -match '(^|[\\/])\.{1,2}([\\/]|$)') { throw 'preview path contains dot components' }
+    $part = $Path
+    while ($part) {
+        $item = Get-Item -LiteralPath $part -Force -ErrorAction SilentlyContinue
+        if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw "preview path contains a link: $part" }
+        $parent = Split-Path -Parent $part
+        if ($parent -eq $part) { break }
+        $part = $parent
+    }
+}
+
+function Move-PreviewDirectoryNoClobber {
+    param([string]$SourceDirectory, [string]$DestinationDirectory)
+    # Move-Item may nest a directory beneath a concurrently created destination.
+    # Win32 MoveFileExW with flags=0 never replaces an existing destination and
+    # does not copy across volumes. This primitive moves one directory entry;
+    # it never traverses or recursively removes preserved user content.
+    if (-not (Test-AbsolutePath $SourceDirectory) -or -not (Test-AbsolutePath $DestinationDirectory)) {
+        throw 'preview rename requires absolute paths'
+    }
+    $sourceFull = [IO.Path]::GetFullPath($SourceDirectory).TrimEnd('\', '/')
+    $destinationFull = [IO.Path]::GetFullPath($DestinationDirectory).TrimEnd('\', '/')
+    if (-not [string]::Equals([IO.Path]::GetDirectoryName($sourceFull), [IO.Path]::GetDirectoryName($destinationFull), [StringComparison]::OrdinalIgnoreCase)) {
+        throw 'preview rename requires sibling directories'
+    }
+    Test-PreviewPath $sourceFull
+    Test-PreviewPath ([IO.Path]::GetDirectoryName($destinationFull))
+    $sourceItem = Get-Item -LiteralPath $sourceFull -Force -ErrorAction Stop
+    if (-not $sourceItem.PSIsContainer) { throw 'preview rename source is not a directory' }
+    if (-not ('AcqPreview.NativeRename' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace AcqPreview {
+    public static class NativeRename {
+        [DllImport("kernel32.dll", EntryPoint = "MoveFileExW", CharSet = CharSet.Unicode,
+            ExactSpelling = true, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        public static extern bool Move(string source, string destination, uint flags);
+    }
+}
+'@
+    }
+    if (-not [AcqPreview.NativeRename]::Move($sourceFull, $destinationFull, 0)) {
+        $renameError = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
+        throw "preview no-clobber rename failed (Win32 error $renameError); source and destination retained"
+    }
+}
+
+function Get-PreviewCmdText {
+    return '@echo off' + "`r`n" + 'setlocal' + "`r`n" + 'set "ACQ_IMPL=python"' + "`r`n" + 'if not defined SystemRoot (' + "`r`n" + '  echo acq-python: SystemRoot is not set; cannot locate Windows PowerShell 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + 'set "NoDefaultCurrentDirectoryInExePath=1"' + "`r`n" + 'set "ACQ_POWERSHELL=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"' + "`r`n" + 'if not exist "%ACQ_POWERSHELL%" (' + "`r`n" + '  echo acq-python: Windows PowerShell not found at "%ACQ_POWERSHELL%" 1>&2' + "`r`n" + '  exit /b 1' + "`r`n" + ')' + "`r`n" + '"%ACQ_POWERSHELL%" -NoLogo -NoProfile -File "%~dp0..\acq.ps1" %*' + "`r`n" + 'exit /b %errorlevel%' + "`r`n"
+}
+
+function Get-PreviewPs1Text {
+    return '& (Join-Path $PSScriptRoot "..\acq-python.ps1") @args; exit $LASTEXITCODE'
+}
+
+function Test-PreviewShim {
+    param([string]$Path, [string]$Expected)
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item) { return $false }
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    try { return ([Convert]::ToBase64String([IO.File]::ReadAllBytes($Path)) -ceq [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($Expected))) }
+    catch { return $false }
+}
+
+function Remove-PreviewShimByHandle {
+    param([string]$Path, [string]$Expected)
+    # The same open handle proves bytes, final path, and deletion identity.
+    # Denying write/delete sharing prevents replacement while this handle lives.
+    if (-not ('AcqPreview.ShimRemoval' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace AcqPreview {
+    public static class ShimRemoval {
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFinalPathNameByHandleW(SafeFileHandle h,
+            StringBuilder path, uint length, uint flags);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool SetFileInformationByHandle(SafeFileHandle h,
+            int kind, ref byte info, uint size);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFileW(string path, uint access,
+            uint share, IntPtr security, uint creation, uint flags, IntPtr template);
+        public static bool Remove(string path, byte[] expected) {
+            using (SafeFileHandle handle = CreateFileW(path, 0x80010000, 1,
+                IntPtr.Zero, 3, 0x00200000, IntPtr.Zero)) {
+                if (handle.IsInvalid) return false;
+                StringBuilder final = new StringBuilder(32768);
+                uint n = GetFinalPathNameByHandleW(handle, final, (uint)final.Capacity, 0);
+                if (n == 0 || n >= final.Capacity) return false;
+                string actualPath = final.ToString();
+                string full = System.IO.Path.GetFullPath(path);
+                string wanted = full.StartsWith(@"\\")
+                    ? @"\\?\UNC\" + full.Substring(2) : @"\\?\" + full;
+                if (!String.Equals(actualPath, wanted, StringComparison.OrdinalIgnoreCase)) return false;
+                using (FileStream stream = new FileStream(handle, FileAccess.Read)) {
+                    if (stream.Length != expected.Length) return false;
+                    byte[] actual = new byte[expected.Length];
+                    int offset = 0;
+                    while (offset < actual.Length) {
+                        int count = stream.Read(actual, offset, actual.Length - offset);
+                        if (count == 0) return false;
+                        offset += count;
+                    }
+                    for (int i = 0; i < actual.Length; i++)
+                        if (actual[i] != expected[i]) return false;
+                    byte disposition = 1;
+                    if (!SetFileInformationByHandle(handle, 4, ref disposition, 1))
+                        throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+                    return true;
+                }
+            }
+        }
+    }
+}
+'@
+    }
+    return [AcqPreview.ShimRemoval]::Remove($Path, [Text.Encoding]::ASCII.GetBytes($Expected))
+}
+
+function Test-PreviewTreeHasNoReparsePoints {
+    if (-not (Test-Path -LiteralPath $InstallDir -PathType Container)) { return }
+    foreach ($item in @(Get-ChildItem -LiteralPath $InstallDir -Force -Recurse)) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "preview tree contains a link: $($item.FullName)" }
+    }
+}
+
+function Test-PreviewOwnership {
+    if ($DryRun -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+        Write-Host '  [dry-run] native Windows ownership preflight required before download'
+        return
+    }
+    if ($InstallDir.Length -gt 3) { $script:InstallDir = $InstallDir.TrimEnd('\', '/') }
+    Test-PreviewPath $InstallDir
+    $script:previewBackup = "$InstallDir.acq-python-preview-previous"
+    Test-PreviewPath $previewBackup
+    if (-not $RemovePreview -and (Test-Path -LiteralPath $previewBackup)) {
+        throw 'preview recovery backup retained; inspect and move it aside before reinstalling'
+    }
+    $script:previewReceiptPath = Join-Path $InstallDir '.acq-python-preview-receipt.json'
+    if (-not $RemovePreview -and (Get-Item -LiteralPath $InstallDir -Force -ErrorAction SilentlyContinue)) {
+        if (-not (Test-Path -LiteralPath $previewReceiptPath -PathType Leaf)) { throw 'preview root has no matching receipt' }
+        Test-PreviewPath $previewReceiptPath
+        $receipt = Get-Content -LiteralPath $previewReceiptPath -Raw | ConvertFrom-Json
+        if ($receipt.channel -cne 'python' -or $receipt.root -cne $InstallDir) { throw 'preview receipt identity mismatch' }
+        Test-PreviewTreeHasNoReparsePoints
+    }
+    foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
+        $rel = "bin\$name"
+        $target = Join-Path $InstallDir $rel
+        Test-PreviewPath $target
+        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
+        $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
+        if (-not $RemovePreview -and $item -and -not (Test-PreviewShim $target $expected)) { throw "refusing foreign preview command: $name" }
+    }
+    $bin = Join-Path $InstallDir 'bin'
+    if (-not $RemovePreview -and (Test-Path -LiteralPath $bin)) {
+        foreach ($item in @(Get-ChildItem -LiteralPath $bin -Force)) {
+            if ($item.Name -cnotin @('acq-python.cmd', 'acq-python.ps1')) { throw 'preview bin contains an unexpected command' }
+        }
+    }
+}
+
+if ($Help) {
+    Show-Usage
+    exit 0
+}
+
+$sha256Given = ($null -ne $PSBoundParameters -and $PSBoundParameters.Keys -contains 'Sha256') -or $Sha256
+if ($sha256Given -and $Sha256 -cnotmatch '\A[0-9a-fA-F]{64}\z') {
+    [Console]::Error.WriteLine("error: -Sha256 requires exactly 64 hex characters")
+    exit 2
+}
+
+# The -Channel flag is the update-channel seam (ADR-0065). On this fork the only
+# channel is `python` (the default); any other value fails closed.
+if ($Channel -cne "python") {
+    [Console]::Error.WriteLine("unknown channel '$Channel' (only 'python' is supported on this fork)")
+    exit 2
+}
+
+if (-not $RemovePreview -and (-not $PSBoundParameters.ContainsKey('Version') -or $Version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+\z')) {
+    [Console]::Error.WriteLine('Python preview requires an explicit -Version X.Y.Z-rc.N pin')
+    exit 2
+}
+
+# An -InstallDir that is not fully qualified would resolve against the current
+# directory (or, for C:x and \x, the current drive), and the PATH entry added
+# for it would be relative too. Refuse it before anything else, -DryRun
+# included, as install.sh refuses a relative --install-dir. An empty
+# -InstallDir '' is refused the same way rather than read as "use the default",
+# as install.sh refuses an empty --install-dir. Run as `irm ... | iex`, the text
+# runs in the caller's scope, where $PSBoundParameters can be $null, so it is
+# checked first; a non-empty -InstallDir is still validated there.
+$installDirGiven = ($null -ne $PSBoundParameters -and $PSBoundParameters.ContainsKey('InstallDir')) -or $InstallDir
+if ($installDirGiven -and -not (Test-AbsolutePath $InstallDir)) {
+    [Console]::Error.WriteLine("error: -InstallDir must be an absolute path, got '$(Format-Shown $InstallDir)'; pass a fully qualified -InstallDir (for example C:\acq) or omit it to use the default")
+    exit 1
+}
+
+# -Help and -DryRun are read-only/planning paths and must not require a user
+# profile. Resolve the install dir lazily: -DryRun falls back to a placeholder
+# when no absolute Local AppData folder exists, and only the real install path
+# requires one.
+if ($DryRun) {
+    if (-not $InstallDir) {
+        try { $InstallDir = Get-DefaultInstallDir } catch { $InstallDir = "<LOCALAPPDATA>\Programs\acq-python-preview" }
+    }
+    Write-Host "  [dry-run] check host is Windows"
+}
+else {
+    if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
+        throw "install.ps1 is only supported on Windows hosts."
+    }
+    if (-not $InstallDir) {
+        $InstallDir = Get-DefaultInstallDir
+    }
+}
+
+Write-Step "Installing acq"
+Test-PreviewOwnership
+if ($RemovePreview) {
+    foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
+        $target = Join-Path $InstallDir "bin\$name"
+        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
+        if (-not $DryRun -and (Remove-PreviewShimByHandle $target $expected)) { Write-Host "Removed exact preview command: $name" }
+        elseif (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue) { Write-Warn "preserving foreign preview command: $name" }
+    }
+    Write-Host 'Preview backout complete; unknown files, receipts and PATH preserved.'
+    exit 0
+}
+$null = Resolve-Source
+Install-AcqZip
+Write-Host "Preview PATH directory: $InstallDir\bin (PATH was not changed)"
+
+if (-not $DryRun -and -not $NoPrereqCheck) { Write-Host 'Existing sandbox backends were not changed.' }
+
+Write-Step "Done"
+Write-Host "Try it now: acq-python version"
