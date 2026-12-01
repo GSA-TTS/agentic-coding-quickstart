@@ -74,7 +74,7 @@ _acq_extra_kit_catalog() {
 }
 
 _acq_local_kit_ref() {
-  local key="${1#local/}" name collection root
+  local key="${1#local/}" name collection root resolved
   collection="${key%%/*}"
   name="${key#*/}"
   if [ "$key" = "$name" ] || ! _acq_local_kit_name_ok "$name" || ! _acq_local_kit_name_ok "$collection"; then
@@ -84,8 +84,17 @@ _acq_local_kit_ref() {
   for root in "${ACQ_LOCAL_KIT_DIRS[@]}"; do
     [ "${root##*/}" = "$collection" ] || continue
     if [ -d "$root/$name" ] && [ -f "$root/$name/spec.yaml" ] && [ -r "$root/$name/spec.yaml" ]; then
-      (cd -- "$root/$name" && pwd -P)
-      return $?
+      # Preserve trailing newlines until validation; command substitution alone
+      # would silently strip them and persist a different path.
+      resolved=$(cd -- "$root/$name" && pwd -P && printf '.') || return 1
+      resolved=${resolved%.}
+      resolved=${resolved%$'\n'}
+      case "$resolved" in *[[:cntrl:]]*)
+        echo 'acq: resolved local kit path contains control characters.' >&2
+        return 1 ;;
+      esac
+      printf '%s\n' "$resolved"
+      return 0
     fi
   done
   echo "acq: selected local kit '$1' is unavailable." >&2

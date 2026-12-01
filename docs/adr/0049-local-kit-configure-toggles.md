@@ -4,7 +4,7 @@ description: "Discover personal kits in place and persist explicit opt-in select
 status: proposed
 tier: 2
 date: 2026-11-30
-last_updated: "2026-11-30"
+last_updated: "2026-12-01"
 decision_makers: ["Repository maintainers"]
 category: development-process
 nist_controls: ["CM-6", "SA-11", "SR-3"]
@@ -49,15 +49,25 @@ Immediate child directories containing a readable `spec.yaml` appear as
 digits, dots, underscores, and hyphens, beginning with a letter or digit.
 Discovery does not execute kit content. Directory symlinks are supported so
 users can assemble a collection without copying kits.
+Resolved physical paths are also checked for control characters before use,
+including trailing newlines preserved during canonicalization.
 
 Persist selected names in `extra_kits`, alongside the existing community names.
 Both configure and create-time pickers use the same catalog. Missing saved local
 selections remain visible as unavailable so configure can remove them; applying
 a missing selected kit fails with a diagnostic. Environment-supplied extras
 retain precedence. Resolve selected local kits to absolute paths in an array,
-then use the existing per-sandbox `kit=` records to preserve paths containing
-spaces on resume. Those records capture paths, not snapshots of mutable kit
-content.
+then use a distinct per-sandbox `local=` record to preserve paths containing
+spaces on resume. Reload restores local mixins into `ACQ_LOCAL_KITS`, preserving
+automatic agent-kit selection. Existing `kit=` records remain explicit CLI
+overrides; they cannot be unambiguously reclassified. Sandboxes created with the
+initial POC's `kit=` local records should be recreated. Records capture paths,
+not snapshots of mutable kit content.
+
+The configure and create-time picker uses a terminal-height-bounded viewport.
+The header shows the visible row range; arrow-key movement scrolls the window
+and retains selections outside it. Locked rows remain non-toggleable even when
+they scroll offscreen.
 
 ### Positive Consequences
 

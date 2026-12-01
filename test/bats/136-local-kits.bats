@@ -4,7 +4,11 @@
 
 load 'helper'
 
-setup() { acq_setup_stubs; }
+setup() {
+  acq_setup_stubs
+  # Discovery returns physical paths; normalize macOS's /var symlink.
+  STUBDIR="$(cd "$STUBDIR" && pwd -P)"
+}
 teardown() { acq_teardown_stubs; }
 
 _local_fixture() {
@@ -81,8 +85,8 @@ _local_fixture() {
   assert_line "<$STUBDIR/kit collections/personal/aliases>"
   assert_line "<$STUBDIR/kit collections/team/aliases>"
   assert_line "<$STUBDIR/one-off kit>"
-  assert_equal "${#ACQ_LOCAL_KITS[@]}" 0
-  assert_equal "${#ACQ_CLI_KITS[@]}" 3
+  assert_equal "${#ACQ_LOCAL_KITS[@]}" 2
+  assert_equal "${#ACQ_CLI_KITS[@]}" 1
 }
 
 @test "local kits: create picker can override saved defaults without changing config" {
@@ -180,12 +184,13 @@ files:
 SPEC
   printf 'PERSONAL_KIT_MARKER\n' > "$kit/files/marker"
   _acq_config_write_field extra_kits local/personal/aliases
-  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" create shell --name localbox "$STUBDIR"
+  mkdir -p "$STUBDIR/project"
+  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" create shell --name localbox "$STUBDIR/project"
   assert_success
   run cat "$CALLS"
   assert_output --partial 'localbox:/home/agent/local-kit-marker'
   run cat "$(_acq_cli_kits_file msb localbox)"
-  assert_line "kit=$kit"
+  assert_line "local=$kit"
   printf 'localbox\n' > "$STUBDIR/.msb_sandbox_list"
   printf 'localbox\n' > "$STUBDIR/.msb_running_list"
   _acq_config_write_field local_kit_dirs /other/collection
@@ -222,4 +227,84 @@ SPEC
   assert_success
   assert_line "cancelled=$STUBDIR/kit collections/team/aliases"
   assert_line "noninteractive=$STUBDIR/kit collections/team/aliases"
+}
+
+@test "local kits: MSB OpenCode resume preserves agent kit and local kit semantics" {
+  _local_fixture
+  local kit="$STUBDIR/kit collections/personal/aliases"
+  local agentkit="$STUBDIR/agent-kit"
+  mkdir -p "$kit/files" "$agentkit/files"
+  cp "$ACQ_TEST_AGENT_KIT/spec.yaml" "$agentkit/spec.yaml"
+  cat >> "$agentkit/spec.yaml" <<'SPEC'
+files:
+  - path: /home/agent/agent-kit-marker
+    mode: "0644"
+    source: files/marker
+SPEC
+  cat >> "$kit/spec.yaml" <<'SPEC'
+files:
+  - path: /home/agent/local-kit-marker
+    mode: "0644"
+    source: files/marker
+SPEC
+  printf 'AGENT\n' > "$agentkit/files/marker"
+  printf 'LOCAL\n' > "$kit/files/marker"
+  _acq_config_write_field extra_kits local/personal/aliases
+  export ACQ_TEST_AGENT_KIT="$agentkit"
+  mkdir -p "$STUBDIR/project"
+  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" create opencode --name agentbox "$STUBDIR/project"
+  assert_success
+  run cat "$CALLS"
+  assert_output --partial 'agentbox:/home/agent/agent-kit-marker'
+  assert_output --partial 'agentbox:/home/agent/local-kit-marker'
+  printf 'agentbox\n' > "$STUBDIR/.msb_sandbox_list"
+  printf 'agentbox\n' > "$STUBDIR/.msb_running_list"
+  : > "$CALLS"
+  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" start agentbox
+  assert_success
+  run cat "$CALLS"
+  assert_output --partial 'agentbox:/home/agent/agent-kit-marker'
+  assert_output --partial 'agentbox:/home/agent/local-kit-marker'
+  : > "$CALLS"
+  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 ACQ_FORCE_KIT_REAPPLY=1 "$ACQ" start agentbox
+  assert_success
+  run cat "$CALLS"
+  assert_output --partial 'agentbox:/home/agent/agent-kit-marker'
+  assert_output --partial 'agentbox:/home/agent/local-kit-marker'
+}
+
+@test "local kits: reject symlink targets with embedded or trailing control characters" {
+  local suffix target root="$STUBDIR/personal" i=0
+  mkdir -p "$root"
+  _acq_config_write_field local_kit_dirs "$root"
+  for suffix in $'embedded\nnewline' $'trailing\n' $'embedded\ttab'; do
+    i=$((i + 1))
+    target="$STUBDIR/$suffix"
+    mkdir -p "$target"
+    touch "$target/spec.yaml"
+    ln -s "$target" "$root/kit-$i"
+    run _acq_local_kit_ref "local/personal/kit-$i"
+    assert_failure
+    assert_output --partial 'resolved local kit path contains control characters'
+  done
+}
+
+@test "local kits: reloaded mixins preserve agent selection and explicit CLI overrides" {
+  _local_fixture
+  _acq_config_write_field extra_kits local/personal/aliases
+  _acq_apply_configured_extra_kits
+  acq_cli_kits_write msb refreshbox
+  acq_cli_kits_load msb refreshbox
+  _build_kit_list opencode
+  assert_equal "$ACQ_BUILTIN_KIT_COUNT" 5
+  assert_equal "${#ACQ_CLI_KITS[@]}" 0
+  assert_equal "${#ACQ_LOCAL_KITS[@]}" 1
+  # Explicit CLI overrides retain their existing meaning, including legacy records.
+  ACQ_CLI_KITS=("$STUBDIR/explicit-agent-kit")
+  acq_cli_kits_write msb refreshbox
+  acq_cli_kits_load msb refreshbox
+  _build_kit_list opencode
+  assert_equal "$ACQ_BUILTIN_KIT_COUNT" 4
+  assert_equal "${ACQ_CLI_KITS[0]}" "$STUBDIR/explicit-agent-kit"
+  assert_equal "${#ACQ_LOCAL_KITS[@]}" 1
 }

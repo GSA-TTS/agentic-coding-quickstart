@@ -3,7 +3,7 @@ title: "acq How-To Guide"
 description: "Detailed how-to for acq, the pluggable-backend wrapper for agentic-coding-quickstart"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-01"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "howto", "sandbox"]
 related_files: ["docs/BACKEND_GUIDE.md", "docs/CONCEPTS.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md"]
@@ -744,12 +744,20 @@ variable to run. Enable the desired toggles and press Enter to save their names
 in `extra_kits`. The create-time picker uses the same collections and defaults;
 `ACQ_EXTRA_KITS` still takes precedence over saved selections.
 
+For collections larger than the terminal, the picker scrolls to keep the cursor
+visible and shows the visible row range in its header. Selections remain checked
+when they scroll offscreen. Use Up/Down to navigate and Space to toggle.
+
 Point each path at the directory **directly containing kit folders**, such as a
 repository's `kits/` subdirectory when necessary. Missing saved kits remain in the
 panel as unavailable so they can be deselected; applying one reports an error.
 Existing sandboxes retain their recorded absolute kit paths when global settings
 change. Local kit contents are read from disk, not snapshotted, and must remain
 available on the host. See [ADR-0049](../adr/0049-local-kit-configure-toggles.md).
+
+If you created a sandbox with the initial local-kits POC, recreate it after this
+update: those early records did not distinguish local mixins from explicit
+CLI overrides. New records preserve automatic agent-kit selection on resume.
 
 ---
 

@@ -3199,9 +3199,9 @@ acq_cli_kits_write() {
         [ -n "$ref" ] && printf 'extra=%s\n' "$(_acq_kit_ref_absolute "$ref")"
       done
     fi
-    # Local selected paths use kit= records, preserving spaces on reload.
+    # Keep local mixins distinct from CLI overrides, including after reload.
     for ref in ${ACQ_LOCAL_KITS[@]+"${ACQ_LOCAL_KITS[@]}"}; do
-      [ -n "$ref" ] && printf 'kit=%s\n' "$ref"
+      [ -n "$ref" ] && printf 'local=%s\n' "$ref"
     done
     # CLI (`--kit`) refs, one per array element (already un-split).
     for ref in ${ACQ_CLI_KITS[@]+"${ACQ_CLI_KITS[@]}"}; do
@@ -3297,7 +3297,7 @@ acq_cli_kits_load() {
   while IFS= read -r line; do
     val=""
     case "$line" in
-      kit=* | extra=*)
+      kit=* | extra=* | local=*)
         val="${line#*=}"
         # A relative local ref would be re-resolved against whatever directory
         # this command runs from; records now store absolute paths, so skip a
@@ -3322,6 +3322,7 @@ acq_cli_kits_load() {
         ;;
     esac
     case "$line" in
+      local=*) ACQ_LOCAL_KITS+=("$val") ;;
       kit=*)   ACQ_CLI_KITS+=("$val") ;;
       extra=*) [ -n "$val" ] && _extras="${_extras:+$_extras }$val" ;;
     esac
