@@ -133,7 +133,7 @@ def _defer_spawn_termination(*, include_interrupt: bool = False) -> Iterator[Non
 
     try:
         if threading.current_thread() is threading.main_thread():
-            watched = (signal.SIGTERM, signal.SIGHUP)
+            watched: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGHUP)
             if include_interrupt:
                 watched += (signal.SIGINT,)
             for signum in watched:
