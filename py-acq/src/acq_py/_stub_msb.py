@@ -452,7 +452,7 @@ def main(argv: list[str]) -> int:
             print(RAW_FAIL_STDERR, file=sys.stderr)
             return 1
         # `msb exec [-u USER] [-w DIR] [-e K=V] [-t] NAME -- CMD...` — exit 0 when
-        # NAME exists (exec-ready), else 1. Flags may precede or follow NAME; the
+        # NAME is running (exec-ready), else 1. Flags may precede or follow NAME; the
         # command after `--` is echoed to stdout so a vector can assert verbatim
         # forwarding, and the exit status is driven by ``ACQ_MSB_STUB_EXEC_EXIT``.
         try:
@@ -475,6 +475,9 @@ def main(argv: list[str]) -> int:
             i += 1
         if name is None or name not in catalog:
             print(f"msb: no such sandbox '{name}'", file=sys.stderr)
+            return 1
+        if catalog[name] != "running":
+            print(f"msb: sandbox '{name}' is stopped", file=sys.stderr)
             return 1
         if any(".acq-ro-probe" in token for token in command) and _named(RO_WRITABLE_ENV, name):
             return 2

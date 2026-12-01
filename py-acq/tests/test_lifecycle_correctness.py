@@ -282,7 +282,8 @@ raise SystemExit(_stub_msb.main(["msb", *args]))
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the slow-stub wrapper is a POSIX command line")
-def test_concurrent_create_and_rm_are_serialized(monkeypatch, tmp_path):
+@pytest.mark.parametrize("verb", ["rm", "stop"])
+def test_concurrent_create_and_rm_are_serialized(monkeypatch, tmp_path, verb):
     ws = tmp_path / "ws"
     ws.mkdir()
     gate = tmp_path / "gate"
@@ -306,11 +307,11 @@ def test_concurrent_create_and_rm_are_serialized(monkeypatch, tmp_path):
             assert time.monotonic() < deadline, "create never reached the kit install"
             time.sleep(0.05)
         rm = subprocess.Popen(
-            [*base, "rm", "box", "--json"],
+            [*base, verb, "box", "--json"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True,
         )
         time.sleep(1.5)
-        # rm must wait for the in-flight create rather than tear the sandbox down
+        # The mutation must wait for the in-flight create rather than tear the sandbox down
         # underneath it.
         assert rm.poll() is None, rm.communicate()
     finally:
@@ -320,6 +321,11 @@ def test_concurrent_create_and_rm_are_serialized(monkeypatch, tmp_path):
     assert create.returncode == 0, (c_out, c_err)
     assert rm.returncode == 0, (r_out, r_err)
     assert json.loads(r_out.splitlines()[-1])["data"].get("backend_absent") is None
+    if verb == "stop":
+        assert json.loads(_catalog_path(tmp_path).read_text(encoding="utf-8")) == {"box": "stopped"}
+        assert state.record_path("msb", "box").exists()
+        assert _kit_record_path("msb", "box").exists()
+        return
     # rm ran after create finished: nothing of the sandbox is left behind.
     assert json.loads(_catalog_path(tmp_path).read_text(encoding="utf-8")) == {}
     assert not state.record_path("msb", "box").exists()
@@ -339,6 +345,37 @@ def test_sandbox_lock_times_out_while_another_holder_has_it(monkeypatch, tmp_pat
     catalog = _catalog_path(tmp_path)
     assert not catalog.exists() or "box" not in json.loads(catalog.read_text(encoding="utf-8"))
     assert state.record_read("msb", "box") is None
+
+
+def test_stop_waits_before_backend_checks_or_tunnel_teardown(monkeypatch, tmp_path, capsys):
+    from acq_py import publish
+
+    _env(monkeypatch, tmp_path)
+    _write_catalog(tmp_path, {"box": "running"})
+    monkeypatch.setenv("ACQ_SANDBOX_LOCK_TIMEOUT", "0.2")
+    events = []
+    real_run = msb._run
+    real_teardown = publish.teardown
+
+    def backend(argv, **kwargs):
+        events.append(argv[0])
+        return real_run(argv, **kwargs)
+
+    def teardown(name):
+        events.append("teardown")
+        return real_teardown(name)
+
+    monkeypatch.setattr(msb, "_run", backend)
+    monkeypatch.setattr(publish, "teardown", teardown)
+    with lock.sandbox_lock("msb", "box"):
+        rc, doc = _invoke(capsys, "--backend", "msb", "stop", "box", "--json")
+        assert rc == 1 and doc["error"]["code"] == errors.TIMEOUT
+        assert events == [], "stop must not check existence or tear down under another mutation"
+        assert json.loads(_catalog_path(tmp_path).read_text())["box"] == "running"
+    rc, doc = _invoke(capsys, "--backend", "msb", "stop", "box", "--json")
+    assert rc == 0 and doc["data"]["state"] == "stopped"
+    assert events == ["list", "teardown", "stop"]
+    assert json.loads(_catalog_path(tmp_path).read_text())["box"] == "stopped"
 
 
 _REPO = Path(__file__).resolve().parents[2]

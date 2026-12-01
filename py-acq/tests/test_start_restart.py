@@ -129,6 +129,33 @@ def _stopped_box(monkeypatch, tmp_path, capsys, *, secret=True):
 # Secrets: only in msb's environment; a secret stored while stopped is bound.
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("typed", [False, True], ids=["by-name", "agent-path"])
+@pytest.mark.parametrize("probe, expected", [("200|0", 0), ("401|0", 1)])
+def test_run_resumes_stopped_guest_before_real_key_check_and_launch(
+    monkeypatch, tmp_path, capfd, children, typed, probe, expected
+):
+    _stopped_box(monkeypatch, tmp_path, capfd)
+    children.clear()
+    monkeypatch.setenv("ACQ_MSB_STUB_PROBE", probe)
+    args = ["shell", str(tmp_path / "ws"), "--name", "box"] if typed else ["box"]
+    rc, doc, out, err = _acq(capfd, "run", *args, "--json")
+    assert rc == expected, (doc, err)
+    assert _verbs(children)[0] != "exec"
+    verbs = _verbs(children)
+    assert "start" in verbs
+    assert verbs.index("start") < verbs.index("exec")
+    assert msb.running_names() == ["box"]
+    probes = [argv for argv, _ in children if any("%{http_code}" in a for a in argv)]
+    assert probes, "the actual attach key check must run"
+    if expected:
+        assert doc["error"]["code"] == errors.PROVIDER_AUTH_FAILED
+        assert "[stub exec]" not in err
+    else:
+        assert doc["data"]["state"] == "running"
+        assert doc["data"]["action"] == "reattached"
+        assert "[stub exec]" in err and "/bin/sh" in err
+    _assert_value_absent(VALUE, children, out, err)
+
 def test_start_passes_bound_secrets_only_in_the_start_childs_env(monkeypatch, tmp_path, capsys, children):
     _stopped_box(monkeypatch, tmp_path, capsys)
     children.clear()
@@ -249,14 +276,16 @@ def test_start_reports_a_binding_that_could_not_be_added(monkeypatch, tmp_path, 
     assert "before starting" in doc["error"]["message"] and "usai" in doc["error"]["message"]
 
 
-def test_start_failure_is_reported_and_no_heal_runs(monkeypatch, tmp_path, capsys, children):
+@pytest.mark.parametrize("verb", ["start", "run"])
+def test_start_failure_is_reported_and_no_heal_runs(monkeypatch, tmp_path, capsys, children, verb):
     _stopped_box(monkeypatch, tmp_path, capsys)
     monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "start")
     children.clear()
-    rc, doc, out, err = _acq(capsys, "start", "box", "--json")
+    rc, doc, out, err = _acq(capsys, verb, "box", "--json")
     assert rc == 1 and doc["error"]["code"] == errors.FAILURE
     assert "raw backend failure" not in out + err
     assert _verbs(children)[-1] == "start"
+    assert doc["command"] == verb
 
 
 # ---------------------------------------------------------------------------
@@ -689,15 +718,16 @@ def test_run_reattach_with_an_incomplete_heal_warns_and_attaches(monkeypatch, tm
     assert json.loads(kits._provenance_path("msb", "box").read_text(encoding="utf-8"))["recorded_at"] == stamp
 
 
-def test_run_reattach_to_a_stopped_sandbox_skips_the_heal_with_a_warning(monkeypatch, tmp_path, capsys):
-    _stopped_box(monkeypatch, tmp_path, capsys, secret=False)
+def test_run_reattach_to_a_stopped_sandbox_resumes_then_heals(monkeypatch, tmp_path, capfd, children):
+    _stopped_box(monkeypatch, tmp_path, capfd)
     calls = _spy_heal(monkeypatch, [])
-    launched = _launches(monkeypatch)
-    monkeypatch.setattr(sys.modules["acq_py.commands.lifecycle"], "_attach_key_check", lambda *a: None)
-    rc, doc, _out, err = _acq(capsys, "run", "box", "--json")
-    assert rc == 0 and launched == ["box"], (doc, err)
-    assert calls == []
-    assert "is not running, so its kits were not re-applied" in err and "acq start box" in err
+    children.clear()
+    rc, doc, _out, err = _acq(capfd, "run", "box", "--json")
+    assert rc == 0 and doc["data"]["state"] == "running", (doc, err)
+    assert len(calls) == 1
+    assert "start" in _verbs(children)
+    assert "[stub exec] /bin/sh -l" in err
+    assert "is not running" not in err and "acq start box" not in err
 
 
 def test_run_by_name_waits_for_the_sandbox_lock(monkeypatch, tmp_path, capsys):
@@ -750,13 +780,14 @@ def test_selection_for_folds_config_extras_into_a_new_sandbox_only(monkeypatch, 
 
 
 @pytest.mark.skipif(os.name == "nt", reason="acq does not request the read-only mount on Windows")
-def test_start_missing_host_ro_record_binds_no_new_secret(monkeypatch, tmp_path, capsys, children):
+@pytest.mark.parametrize("verb", ["start", "run"])
+def test_start_missing_host_ro_record_binds_no_new_secret(monkeypatch, tmp_path, capsys, children, verb):
     _stopped_box(monkeypatch, tmp_path, capsys, secret=False)
     _require_ro("box")
     _set(capsys, monkeypatch, "-g", "usai")
     monkeypatch.setenv("ACQ_MSB_STUB_INSPECT_RAW", '{"active_config": {"mounts": []}}')
     children.clear()
-    rc, doc, _out, _err = _acq(capsys, "start", "box", "--json")
+    rc, doc, _out, _err = _acq(capsys, verb, "box", "--json")
     assert rc == 1 and doc["error"]["code"] == errors.SECURITY_EXCEPTION
     assert "ADR-0035" in doc["error"]["message"]
     assert "acq create --recreate box --yes" in doc["error"]["remediation"]
