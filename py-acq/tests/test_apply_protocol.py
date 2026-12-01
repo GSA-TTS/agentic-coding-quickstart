@@ -159,6 +159,16 @@ def test_a_start_promotes_what_it_delivered_after_readiness(monkeypatch, tmp_pat
     assert entry["applied_revision"] == entry["revision"]
 
 
+def test_a_run_resume_promotes_what_it_delivered_after_readiness(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    _create(capsys, tmp_path)
+    _set(capsys, monkeypatch, "-g", "usai", value=ROTATED)
+    assert _status() == "pending"
+    assert _acq(capsys, "stop", "box", "--json")[0] == 0
+    assert _acq(capsys, "run", "box", "--json")[0] == 0
+    assert _status() == "applied"
+
+
 def test_starting_an_already_running_sandbox_promotes_nothing(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     _create(capsys, tmp_path)

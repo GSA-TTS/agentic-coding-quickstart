@@ -2383,7 +2383,7 @@ def _start_record(command: str, name: str, emit_json: bool) -> tuple[dict | None
         return None, common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
 
 
-def _resume(command: str, name: str, record: dict | None = None) -> bool:
+def _resume(command: str, name: str, record: dict | None = None, *, store_locked: bool = False) -> bool:
     """Stop first for ``restart``, then ``msb start`` unless it already runs; True if it was running.
 
     A failed stop is a warning and the start is still attempted (Bash parity);
@@ -2407,7 +2407,7 @@ def _resume(command: str, name: str, record: dict | None = None) -> bool:
         record = state.record_read("msb", name)
     security.assert_trusted(record, "msb", name, guest_running=False)
     # msb start binds what it reads from the store, like a create does.
-    with _store_reading(msb.MsbError, "nothing was started"):
+    with contextlib.nullcontext() if store_locked else _store_reading(msb.MsbError, "nothing was started"):
         msb.start(name)
     return False
 
@@ -2468,7 +2468,9 @@ def _reattach_ready(backend: str, name: str, record: dict | None, emit_json: boo
         return common._trusted_gate(record, backend, "run", name, emit_json)
     try:
         with kits.recorded_provider_selection(backend, name):
-            _, exit_code = _resume_ready("run", name, record, emit_json)
+            was_running, exit_code = _resume_ready("run", name, record, emit_json)
+            if exit_code is None and not was_running:
+                _confirm_delivery(name)
             return exit_code
     except kits.ProviderSelectionError as exc:
         return common._operational_failure(
@@ -2481,24 +2483,27 @@ def _reattach_ready(backend: str, name: str, record: dict | None, emit_json: boo
 def _resume_ready(command: str, name: str, record: dict | None, emit_json: bool) -> tuple[bool, int | None]:
     """Shared start/reattach boot, readiness and trust gates, including binding rollback."""
     try:
-        previous_bindings = set(msb.held_flags(name))
-        was_running = _resume(command, name, record)
+        # Keep writers out through the readiness/trust decision: otherwise a
+        # concurrent re-feed can add a binding after the rollback baseline.
+        with _store_reading(msb.MsbError, "nothing was started"):
+            previous_bindings = set(msb.held_flags(name))
+            was_running = _resume(command, name, record, store_locked=True)
+            if not _wait_exec_ready("msb", name):
+                # Revoke any bindings this start added before boot: the guest probe never
+                # ran, and a later retry finds the sandbox already running.
+                failed = msb.rollback_start_bindings(name, previous_bindings) if not was_running else []
+                detail = f"; could not remove newly added bindings: {', '.join(failed)}" if failed else ""
+                return was_running, common._operational_failure(
+                    command, errors.TIMEOUT,
+                    f"sandbox '{name}' was started but did not become exec-ready, so its secrets and kits were not re-applied{detail}",
+                    f"check msb logs, then retry 'acq {command} {name}'", emit_json,
+                )
+            gate = _start_trusted_gate(command, name, record, emit_json,
+                                      previous_bindings if not was_running else None)
+            if gate is not None:
+                return was_running, gate
     except (*common._ADAPTER_ERRORS, security.SecurityException) as exc:
         return False, common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
-    if not _wait_exec_ready("msb", name):
-        # Revoke any bindings this start added before boot: the guest probe never
-        # ran, and a later retry finds the sandbox already running.
-        failed = msb.rollback_start_bindings(name, previous_bindings) if not was_running else []
-        detail = f"; could not remove newly added bindings: {', '.join(failed)}" if failed else ""
-        return was_running, common._operational_failure(
-            command, errors.TIMEOUT,
-            f"sandbox '{name}' was started but did not become exec-ready, so its secrets and kits were not re-applied{detail}",
-            f"check msb logs, then retry 'acq {command} {name}'", emit_json,
-        )
-    gate = _start_trusted_gate(command, name, record, emit_json,
-                              previous_bindings if not was_running else None)
-    if gate is not None:
-        return was_running, gate
     if not was_running:
         # The bridge process died with the stopped guest; the route persisted (ADR-0021).
         ssh_agent.start_bridge(name)
