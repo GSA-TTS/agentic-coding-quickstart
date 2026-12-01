@@ -546,8 +546,10 @@ All code must comply with:
 
 ### Architecture Decision Records (ADRs)
 
-For the Python implementation handoff, start with
-[Upstream handoff](docs/UPSTREAM-HANDOFF.md).
+For Python integration review, start with the
+[M1 assembly review](docs/M1-ASSEMBLY-REVIEW.md) and the
+[ADR index](docs/adr/README.md). Publication approval remains separate; see the
+[release gate setup guide](docs/howto/release-gate-setup.md).
 
 Major architectural changes require an ADR before implementation:
 

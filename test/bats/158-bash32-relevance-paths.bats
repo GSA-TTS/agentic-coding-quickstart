@@ -134,7 +134,6 @@ PENDING_PATHSPECS='
 #                                     suite, never by the bash 3.2 job (150-exec-bits
 #                                     sees only its mode, as for every executable)
 NOT_INPUTS='
-AGENTS.fork.md
 GLOSSARY.md
 py-acq/README.md
 py-acq/pyproject.toml

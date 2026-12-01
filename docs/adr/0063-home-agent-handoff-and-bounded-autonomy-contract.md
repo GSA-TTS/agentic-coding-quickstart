@@ -127,8 +127,10 @@ reads the gates as technical controls. The decision above is unchanged.
   Home agents and the human push and merge as the same GitHub account. So
   repository records cannot show that a merge was the human's decision and not an
   agent's, and nothing technical stops an agent with push rights from merging its
-  own pull request. AGENTS.fork.md gates that action, and only the agent's own
-  compliance enforces it. An adversarial review is visible only if the PR body or
+  own pull request. The retired fork's agent instructions gated that action by
+  agent compliance only. Those permissions remain in Git history as non-operative
+  provenance, not current authorization. An adversarial review is visible only if
+  the PR body or
   a comment records it.
 - **The fresh live transcript for a Tier-3 surface change.** The
   `Tier-3 release gate` workflow reports a stale cell on the pull request, but it

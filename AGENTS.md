@@ -13,8 +13,8 @@ review_cycle: "quarterly"
 
 # AGENTS.md — Agentic Coding Quickstart
 
-> **Provenance:** [`AGENTS.fork.md`](AGENTS.fork.md) is a non-operative archive.
-> Current authorization comes from this file and applicable maintainer instructions.
+> **Authorization:** Follow this file and applicable maintainer instructions.
+> Retired fork permissions remain in Git history and grant no current authority.
 
 > **System:** Agentic Coding Quickstart | **Environment:** Local development (build Low/Moderate-impact code) | **Agency:** GSA
 >

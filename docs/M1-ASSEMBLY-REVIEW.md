@@ -4,7 +4,7 @@ description: "Fixed-input audit, proposed ADR mapping and outstanding acceptance
 status: draft
 tier: 2
 last_updated: "2026-11-30"
-related_files: ["docs/UPSTREAM-HANDOFF.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
+related_files: ["docs/adr/README.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
 ---
 
 # M1 assembly review
@@ -27,9 +27,8 @@ The assembly cleanup is limited to:
 | File | Change or disposition |
 |---|---|
 | `.github/workflows/pr-lint.yml` | Carry the accepted main action pin by signed merge only. |
-| `AGENTS.md`, `AGENTS.fork.md` | Preserve fork provenance as a deprecated, non-operative archive, not active permission overrides. |
+| `AGENTS.md` | Current authorization follows this file and applicable maintainer instructions; retired fork permissions remain non-operative history. |
 | `CONTRIBUTING.md` | Correct dual-channel installer and test-suite descriptions; expose separate release approval. |
-| `docs/UPSTREAM-HANDOFF.md` | Refresh the 18-record inventory, ancestry and merge/publication boundaries; retain historical evidence. |
 | `qualification/BOOTSTRAP.md` | Distinguish historical inactive introduction from current integrated workflow/CLI presence. |
 | `docs/howto/release-gate-setup.md` | State the approved channel boundary and unresolved current workflow coupling. |
 | `docs/M1-ASSEMBLY-REVIEW.md` | Record this audit and candidate review scope. |

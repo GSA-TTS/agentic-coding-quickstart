@@ -72,7 +72,7 @@ NOT_INPUTS = {
     "scripts/stage-posix-runtime",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",
-    "AGENTS.md", "AGENTS.fork.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTEXT-GUIDE.md",
+    "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTEXT-GUIDE.md",
     "CONTRIBUTING.md", "GLOSSARY.md", "LICENSE", "README.md", "SECURITY.md", "SUPPORT.md",
     "package.json", "release-please-config.json", ".release-please-manifest.json",
     "py-acq/README.md", "py-acq/requirements-dev.txt",

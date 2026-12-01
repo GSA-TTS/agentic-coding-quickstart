@@ -187,6 +187,48 @@ _make_index_fixture() {
   assert [ -x acq.backends/lib.sh ]
 }
 
+@test "exec-bits: inherited commit index is retained at root and isolated from submodules" {
+  _mkrepo
+  # These relative paths deliberately have opposite modes in the two indexes.
+  printf 'root metadata\n' > .gitattributes
+  printf 'root installer\n' > install.sh
+  chmod 644 .gitattributes install.sh
+  git add .gitattributes install.sh
+  mkdir vendor
+  git init -q vendor/child
+  git -C "$REPO/vendor/child" config user.email t@example.com
+  git -C "$REPO/vendor/child" config user.name t
+  git -C "$REPO/vendor/child" config commit.gpgsign false
+  printf 'child metadata\n' > vendor/child/.gitattributes
+  printf 'child installer\n' > vendor/child/install.sh
+  chmod 755 vendor/child/.gitattributes vendor/child/install.sh
+  git -C "$REPO/vendor/child" add .gitattributes install.sh
+  git -C "$REPO/vendor/child" commit -qm init
+  printf '[submodule "child"]\n\tpath = vendor/child\n\turl = ./vendor/child\n' > .gitmodules
+  git add .gitmodules vendor/child
+  local index="$REPO/.git/commit-index"
+  cp .git/index "$index"
+  run env GIT_INDEX_FILE="$index" GIT_DIR="$REPO/.git" \
+    bash scripts/fix-exec-bits --check
+  assert_success
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_success
+  # A staged mode in the alternate root index must not fall back to .git/index.
+  git --git-dir=.git --work-tree=. update-index --chmod=+x .gitattributes
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_success
+  env GIT_INDEX_FILE="$index" git update-index --chmod=-x entry
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_failure
+  assert_output --partial 'unexpected +x (index says 100644)  entry'
+  refute_output --partial 'vendor/child/'
+  # Child drift must still be detected against the child's own index.
+  chmod 644 vendor/child/install.sh
+  run env GIT_INDEX_FILE="$index" bash scripts/fix-exec-bits --check
+  assert_failure
+  assert_output --partial 'needs +x   vendor/child/install.sh'
+}
+
 @test "exec-bits: THIS repo's tracked modes match the index" {
   # The invariant the pre-commit hook enforces, asserted on the real checkout so
   # a committed 644-on-an-entry-point cannot slip through.
