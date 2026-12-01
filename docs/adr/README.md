@@ -54,6 +54,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0039](0039-bash32-ci-shard-matrix-and-interpreter-handoff.md) | Shard the bash 3.2 CI suite and hand the interpreter to the shards | accepted |
 | [0057](0057-rewrite-verification-and-test-retirement-strategy.md) | Rewrite verification and test-retirement strategy | accepted |
 | [0040](0040-qualification-evaluator-introduction.md) | Qualification evaluator introduction | proposed |
+| [0041](0041-hold-terminal-echo-off-during-secret-entry.md) | Hold terminal echo off throughout secret entry | proposed |
 | [0058](0058-backend-adapter-capability-contract.md) | Backend adapter capability contract | accepted |
 | [0059](0059-configuration-and-state-migration-behavior.md) | Configuration and state migration behavior | accepted |
 | [0060](0060-installation-runtime-ownership-and-update-channels.md) | v1 installation, runtime ownership, and update channels | accepted |

@@ -5570,6 +5570,33 @@ approved compatible base/install path; a CLI version cutoff alone is not one.
 
 ---
 
+## 100. Secret input intermittently appears on the host terminal
+
+Earlier masked input used one silent read per character. Terminal echo could
+resume between reads during a paste, and read failure could fall back to visible
+input. Treat a credential that appeared in terminal output as potentially
+exposed and rotate it; do not attach terminal recordings containing values.
+
+The reader in `acq.backends/secret-store.sh` now holds echo off for the entire
+entry and shows the prompt only after secure terminal setup succeeds. EOF and
+Ctrl-D abort without storing a partial value. Setup failure aborts rather than
+falling back to visible input. Saved terminal settings are restored on completion
+and handled signals. The initial whole-entry reader still used an unbounded read
+on Bash 3.2: Ctrl-C could leave echo and canonical editing disabled until another
+keypress when it arrived before the blocking read. Synchronizing tests to a
+sleeping reader did not repair that production window. TTY reads are now bounded
+to one second, including Bash 3.2, so cancellation needs no further input. The
+real controlling-terminal regression retains synchronized cases and adds
+unsynchronized Ctrl-C stress, with exact state restoration required within two
+seconds. A narrowly unbounded mutant must fail specifically on restoration;
+unrelated transcript errors are not mutation evidence. These Linux PTY checks do
+not establish native macOS acceptance. If an untrappable termination leaves echo
+disabled, run
+`stty sane` on the host terminal. See
+[ADR-0041](adr/0041-hold-terminal-echo-off-during-secret-entry.md).
+
+---
+
 ## Contributing
 
 When you discover a new failure mode:
