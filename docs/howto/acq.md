@@ -719,6 +719,38 @@ acq configure
   `ACQ_NO_PROMPT=1` to force that. See
   [ADR-0031](../adr/0031-interactive-acq-configure.md).
 
+### Local personal, team, and organization kits
+
+Keep your kit repositories where they are and add a `local_kit_dirs` scalar to
+`${XDG_CONFIG_HOME:-$HOME/.config}/acq/config.yaml`. Separate multiple absolute
+paths with colons (spaces within a path are supported):
+
+```yaml
+local_kit_dirs: /path/to/personal-kits:/path/to/org-kits:/path/to/team-kits
+```
+
+Each directory is a collection whose immediate child kit folders contain
+`spec.yaml`. For example, `/path/to/personal-kits/aliases/spec.yaml` appears as
+**`local/personal-kits/aliases`** in `acq configure`. Collection folder names must
+be unique, so an `aliases` kit in each collection has its own toggle. Collection
+and kit names begin with an ASCII letter or digit and otherwise use letters,
+digits, dots, underscores, or hyphens. Paths cannot contain colons or control
+characters. Kit directories may be symlinks.
+
+Without this setting, acq looks in `${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`.
+Discovery runs automatically when the picker opens, reads no kit commands, and
+does not enable newly discovered kits. There is no helper command or environment
+variable to run. Enable the desired toggles and press Enter to save their names
+in `extra_kits`. The create-time picker uses the same collections and defaults;
+`ACQ_EXTRA_KITS` still takes precedence over saved selections.
+
+Point each path at the directory **directly containing kit folders**, such as a
+repository's `kits/` subdirectory when necessary. Missing saved kits remain in the
+panel as unavailable so they can be deselected; applying one reports an error.
+Existing sandboxes retain their recorded absolute kit paths when global settings
+change. Local kit contents are read from disk, not snapshotted, and must remain
+available on the host. See [ADR-0049](../adr/0049-local-kit-configure-toggles.md).
+
 ---
 
 ## Advanced: extra kits

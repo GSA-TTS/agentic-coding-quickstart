@@ -145,9 +145,13 @@ _acq_optin_kit_ref() {
     "$PATTERNS_KIT_REPO" "$PATTERNS_KIT_REF" "$PATTERNS_KIT_DIR" "${1:?kit name required}"
 }
 
+# Shared local catalog and path-safe selected refs (ADR-0049).
+# shellcheck source=acq.backends/local-kits.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/local-kits.sh"
+
 # _acq_apply_configured_extra_kits — fold the configured-default extra kits
-# (config.yaml `extra_kits:`, written by `acq configure`) into ACQ_EXTRA_KITS for
-# this invocation, so a durable default behaves like an env-supplied extra. An
+# (config.yaml `extra_kits:`, written by `acq configure`) into ACQ_EXTRA_KITS and
+# the path-safe ACQ_LOCAL_KITS array for this invocation. An
 # env-supplied ACQ_EXTRA_KITS is authoritative and is NOT overridden (env > config,
 # matching the backend-resolution precedence and the `--kit`/env layering). No-op
 # when nothing is configured. Idempotent (guarded so a second call is cheap).
@@ -159,36 +163,15 @@ _acq_apply_configured_extra_kits() {
     _ACQ_CONFIGURED_KITS_APPLIED=1
     return 0
   fi
-  local configured names ref
+  local configured
   configured=$(_acq_config_read_field extra_kits)
   if [ -z "$configured" ]; then
     _ACQ_CONFIGURED_KITS_APPLIED=1
     return 0
   fi
-  # The stored value is a list of opt-in kit NAMES. Raw refs are intentionally
-  # not accepted from durable config; use ACQ_EXTRA_KITS or --kit for those.
-  names="$configured"
-  local out="" tok known k
-  for tok in $names; do
-    known=""
-    for k in ${ACQ_OPTIN_KIT_NAMES[@]+"${ACQ_OPTIN_KIT_NAMES[@]}"}; do
-      [ "$k" = "$tok" ] && { known=1; break; }
-    done
-    if [ -z "$known" ]; then
-      echo "acq: config extra_kits contains unknown kit '${tok}'" >&2
-      echo "     Run 'acq configure' to choose catalog kits, or use ACQ_EXTRA_KITS/--kit for custom refs." >&2
-      return 1
-    fi
-    ref=$(_acq_optin_kit_ref "$tok")
-    out="${out:+$out }$ref"
-  done
-  if [ -z "$out" ]; then
-    _ACQ_CONFIGURED_KITS_APPLIED=1
-    return 0
-  fi
-  ACQ_EXTRA_KITS="$out"
+  _acq_set_extra_kit_selection "$configured" || return 1
   _ACQ_CONFIGURED_KITS_APPLIED=1
-  acq_debug "config: applied configured extra_kits: $out"
+  acq_debug "config: applied configured extra_kits: $configured"
   return 0
 }
 
@@ -1098,6 +1081,7 @@ EOF
     # shellcheck disable=SC2154
     KITS+=("${_extra_kits[@]}")
   fi
+  KITS+=(${ACQ_LOCAL_KITS[@]+"${ACQ_LOCAL_KITS[@]}"})
   # Kits given on the command line via `--kit <ref>` (extracted by
   # extract_kit_flags before dispatch). Same treatment as ACQ_EXTRA_KITS:
   # translated by acq, source-allowlisted, never forwarded raw to the backend.
@@ -3215,6 +3199,10 @@ acq_cli_kits_write() {
         [ -n "$ref" ] && printf 'extra=%s\n' "$(_acq_kit_ref_absolute "$ref")"
       done
     fi
+    # Local selected paths use kit= records, preserving spaces on reload.
+    for ref in ${ACQ_LOCAL_KITS[@]+"${ACQ_LOCAL_KITS[@]}"}; do
+      [ -n "$ref" ] && printf 'kit=%s\n' "$ref"
+    done
     # CLI (`--kit`) refs, one per array element (already un-split).
     for ref in ${ACQ_CLI_KITS[@]+"${ACQ_CLI_KITS[@]}"}; do
       [ -n "$ref" ] && printf 'kit=%s\n' "$(_acq_kit_ref_absolute "$ref")"
@@ -3304,6 +3292,7 @@ acq_cli_kits_load() {
   # A record exists: it is authoritative for this sandbox. Reset both to reflect
   # exactly what was persisted (an empty record clears them).
   ACQ_CLI_KITS=()
+  ACQ_LOCAL_KITS=()
   local _extras="" line val
   while IFS= read -r line; do
     val=""
@@ -7760,6 +7749,7 @@ _acq_configure_show_current() {
   echo "acq: current configuration (${cfg}):" >&2
   echo "      default backend:    ${backend:-<auto-detect>}" >&2
   echo "      extra kits:         ${extras:-<none>}" >&2
+  echo "      local kit dirs:     $(_acq_config_read_field local_kit_dirs) (default: XDG config/acq/kits)" >&2
   echo "      scope GitHub token: ${scope:-no}" >&2
   echo "      provider creds:     ${bindings:-<none>}   (acq provider-credential ls)" >&2
   echo "      provider kit:       ${provider_kit:-$ACQ_PROVIDER_KIT_DEFAULT}   (acq kit-source ls)" >&2
@@ -7786,8 +7776,8 @@ _acq_configure_backend_pin() {
 # The kit selection is stored as a whitespace-separated list of the CHOSEN opt-in
 # kit NAMES (e.g. "openchamber paseo") under extra_kits:, not the fully-expanded
 # git refs — the ref is rebuilt from PATTERNS_KIT_REF at apply time so a later pin
-# bump moves configured kits forward automatically. A user's own custom refs (set
-# via ACQ_EXTRA_KITS) are layered separately and are not managed here.
+# bump moves configured kits forward automatically. Local kits use collection-
+# qualified names resolved from local_kit_dirs (ADR-0049).
 acq_configure() {
   _acq_configure_show_current
   _acq_configure_backend_pin
@@ -7801,7 +7791,8 @@ acq_configure() {
     return 0
   fi
 
-  local n="${#ACQ_OPTIN_KIT_NAMES[@]}"
+  _acq_extra_kit_catalog || return 1
+  local n="${#ACQ_PICKER_KIT_NAMES[@]}"
   if [ "$n" -eq 0 ]; then
     echo "acq: no opt-in kits are available to configure." >&2
     return 0
@@ -7824,8 +7815,8 @@ acq_configure() {
   done
   i=1
   while [ "$i" -le "$n" ]; do
-    name="${ACQ_OPTIN_KIT_NAMES[$((i-1))]}"
-    desc="${ACQ_OPTIN_KIT_DESCS[$((i-1))]}"
+    name="${ACQ_PICKER_KIT_NAMES[$((i-1))]}"
+    desc="${ACQ_PICKER_KIT_DESCS[$((i-1))]}"
     args+=("$name" "$desc")
     # Pre-check if this kit name appears in the configured extras (word match).
     case " $current_extras " in *" $name "*) defaults="${defaults:+$defaults,}$i" ;; esac
@@ -7852,13 +7843,13 @@ acq_configure() {
       ''|*[!0-9]*) continue ;;
     esac
     if [ "$idx" -ge 1 ] && [ "$idx" -le "$n" ]; then
-      name="${ACQ_OPTIN_KIT_NAMES[$((idx-1))]}"
+      name="${ACQ_PICKER_KIT_NAMES[$((idx-1))]}"
       selected_names="${selected_names:+$selected_names }$name"
     fi
   done
 
   # Persist the kit selection (empty removes the key).
-  _acq_config_write_field extra_kits "$selected_names"
+  _acq_config_write_field extra_kits "$selected_names" || return 1
 
   # GitHub-token-scoping default.
   local scope_current scope_default
@@ -7944,8 +7935,8 @@ maybe_first_run_configure() {
 # create_time_kit_picker — at `acq create`/`run` (fresh create only), offer the
 # opt-in kit picker PRE-POPULATED from the configured global defaults, so a user
 # can enable/disable a kit for THIS sandbox without changing the global default.
-# The selection is folded into ACQ_EXTRA_KITS for this invocation (as fully-
-# expanded refs), which flows through _build_kit_list and is persisted PER-SANDBOX
+# The selection is resolved into ACQ_EXTRA_KITS and ACQ_LOCAL_KITS for this
+# invocation, flows through _build_kit_list and is persisted PER-SANDBOX
 # by the existing acq_cli_kits_write path (ADR-0017) — reloaded on resume by
 # acq_cli_kits_load. No global config is written here (that is `acq configure`).
 #
@@ -7960,12 +7951,13 @@ create_time_kit_picker() {
   # Only prompt interactively; otherwise the configured defaults already applied.
   _acq_prompt_interactive || return 0
 
-  local n="${#ACQ_OPTIN_KIT_NAMES[@]}"
-  [ "$n" -gt 0 ] || return 0
-
   # Defaults = the configured global extra_kits (kit NAMES). An env-supplied
   # ACQ_EXTRA_KITS is authoritative and NOT re-prompted (env > interactive).
   [ -z "${ACQ_EXTRA_KITS_FROM_ENV:-}" ] || return 0
+
+  _acq_extra_kit_catalog || return 1
+  local n="${#ACQ_PICKER_KIT_NAMES[@]}"
+  [ "$n" -gt 0 ] || return 0
 
   local configured args=() defaults="" i name desc
   local locked_n="${#ACQ_KIT_NAMES[@]}"
@@ -7978,8 +7970,8 @@ create_time_kit_picker() {
   done
   i=1
   while [ "$i" -le "$n" ]; do
-    name="${ACQ_OPTIN_KIT_NAMES[$((i-1))]}"
-    desc="${ACQ_OPTIN_KIT_DESCS[$((i-1))]}"
+    name="${ACQ_PICKER_KIT_NAMES[$((i-1))]}"
+    desc="${ACQ_PICKER_KIT_DESCS[$((i-1))]}"
     args+=("$name" "$desc")
     case " $configured " in *" $name "*) defaults="${defaults:+$defaults,}$i" ;; esac
     i=$((i + 1))
@@ -7992,18 +7984,16 @@ create_time_kit_picker() {
   chosen="$_ACQ_PROMPT_SELECTION"
   [ "$chosen" = "CANCELLED" ] && return 0
 
-  # Map chosen indices → fully-expanded kit refs, and set ACQ_EXTRA_KITS for this
-  # invocation (replacing the configured-default application, which we override
-  # deliberately: the picker's result is authoritative for this create).
-  local refs="" idx
+  # Resolve the selected names through the same path as durable defaults.
+  local selected_names="" idx
   for idx in $chosen; do
     case "$idx" in ''|*[!0-9]*) continue ;; esac
     if [ "$idx" -ge 1 ] && [ "$idx" -le "$n" ]; then
-      name="${ACQ_OPTIN_KIT_NAMES[$((idx-1))]}"
-      refs="${refs:+$refs }$(_acq_optin_kit_ref "$name")"
+      name="${ACQ_PICKER_KIT_NAMES[$((idx-1))]}"
+      selected_names="${selected_names:+$selected_names }$name"
     fi
   done
-  ACQ_EXTRA_KITS="$refs"
-  acq_debug "create-picker: ACQ_EXTRA_KITS set to: $refs"
+  _acq_set_extra_kit_selection "$selected_names" || return 1
+  acq_debug "create-picker: extra kits selected: $selected_names"
   return 0
 }

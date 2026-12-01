@@ -400,6 +400,12 @@ per-sandbox GitHub-token-scoping prompt. Choices persist to
 ~/.config/acq/config.yaml and pre-populate the picker shown at `acq create`,
 where a single sandbox may deviate without changing the global default.
 
+Local personal/team/org kits appear as local/<collection>/<kit> toggles.
+Set local_kit_dirs in config.yaml to colon-separated absolute directories
+containing kit folders (each with spec.yaml). Spaces in paths are supported.
+Collection folder names must be unique. Default: ${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits.
+Discovery is automatic and does not execute kit content. Enable kits explicitly.
+
 Non-interactive (CI / piped) invocations make no changes and just print the
 current configuration. Set ACQ_NO_PROMPT=1 to force this behavior. The
 GitHub-token preference only pre-answers the existing scoping prompt; the
@@ -1658,7 +1664,7 @@ case "$subcommand" in
     # picker pre-populated with those defaults so THIS sandbox can deviate.
     create_agent=$(first_positional "$@")
     _acq_apply_configured_extra_kits || exit 1
-    create_time_kit_picker
+    create_time_kit_picker || exit 1
     _build_kit_list "$create_agent" || exit 1
     _acq_require_provider_selection || exit 1
     _acq_require_kit_refs || exit 1
@@ -1806,7 +1812,7 @@ case "$subcommand" in
         # for this create (persisted per-sandbox by the existing kit-record path).
         maybe_first_run_configure
         _acq_apply_configured_extra_kits || exit 1
-        create_time_kit_picker
+        create_time_kit_picker || exit 1
         _build_kit_list "$first" || exit 1
         _acq_require_provider_selection || exit 1
         _acq_require_kit_refs || exit 1
