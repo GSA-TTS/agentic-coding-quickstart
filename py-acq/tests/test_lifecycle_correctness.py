@@ -297,7 +297,16 @@ def test_concurrent_create_and_rm_are_serialized(monkeypatch, tmp_path, trusted_
     _env(monkeypatch, tmp_path, fresh=True, real_ancestors=True)
     monkeypatch.setenv("ACQ_MSB_BIN", f"{shlex.quote(sys.executable)} {shlex.quote(str(script))}")
     monkeypatch.setenv("SLOW_GATE", str(gate))
-    base = [sys.executable, "-m", "acq_py", "--backend", "msb"]
+    # Explicit synthetic preparation transport for this lock-serialization test;
+    # normal production selection remains refused, not implicitly installed.
+    fixture = (
+        "from acq_py import fresh_launch,msb_preparation; "
+        "fresh_launch.sdk_guest_preparation.run_preparation="
+        "lambda name,identity,recheck,target_home,target_id,**paths: "
+        "msb_preparation.run_preparation(name,identity,**paths); "
+        "from acq_py.cli import main; raise SystemExit(main())"
+    )
+    base = [sys.executable, "-c", fixture, "--backend", "msb"]
 
     create = subprocess.Popen(
         [*base, "create", "opencode", str(ws), "--name", "box", "--json"],

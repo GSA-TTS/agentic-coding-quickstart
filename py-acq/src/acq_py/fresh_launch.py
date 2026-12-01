@@ -35,6 +35,7 @@ from . import (
     msb,
     msb_preparation,
     provider_input,
+    sdk_guest_preparation,
     security,
     state,
 )
@@ -413,7 +414,20 @@ def existing_profile(name: str, record: dict) -> None:
 def terminal_refusal() -> msb.MsbError:
     return msb.MsbError(errors.UNSUPPORTED,
                         "this command is unsupported for the fresh plain OpenCode profile",
-                         "use plain acq run or attach without daemon/subcommand arguments; exec/shell also require fresh admission")
+                          "use plain acq run or attach without daemon/subcommand arguments; exec/shell also require fresh admission")
+
+
+class ForegroundTransportUnqualified(msb.MsbError):
+    """No evidenced interactive control handle: refuse before any host spawn."""
+
+
+def _acknowledge_foreground(name: str, workspace: str | None, env: list[str], recheck: Callable[[], None],
+                              *, json_mode: bool, ownership: LaunchOwnership,
+                              guest_command: list[str] | None = None, tty: bool | None = None,
+                              shell_env: bool = True) -> None:
+    raise ForegroundTransportUnqualified(errors.UNSUPPORTED,
+        "foreground SDK transport is unqualified; no harness or shell/exec launched",
+        "qualify identity-bound interactive STARTED/control/stdio ownership; CLI job inventory is not execution evidence")
 
 
 def require_session_backend() -> None:
@@ -671,10 +685,12 @@ def _prepare_locked(name: str) -> Iterator[tuple[Callable[[], None], str]]:
             raise _refuse("fresh preparation identity, bindings, mounts or CA changed")
 
     try:
-        result = msb_preparation.run_preparation(
+        result = sdk_guest_preparation.run_preparation(
             name, identity, node=msb_preparation.PROFILE_NODE, artifact=inputs.guest_artifact,
             provider_root=inputs.guest_root, global_dir=GLOBAL_CONFIG,
-            base_config=inputs.guest_base_config, ca_bundle=ca, usai=inputs.usai,
+            base_config=inputs.guest_base_config, ca_bundle=ca, usai=inputs.usai, recheck=recheck,
+            target_home=str(Path(before["storage"]["path"]).parent.parent),
+            target_id=before.get("id", ""),
         )
         recheck()
         require_current(result, identity)
@@ -739,7 +755,7 @@ def _launch_inventory(command: tuple[str, ...], name: str, deadline: float) -> l
         command, ["jobs", "--all", "--limit", str(msb_preparation.MAX_JOBS), "--format", "json", name], deadline))
 
 
-def _acknowledge_foreground(name: str, workspace: str | None, env: list[str], recheck: Callable[[], None],
+def _unqualified_cli_foreground(name: str, workspace: str | None, env: list[str], recheck: Callable[[], None],
                              *, json_mode: bool, ownership: LaunchOwnership,
                              guest_command: list[str] | None = None, tty: bool | None = None,
                              shell_env: bool = True) -> None:

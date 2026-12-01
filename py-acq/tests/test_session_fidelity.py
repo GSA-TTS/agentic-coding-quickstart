@@ -263,7 +263,17 @@ def _env_flags(argv: list[str]) -> dict[str, str]:
 
 
 def _acq(*argv: str) -> list[str]:
-    return [sys.executable, "-m", "acq_py", *argv]
+    # This module measures historical CLI terminal ownership with a synthetic
+    # backend; it is not evidence for production SDK foreground qualification.
+    fixture = (
+        "from acq_py import fresh_launch,msb_preparation; "
+        "fresh_launch._acknowledge_foreground=fresh_launch._unqualified_cli_foreground; "
+        "fresh_launch.sdk_guest_preparation.run_preparation="
+        "lambda name,identity,recheck,target_home,target_id,**paths: "
+        "msb_preparation.run_preparation(name,identity,**paths); "
+        "from acq_py.cli import main; raise SystemExit(main())"
+    )
+    return [sys.executable, "-c", fixture, *argv]
 
 
 def _run_in_pty(argv: list[str], *, interrupt_when=None, timeout: float = 30.0) -> tuple[int, bytes]:
@@ -322,7 +332,7 @@ def _read_ready(fd: int, wait: float) -> bytes:
 
 def _run_no_tty(argv: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-m", "acq_py", *argv],
+        _acq(*argv),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -743,7 +753,7 @@ def test_ctrl_c_in_a_shell_loop_stops_the_loop(session_profile, monkeypatch):
     monkeypatch.setenv("FAKE_MODE", "die-on-int")
     monkeypatch.setenv("FAKE_PY", sys.executable)
     script = (
-        'for i in 1 2; do "$FAKE_PY" -m acq_py --backend msb ' + shlex.join(command) + '; echo "after $?"; done; '
+        'for i in 1 2; do ' + shlex.join(_acq("--backend", "msb", *command)) + '; echo "after $?"; done; '
         "echo finished"
     )
 
