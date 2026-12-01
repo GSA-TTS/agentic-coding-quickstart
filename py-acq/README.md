@@ -3,7 +3,7 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-01"
 ---
 
 # acq-py — Python implementation of acq v1
@@ -163,7 +163,10 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   looping. See KNOWN_FAILURE_MODES §54.
 * `acq-py run AGENT PATH[:ro] [PATH[:ro]...] [--name N] [--image REF] [--json] [-- AGENT_ARGS...]` — create (if missing)
   then launch the agent in the foreground; `acq-py run NAME` re-attaches to an
-  existing sandbox by name.
+   existing sandbox by name. On MSB, either re-attach form resumes a stopped
+   guest under the lifecycle lock, using the same host-mount, credential-bind,
+   exec-readiness and guest-mount gates as `start`, before healing, checking
+   provider keys or reporting a running state. A failed resume does not launch.
 * Stale-sandbox check (ADR-0016, Bash `maybe_offer_bundle_refresh`): when `run`
   re-attaches, acq compares the kit bundle the sandbox recorded (read before
   the re-attach heal) with the pinned one. Exact-ref, local only: no network.
@@ -217,7 +220,10 @@ PYTHONPATH=py-acq/src python -m acq_py version --json
   (ADR-0056 §2). A backend listing that fails makes `ls` fail (`failure`);
   only a successful empty listing reports no sandboxes.
 * `acq-py stop NAME [--json]` and `acq-py rm NAME [--json]` — stop (state
-  preserved) or remove a sandbox and its record.
+   preserved) or remove a sandbox and its record. Both hold the sandbox's
+   lifecycle lock before backend checks and teardown, so neither interrupts an
+   in-flight create, restart or port publication. Stop retains the existing
+   teardown-before-backend-stop ordering, including when the backend stop fails.
 * `acq-py start NAME [--json]` and `acq-py restart NAME [--json]` (msb only) —
   resume a stopped sandbox (`restart` stops it first; a failed stop only warns),
   under the sandbox's lifecycle lock. `msb start` gets the sandbox's bound

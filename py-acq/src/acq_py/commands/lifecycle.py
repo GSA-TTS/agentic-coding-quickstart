@@ -727,14 +727,14 @@ def _reattach_workspace(
             f"recreate the sandbox with 'acq create', or remove it with 'acq rm {name}'",
             emit_json,
         )
-    gate = common._trusted_gate(record, backend, "run", name, emit_json)
-    if gate is not None:
-        return None, gate
     recorded = (record or {}).get("workspace")
     if recorded:
         overlap = common._recorded_workspaces_failure("run", record, emit_json)
         if overlap is not None:
             return None, overlap
+    gate = _reattach_ready(backend, name, record, emit_json)
+    if gate is not None:
+        return None, gate
     return (record, recorded or typed), None
 
 
@@ -1893,13 +1893,13 @@ def _by_name_locked(backend: str, target: str, emit_json: bool) -> tuple[dict | 
             f"create it with 'acq create', or remove it with 'acq rm {target}'",
             emit_json,
         )
-    gate = common._trusted_gate(record, backend, "run", target, emit_json)
-    if gate is not None:
-        return None, gate
     if record.get("workspace"):
         overlap = common._recorded_workspaces_failure("run", record, emit_json)
         if overlap is not None:
             return None, overlap
+    gate = _reattach_ready(backend, target, record, emit_json)
+    if gate is not None:
+        return None, gate
     pre_heal = kits.provenance_status(backend, target)  # before the heal records it current
     _heal_on_reattach(backend, target, record, None)
     return {**record, _PRE_HEAL: pre_heal}, None
@@ -2191,8 +2191,17 @@ def run_ls(emit_json: bool, backend: str) -> int:
 
 
 def run_stop(parsed, emit_json: bool, backend: str) -> int:
-    adapter = common._adapter(backend)
+    """Serialize existence checking and teardown/stop with every lifecycle mutation."""
     name = parsed.name
+    try:
+        with lock.sandbox_lock(backend, name):
+            return _stop_locked(name, emit_json, backend)
+    except lock.SandboxLockTimeout as exc:
+        return _lock_failure("stop", name, exc, emit_json)
+
+
+def _stop_locked(name: str, emit_json: bool, backend: str) -> int:
+    adapter = common._adapter(backend)
     if not adapter.exists(name):
         return common._operational_failure(
             "stop",
@@ -2420,28 +2429,9 @@ def _start_locked(command: str, name: str, emit_json: bool) -> int:
     record, exit_code = _start_record(command, name, emit_json)
     if exit_code is not None:
         return exit_code
-    try:
-        previous_bindings = set(msb.held_flags(name))
-        was_running = _resume(command, name, record)
-    except (*common._ADAPTER_ERRORS, security.SecurityException) as exc:
-        return common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
-    if not _wait_exec_ready("msb", name):
-        # Revoke any bindings this start added before boot: the guest probe never
-        # ran, and a later retry finds the sandbox already running.
-        failed = msb.rollback_start_bindings(name, previous_bindings) if not was_running else []
-        detail = f"; could not remove newly added bindings: {', '.join(failed)}" if failed else ""
-        return common._operational_failure(
-            command, errors.TIMEOUT,
-            f"sandbox '{name}' was started but did not become exec-ready, so its secrets and kits were not re-applied{detail}",
-            f"check msb logs, then retry 'acq {command} {name}'", emit_json,
-        )
-    gate = _start_trusted_gate(command, name, record, emit_json,
-                              previous_bindings if not was_running else None)
-    if gate is not None:
-        return gate
-    if not was_running:
-        # The bridge process died with the stopped guest; the route persisted (ADR-0021).
-        ssh_agent.start_bridge(name)
+    was_running, exit_code = _resume_ready(command, name, record, emit_json)
+    if exit_code is not None:
+        return exit_code
     try:
         with _store_reading(msb.MsbError, "nothing new was bound"):
             unbound = msb.reconcile_bindings(name) if was_running else []
@@ -2453,6 +2443,49 @@ def _start_locked(command: str, name: str, emit_json: bool) -> int:
     if applied is None:
         return exit_code if exit_code is not None else errors.EXIT_FAILURE
     return _finish_start(command, name, applied, unbound, was_running, emit_json)
+
+
+def _reattach_ready(backend: str, name: str, record: dict | None, emit_json: bool) -> int | None:
+    """Guarded MSB resume before any guest probe/heal; caller holds the lifecycle lock."""
+    if backend != "msb" or (record or {}).get("kits_unconfirmed"):
+        return common._trusted_gate(record, backend, "run", name, emit_json)
+    try:
+        with kits.recorded_provider_selection(backend, name):
+            _, exit_code = _resume_ready("run", name, record, emit_json)
+            return exit_code
+    except kits.ProviderSelectionError as exc:
+        return common._operational_failure(
+            "run", errors.VALIDATION_FAILED, str(exc),
+            f"recreate the sandbox with 'acq create --recreate {name}', or remove it with 'acq rm {name}'",
+            emit_json,
+        )
+
+
+def _resume_ready(command: str, name: str, record: dict | None, emit_json: bool) -> tuple[bool, int | None]:
+    """Shared start/reattach boot, readiness and trust gates, including binding rollback."""
+    try:
+        previous_bindings = set(msb.held_flags(name))
+        was_running = _resume(command, name, record)
+    except (*common._ADAPTER_ERRORS, security.SecurityException) as exc:
+        return False, common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
+    if not _wait_exec_ready("msb", name):
+        # Revoke any bindings this start added before boot: the guest probe never
+        # ran, and a later retry finds the sandbox already running.
+        failed = msb.rollback_start_bindings(name, previous_bindings) if not was_running else []
+        detail = f"; could not remove newly added bindings: {', '.join(failed)}" if failed else ""
+        return was_running, common._operational_failure(
+            command, errors.TIMEOUT,
+            f"sandbox '{name}' was started but did not become exec-ready, so its secrets and kits were not re-applied{detail}",
+            f"check msb logs, then retry 'acq {command} {name}'", emit_json,
+        )
+    gate = _start_trusted_gate(command, name, record, emit_json,
+                              previous_bindings if not was_running else None)
+    if gate is not None:
+        return was_running, gate
+    if not was_running:
+        # The bridge process died with the stopped guest; the route persisted (ADR-0021).
+        ssh_agent.start_bridge(name)
+    return was_running, None
 
 
 def _start_trusted_gate(
