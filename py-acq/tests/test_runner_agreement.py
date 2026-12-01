@@ -15,6 +15,7 @@ The probes are not part of the corpus: some of them must fail.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -138,3 +139,33 @@ def test_the_pytest_engine_gives_the_expected_verdicts(runner_tmpdir, tmp_path):
 )
 def test_the_bash_runner_gives_the_expected_verdicts(runner_tmpdir):
     assert _bash_verdicts() == EXPECTED
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or not (shutil.which("bash") and shutil.which("jq") and shutil.which("timeout")),
+    reason="the Bash runner needs bash, jq and timeout",
+)
+def test_same_basename_vectors_have_fresh_redirected_state(tmp_path, monkeypatch):
+    corpus = tmp_path / "vectors"
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setenv("TMPDIR", str(scratch))
+    for section, action in (("a", "[p.write_text('first') for p in paths]"),
+                            ("b", "assert not any(p.exists() for p in paths)")):
+        folder = corpus / section
+        folder.mkdir(parents=True)
+        code = ("import os; from pathlib import Path; "
+                "roots=['HOME','XDG_CONFIG_HOME','XDG_DATA_HOME','XDG_STATE_HOME','XDG_CACHE_HOME']; "
+                "paths=[Path(os.environ[root])/'sentinel' for root in roots]; "
+                "[p.parent.mkdir(parents=True, exist_ok=True) for p in paths]; " + action)
+        vector = {"schema": 1, "id": f"{section}/same", "oracle": "isolation", "tier": 1,
+                  "invoke": {"argv": ["{python}", "-c", code], "env": {}}, "expect": {"exit": 0},
+                  "isolation": {"offline": True}, "backend": None, "platform": "any"}
+        (folder / "same.json").write_text(json.dumps(vector))
+    result = subprocess.run(
+        ["bash", str(REPO_ROOT / "scripts/run-vectors"), "--python", sys.executable,
+         "--vectors", str(corpus)], capture_output=True, text=True, timeout=30,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "2 passed, 0 failed, 0 skipped" in result.stdout
+    assert not list(scratch.iterdir()), "runner scratch must be cleaned up"

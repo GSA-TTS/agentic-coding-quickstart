@@ -409,7 +409,7 @@ trap 'rm -rf "$tmp_root"' EXIT
 
 pass=0 fail=0 skip=0
 for vecfile in "${vector_files[@]}"; do
-  outdir="$tmp_root/$(basename "$vecfile" .json)-$$"
+  outdir="$(mktemp -d "$tmp_root/vector.XXXXXX")"
   mkdir -p "$outdir/redirect"
   result="$(_run_vector "$vecfile" "$outdir")" && rc=0 || rc=$?
 

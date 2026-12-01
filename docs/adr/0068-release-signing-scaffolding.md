@@ -16,6 +16,13 @@ supersedes: []
 Accepted on 2026-11-11: the project lead chose secret-gated signing scaffolding
 that upstream can switch on, as recorded here.
 
+**Current implementation boundary:** the publication wiring described below is
+not active. Stable Bash jobs in `release.yml` do not call the Python builder;
+`build-assets.yml` produces four nonpublishing fixture archives with an inactive
+optional signing scaffold. A real Python preview publisher needs separate
+approval; see [release gate setup](../howto/release-gate-setup.md). The accepted
+signing design is not evidence of integrated Python publication.
+
 ## Context and Problem Statement
 
 ADR-0060 supplies checksums, pinned runtimes and GitHub artifact attestations.

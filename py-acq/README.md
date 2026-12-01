@@ -592,13 +592,16 @@ release automation. `scripts/stage-posix-runtime` and
 notices. `scripts/assemble-release` adds source, launchers, backend files and the
 wheelhouse, and bakes the version and source revision into `_build_info.py`.
 
-`.github/workflows/build-assets.yml` builds all five archives, generates
-`provenance.json` and `SHA256SUMS`, and verifies offline installs on Linux,
-macOS and Windows. On pull requests and `workflow_dispatch` it runs as a dry
-run (uploading workflow artifacts only); `.github/workflows/release.yml` calls
-it at the release tag (`sign: true`), runs secret-gated signing, attests every
-file in `dist`, and publishes the complete asset set to the GitHub Release
-(ADR-0068).
+`.github/workflows/build-assets.yml` builds four nonpublishing fixture archives,
+wheelhouses, `provenance.json` and `SHA256SUMS`, and verifies offline installs
+on Linux and Windows (macOS arm64 on dispatched or reusable workflow runs).
+It uploads workflow artifacts only; the package-version-plus-`rc.0` identity
+is not a publishable Python RC. Stable Bash jobs in
+`.github/workflows/release.yml` do not call the Python builder, and there is no
+integrated Python signing/publication path through that workflow. The optional
+signing scaffold remains inactive. Real preview publication requires separate
+maintainer approval of source, bytes, signing and native evidence; see
+[release gate setup](../docs/howto/release-gate-setup.md).
 
 **Patch cadence (PROPOSAL — pending developer decision, not yet settled):**
 re-verify and re-pin the managed runtime and dependency wheelhouse on the

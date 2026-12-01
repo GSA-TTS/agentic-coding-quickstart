@@ -47,6 +47,16 @@ on:
     paths:
       - .github/workflows/build-assets.yml
       - installer/**
+      - acq
+      - acq.cmd
+      - acq.ps1
+      - acq-python
+      - acq-python.cmd
+      - acq-python.ps1
+      - acq.backends/**
+      - LICENSE
+      - README.md
+      - package.json
       - install.sh
       - install.ps1
       - scripts/assemble-release
@@ -55,7 +65,8 @@ on:
       - scripts/stage-posix-runtime
       - scripts/stage-windows-runtime
       - scripts/provider-input-validator-requirements-*.txt
-      - py-acq/src/acq_py/version_info.py
+      - py-acq/src/**
+      - py-acq/tests/test_build_asset_triggers.py
 
 concurrency:
   group: build-assets-${{ github.ref }}
@@ -153,7 +164,8 @@ jobs:
           curl --proto '=https' --tlsv1.2 --fail --location --silent --show-error "$RUNTIME_URL" -o runtime.archive
           # The matching stage script verifies the pinned digest before extraction.
           # Nonpublished qualification fixture identity, not a release/tag claim.
-          export ACQ_BUILD_VERSION="$(python3 -I -c 'import json; print(json.load(open("package.json"))["version"] + "-rc.0")')"
+          ACQ_BUILD_VERSION="$(python3 -I -c 'import json; print(json.load(open("package.json"))["version"] + "-rc.0")')"
+          export ACQ_BUILD_VERSION
           scripts/assemble-release "$PLATFORM" runtime.archive "$RUNTIME_SHA256" wheelhouse dist --stage release-tree
       # Secrets are scoped to signing steps, never PR build steps.
       - name: Check optional Windows credentials
