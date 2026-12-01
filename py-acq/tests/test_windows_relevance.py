@@ -94,6 +94,8 @@ NOT_INPUTS = {
     "scripts/validate-git-executable-modes",
     # the rest of the bats suite, which the Windows jobs do not run
     "test/bats/",
+    # the Bash-only secret-terminal PTY harness driven by test/bats/47-secret-terminal.bats
+    "test/secret-terminal.py",
     # scripts no Windows job or test runs, sources or reads
     "scripts/bats-shard", "scripts/bats_timing_core.py", "scripts/bats_timing_render.py",
     "scripts/diagnose-host-egress-diff", "scripts/diagnose-tls-intercept",
