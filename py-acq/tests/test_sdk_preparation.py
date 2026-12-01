@@ -151,6 +151,88 @@ def test_fast_output_real_shaped_bytes_and_fixed_invocation():
     asyncio.run(scenario())
 
 
+def test_context_connects_with_ping_without_start_or_name_reconnect(monkeypatch):
+    async def scenario():
+        sandbox = Sandbox(Handle([started(), output(), exited()]))
+        sandbox.name, sandbox.id = "test-vm", "native-instance"
+        observed = []
+
+        async def get(name):
+            observed.append(("get", name))
+            return sandbox
+
+        async def ping():
+            observed.append(("ping",))
+
+        sandbox.ping = ping
+        loaded = SimpleNamespace(config=SimpleNamespace(home="/trusted/msb"),
+            context=SimpleNamespace(sandboxes=SimpleNamespace(get=get)))
+        monkeypatch.setattr(sdk, "require_loaded_context", lambda value: None)
+        result = await sdk.prepare_context(loaded, "test-vm", IDENTITY,
+            target_home="/trusted/msb", target_id="native-instance",
+            recheck=lambda: observed.append(("recheck",)), state=sdk.CleanupState(),
+            **PATHS, env={}, timeout=0.5)
+        assert result.identity == IDENTITY
+        assert observed == [("recheck",), ("get", "test-vm"), ("ping",),
+                            ("recheck",), ("recheck",)]
+        assert len(sandbox.calls) == 1
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("failure", ["SandboxNotRunningError", "SandboxReplacedError"])
+def test_context_stopped_or_replaced_never_dispatches_or_reconnects(monkeypatch, failure):
+    async def scenario():
+        sandbox = Sandbox(Handle([]))
+        sandbox.name, sandbox.id = "test-vm", "native-id"
+        calls = []
+
+        async def get(name):
+            calls.append(name)
+            return sandbox
+
+        async def ping():
+            raise type(failure, (Exception,), {})("private-native-diagnostic")
+
+        sandbox.ping = ping
+        loaded = SimpleNamespace(config=SimpleNamespace(home="/trusted/msb"),
+            context=SimpleNamespace(sandboxes=SimpleNamespace(get=get)))
+        monkeypatch.setattr(sdk, "require_loaded_context", lambda value: None)
+        disposition = sdk.CleanupState()
+        with pytest.raises(sdk.TransportError) as caught:
+            await sdk.prepare_context(loaded, "test-vm", IDENTITY, recheck=lambda: None,
+                target_home="/trusted/msb", target_id="native-id",
+                state=disposition, **PATHS, env={}, timeout=0.5)
+        assert calls == ["test-vm"] and sandbox.calls == []
+        assert not disposition.dispatched
+        assert "diagnostic" not in str(caught.value)
+        if failure == "SandboxReplacedError":
+            assert isinstance(caught.value, sdk.ChangedInstance)
+            assert disposition.uncertain
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("home,native_id", [("/other/msb", "native-instance"),
+                                         ("/trusted/msb", "replacement"),
+                                         ("/trusted/msb", "")])
+def test_context_refuses_home_or_native_identity_mismatch(monkeypatch, home, native_id):
+    async def scenario():
+        sandbox = Sandbox(Handle([]))
+        sandbox.name, sandbox.id = "test-vm", "native-instance"
+
+        async def get(name):
+            return sandbox
+
+        loaded = SimpleNamespace(config=SimpleNamespace(home="/trusted/msb"),
+            context=SimpleNamespace(sandboxes=SimpleNamespace(get=get)))
+        monkeypatch.setattr(sdk, "require_loaded_context", lambda value: None)
+        disposition = sdk.CleanupState()
+        with pytest.raises(sdk.ChangedInstance):
+            await sdk.prepare_context(loaded, "test-vm", IDENTITY, recheck=lambda: None,
+                target_home=home, target_id=native_id, state=disposition, **PATHS, env={})
+        assert disposition.uncertain and not sandbox.calls
+    asyncio.run(scenario())
+
+
 @pytest.mark.parametrize("events", [
     [output(), started(), exited()],
     [exited(), started(), exited()],
@@ -427,11 +509,11 @@ def test_loader_is_lazy_version_pinned_and_does_not_resolve_sandbox(monkeypatch)
         return SimpleNamespace(Stdin=Stdin, ExecEventType=Kind)
 
     monkeypatch.setattr(sdk.importlib, "import_module", load)
-    monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.7.16")
+    monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.2")
     assert sdk._sdk_types() == (Stdin, Kind)
     assert imports == ["microsandbox"]
     monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.1")
-    with pytest.raises(sdk.TransportError, match="0.7.16"):
+    with pytest.raises(sdk.TransportError, match="0.8.2"):
         sdk._sdk_types()
 
 
@@ -439,7 +521,7 @@ def test_installed_sdk_types_with_fake_execution(monkeypatch):
     """Optional real native-package seam, never a native VM execution test."""
     monkeypatch.undo()
     package = pytest.importorskip("microsandbox")
-    if sdk.importlib.metadata.version("microsandbox") != "0.7.16":
+    if sdk.importlib.metadata.version("microsandbox") != "0.8.2":
         pytest.skip("requires the pinned isolated SDK installation")
 
     async def scenario():

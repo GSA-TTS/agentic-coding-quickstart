@@ -77,6 +77,53 @@ def _refuse() -> NoReturn:
     )
 
 
+def managed_policy_path() -> Path:
+    """Fixed native policy location; never selected by caller/environment."""
+    if sys.platform == "linux":
+        return Path("/etc/microsandbox/managed.json")
+    if sys.platform == "darwin":
+        return Path("/Library/Application Support/microsandbox/managed.json")
+    _refuse()
+
+
+def require_no_managed_policy() -> None:
+    """No resolved-home accessor exists: refuse any policy, even empty JSON.
+
+    Caller must exclude administrator policy changes for the context lifetime.
+    Absence is not a security boundary against a privileged concurrent writer.
+    """
+    path = managed_policy_path()
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        # A dangling ancestor symlink must not turn policy into apparent absence.
+        for parent in path.parents:
+            try:
+                if stat.S_ISLNK(parent.lstat().st_mode):
+                    _refuse()
+            except FileNotFoundError:
+                continue
+        return
+    _refuse()
+
+
+def require_loaded_context(loaded: LoadedSDKContext) -> None:
+    """Execution accepts only this process's verified loader handle."""
+    with _LOCK:
+        if _LOADED is None or loaded is not _LOADED:
+            _refuse()
+        require_no_managed_policy()
+
+
+def loaded_context() -> LoadedSDKContext:
+    """No resolver or production selection: absent private initialization refuses."""
+    with _LOCK:
+        if _LOADED is None:
+            _refuse()
+        require_loaded_context(_LOADED)
+        return _LOADED
+
+
 def _json(raw: bytes) -> object:
     def pairs(items):
         result = {}
@@ -374,12 +421,14 @@ def load_private_sdk_context(config: SDKContextRuntimeConfig) -> LoadedSDKContex
                 _refuse()
             if any(_is_sdk_module_name(n) for n in sys.modules):
                 _refuse()
+            require_no_managed_policy()
             root, files = _payload(config)
             _environment(config, root, files)
             _metadata(root)
             # Plain path insertion deliberately does not execute site .pth files.
             sdk, core = _import_private(root, files)
             context = _select_context(sdk, config)
+            require_no_managed_policy()
             _origins(root, files)
             _LOADED = LoadedSDKContext(config, sdk, core, context)
             return _LOADED

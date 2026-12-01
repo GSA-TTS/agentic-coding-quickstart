@@ -162,6 +162,15 @@ def refused(config):
         runtime.load_private_sdk_context(config)
 
 
+def test_machine_policy_refuses_before_import_even_when_empty(private, tmp_path, monkeypatch):
+    policy = tmp_path / "managed.json"
+    policy.write_text("{}")
+    monkeypatch.setattr(runtime, "managed_policy_path", lambda: policy)
+    refused(private)
+    assert "microsandbox" not in sys.modules
+    assert list(Path(private.home).iterdir()) == []
+
+
 def test_fake_load_is_idempotent_local_context_and_does_not_mutate_environment_or_home(private):
     before = dict(os.environ)
     loaded = runtime.load_private_sdk_context(private)
