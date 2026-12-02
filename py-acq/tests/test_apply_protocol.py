@@ -169,6 +169,26 @@ def test_a_run_resume_promotes_what_it_delivered_after_readiness(monkeypatch, tm
     assert _status() == "applied"
 
 
+@pytest.mark.parametrize("verb", ["start", "run"])
+def test_legacy_dotted_name_resumes_with_a_global_credential(monkeypatch, tmp_path, capsys, verb):
+    _env(monkeypatch, tmp_path)
+    catalog = tmp_path / "msb-home" / ".microsandbox" / "catalog.json"
+    catalog.parent.mkdir(parents=True, exist_ok=True)
+    catalog.write_text(json.dumps({"legacy.box": "stopped"}), encoding="utf-8")
+    state.record_write("msb", "legacy.box", workspace=str(tmp_path / "ws"), agent="shell")
+    path = msb.held_path("legacy.box")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    binding = {"service": "usai", "host": "api.gsa.usai.gov", "scope": "global"}
+    path.write_text(json.dumps({"schema": 1, "sandbox": "legacy.box", "complete": True,
+                                "services": [], "bindings": {"USAI_API_KEY": binding}}), encoding="utf-8")
+    assert msb.held_read("legacy.box").instance is None
+    assert secretstore.resolve("usai", "legacy.box") is not None
+    rc, doc, _out, err = _acq(capsys, verb, "legacy.box", "--json")
+    assert rc == 0, (doc, err)
+    assert _status("legacy.box") == "applied"
+    assert _apply("legacy.box")["source"] == "global"
+
+
 def test_starting_an_already_running_sandbox_promotes_nothing(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     _create(capsys, tmp_path)

@@ -1596,7 +1596,10 @@ def _stored_value_source(service: str, sandbox: str | None) -> tuple[str, str | 
     repairing anything while reading.
     """
     for scope in ([sandbox] if sandbox else []) + [None]:
-        key = secretstore.key_for(service, scope)
+        try:
+            key = secretstore.key_for(service, scope)
+        except secretstore.SecretStoreError:
+            continue  # Legacy sandbox names may not form a valid scoped store key.
         if secretstore.get(key, repair=False):
             return ("sandbox", scope, key) if scope else ("global", None, key)
     return None
