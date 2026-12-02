@@ -1,8 +1,9 @@
 """Frozen publisher CLI contracts; all rc.0 data here is fixture-only."""
 
-import json
 import hashlib
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +36,25 @@ def fixture_dist(tmp_path):
         f'{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}\n'
         for name in sorted(names)))
     return dist
+
+
+def npm_fixture_env(tmp_path, home):
+    """Return the minimal tool path npm needs to run package lifecycle scripts."""
+    resolved = {name: shutil.which(name) for name in ('sh', 'node', 'npm', 'git')}
+    assert all(resolved.values()), 'npm fixture requires sh, node, npm, and git'
+    tools = {name: Path(path) for name, path in resolved.items()}
+    return {
+        'HOME': str(home),
+        'PATH': os.pathsep.join(dict.fromkeys(str(path.parent) for path in tools.values())),
+        'npm_config_cache': str(tmp_path / 'npm-cache'),
+    }, tools
+
+
+def npm_install(prefix, package, env):
+    return subprocess.run([
+        'npm', 'install', '--global', '--prefix', str(prefix), '--ignore-scripts=false',
+        '--no-audit', '--no-fund', package,
+    ], env=env, capture_output=True, text=True, timeout=90)
 
 
 def test_freeze_and_verify_fixture_bytes_without_publishing(tmp_path):
@@ -343,7 +363,6 @@ def test_candidate_symlink_mutation_rejected_before_execution(tmp_path):
 
 
 def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
-    import shutil
     from test_install import _make_release
     release = _make_release(tmp_path / 'build')
     import tarfile
@@ -379,14 +398,18 @@ def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     (stable / 'acq').write_text('Bash preserved')
     home = tmp_path / 'home'
     home.mkdir()
-    env = {**os.environ, 'HOME': str(home), 'npm_config_cache': str(tmp_path / 'npm-cache')}
-    for name in list(env):
-        if name.startswith('ACQ_INSTALL_') or name.startswith('XDG_'):
-            env.pop(name)
+    env, tools = npm_fixture_env(tmp_path, home)
+    assert Path(shutil.which('sh', path=env['PATH'])) == tools['sh']
+    without_sh = tmp_path / 'without-sh-bin'
+    without_sh.mkdir()
+    for name in ('node', 'npm'):
+        (without_sh / name).symlink_to(tools[name])
+    failed = npm_install(tmp_path / 'without-sh', f'file:{repo}',
+                         {**env, 'PATH': str(without_sh)})
+    assert failed.returncode != 0
+    assert 'spawn sh ENOENT' in failed.stderr
     for prefix in (tmp_path / 'preview-one', tmp_path / 'preview-two'):
-        result = subprocess.run(['npm', 'install', '--global', '--prefix', str(prefix),
-            '--ignore-scripts=false', '--no-audit', '--no-fund', f'git+file://{repo}#{sha}'], env=env,
-            capture_output=True, text=True, timeout=90)
+        result = npm_install(prefix, f'git+file://{repo}#{sha}', env)
         assert result.returncode == 0, result.stderr
         launch = subprocess.run([str(prefix / 'bin/acq-python')], capture_output=True, text=True)
         assert launch.returncode == 0, launch.stderr
