@@ -26,7 +26,10 @@ OPEN_RE = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)\\?([A-Za-z_][A-Za-z0-9_]*)\1")
 SUBST_RE = re.compile(r"(?<!\$\()\$\((?!\()|<\(|>\(")
 QUOTED_RE = re.compile(r"'[^']*'|\"(?:[^\"\\$]|\\.|\$(?!\())*\"")
 ARITH_RE = re.compile(r"\$\(\(.*?\)\)|(?<![$<>])\(\([^()]*\)\)")
-CASE_HEAD_RE = re.compile(r"^\s*\(?[^()\s$`'\"]+(\|[^()\s$`'\"]+)*\)")
+# Keep the separator out of each token: a truncated alternatives list otherwise
+# has exponentially many possible partitions while searching for the closing ).
+CASE_TOKEN = r"(?:\\.|[^()|\\\s$`'\"])+"
+CASE_HEAD_RE = re.compile(r"^\s*\(?" + CASE_TOKEN + r"(?:\|" + CASE_TOKEN + r")*\)")
 FUNC_HEAD_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_:.-]*\s*\(\)")
 
 

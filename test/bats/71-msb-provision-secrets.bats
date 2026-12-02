@@ -405,6 +405,9 @@ LIST
     . "$1/acq.backends/msb.sh"
     acq_secret_resolve() { printf "%s\n" sentinel; }
     _acq_msb_refeed_eligible() { return 0; }
+    # Endpoints resolve per target now: give every sandbox the same mapping.
+    _acq_msb_service_binding() { printf "%s\t%s\n" API_KEY api.example.gov; }
+    _acq_msb_binding_ok() { return 0; }
     _acq_msb_cli() {
       printf "%s\n" "$*" >> "$CALLS"
       case "$*" in
@@ -414,11 +417,11 @@ LIST
         *) return 1 ;;
       esac
     }
-    applied=$(_acq_msb_secret_refeed custom "" API_KEY api.example.gov)
+    applied=$(_acq_msb_secret_refeed custom "")
     _acq_msb_secret_set_guidance custom API_KEY api.example.gov "$applied"
     [ "$applied" = 2 ] || exit 1
     # A named, stopped sandbox is bound too: msb accepts a new secret there.
-    [ "$(_acq_msb_secret_refeed custom idle API_KEY api.example.gov)" = 1 ]
+    [ "$(_acq_msb_secret_refeed custom idle)" = 1 ]
   ' _ "$REPO_ROOT"
   assert_success
   assert_regex "$output" 'Applied to 2 sandbox'
