@@ -19,7 +19,7 @@ related_files:
   - py-acq/src/acq_py/commands/creds.py
   - py-acq/src/acq_py/commands/lifecycle.py
   - py-acq/src/acq_py/sbx.py
-  - docs/adr/0041m-configuration-and-state-migration-behavior.md
+  - docs/adr/0059-configuration-and-state-migration-behavior.md
 ---
 
 # ADR-0076: Use opaque credential revisions and per-instance applied-binding records
@@ -391,8 +391,8 @@ and re-run. Record commands, exits and assertions proving the relevant operation
 
 ## Links
 
-- [State migration contract](0041m-configuration-and-state-migration-behavior.md)
-- [Backend adapter contract](0040m-backend-adapter-capability-contract.md)
+- [State migration contract](0059-configuration-and-state-migration-behavior.md)
+- [Backend adapter contract](0058-backend-adapter-capability-contract.md)
 - [Python implementation guide](../../py-acq/README.md)
 - Requirements: GSA-TTS/agentic-coding-quickstart#695, wz-gsa's 2026-11-20 17:08 UTC comment.
 - Integration: GSA-TTS/agentic-coding-quickstart#697; stopped exec/shell: GSA-TTS/agentic-coding-quickstart#723.
