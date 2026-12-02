@@ -550,7 +550,11 @@ def test_start_on_a_running_sandbox_waits_for_a_global_secret_change_before_bind
         rc, doc, _out, _err = _acq(capsys, "start", "box", "--json")
     assert rc == 1 and doc["error"]["code"] == errors.TIMEOUT, doc
     assert "secret-store lock" in doc["error"]["message"]
-    assert "nothing new was bound" in doc["error"]["remediation"]
+    # _resume_ready takes the same shared store lock now, before it can decide
+    # that the already-running guest needs no msb start.  Therefore this lock
+    # timeout correctly reports that no start occurred, rather than the later
+    # reconcile-specific outcome.
+    assert "nothing was started" in doc["error"]["remediation"]
     assert called == []
     assert "start" not in _verbs(children)  # it was running: no msb start either
 
