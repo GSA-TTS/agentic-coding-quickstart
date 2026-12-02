@@ -72,6 +72,7 @@ def npm_debug_tail(tmp_path, prefix=None, env=None):
 def npm_install(prefix, package, env):
     return subprocess.run([
         'npm', 'install', '--global', '--prefix', str(prefix), '--ignore-scripts=false',
+        '--install-links=true',
         '--no-audit', '--no-fund', package,
     ], env=env, capture_output=True, text=True, timeout=90)
 
@@ -205,8 +206,29 @@ def test_npm_guard_refuses_existing_stable_prefix_before_invoking_npm(tmp_path):
     assert {p.name for p in prefix.iterdir()} == {'acq'}
 
 
+def test_npm_guard_copies_git_preparation_package_instead_of_linking_cache(tmp_path):
+    tools = tmp_path / 'tools'
+    tools.mkdir()
+    npm = tools / 'npm'
+    npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+    npm.chmod(0o755)
+    prefix = tmp_path / 'preview'
+    sha = 'a' * 40
+    result = subprocess.run([
+        shutil.which('node'), str(ROOT / 'scripts/preview-npm-install.cjs'), str(prefix), sha,
+    ], env={'PATH': str(tools)}, capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines() == [
+        'install', '--global', '--ignore-scripts=false', '--prefix', str(prefix),
+        '--install-links=true',
+        f'git+https://github.com/GSA-TTS/agentic-coding-quickstart.git#{sha}',
+    ]
+    assert prefix.is_dir()
+
+
 def test_workflow_embedded_python_compiles_and_explicit_version_reaches_builder():
     import re
+
     import yaml
     text = (ROOT / '.github/workflows/build-assets.yml').read_text()
     for block in re.findall(r"<<'PY'\n(.*?)\n          PY", text, re.S):
@@ -221,6 +243,7 @@ def test_workflow_embedded_python_compiles_and_explicit_version_reaches_builder(
 def test_real_rc_authorization_checks_every_binding(tmp_path, monkeypatch, mutation):
     from datetime import UTC, datetime
     from types import SimpleNamespace
+
     from scripts import preview_publish_gate as gate
     dist = fixture_dist(tmp_path)
     prov = json.loads((dist / 'provenance.json').read_text())
@@ -274,9 +297,10 @@ def test_real_rc_authorization_checks_every_binding(tmp_path, monkeypatch, mutat
 
 def test_green_tier3_for_other_bytes_is_refused(monkeypatch):
     from types import SimpleNamespace
-    from scripts.preview_publish_gate import validate_tier3
-    from qualification import gate, ledger
+
     import scripts.preview_publish_gate as publish_gate
+    from qualification import gate, ledger
+    from scripts.preview_publish_gate import validate_tier3
     monkeypatch.setattr(publish_gate.subprocess, 'check_output', lambda *a, **kw: b'source archive')
     monkeypatch.setattr(publish_gate, 'validate_candidate_runs', lambda *a: None)
     entry = SimpleNamespace(backend_version='0.7.7', transcript_sha256='c' * 64,
@@ -299,6 +323,7 @@ def test_green_tier3_for_other_bytes_is_refused(monkeypatch):
 def test_candidate_recorder_and_verifier_share_exact_harness_transcript(tmp_path, monkeypatch):
     import tarfile
     from types import SimpleNamespace
+
     from scripts import preview_candidate
     from scripts.preview_publish_gate import validate_candidate_runs
     dist = fixture_dist(tmp_path)
@@ -358,6 +383,7 @@ def test_candidate_parser_preserves_operation_flags_after_separator(monkeypatch)
 
 def test_candidate_symlink_mutation_rejected_before_execution(tmp_path):
     import tarfile
+
     from scripts.preview_candidate import installed_matches
     root = tmp_path / 'root'
     binary = root / 'py-acq/runtime/bin/python3.14'
@@ -430,6 +456,9 @@ def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     for prefix in (tmp_path / 'preview-one', tmp_path / 'preview-two'):
         result = npm_install(prefix, f'git+file://{repo}#{sha}', env)
         assert result.returncode == 0, result.stderr + npm_debug_tail(tmp_path, prefix, env)
+        package_dir = prefix / 'lib/node_modules/@gsa-tts/agentic-coding-quickstart'
+        assert package_dir.is_dir()
+        assert not package_dir.is_symlink(), 'installed package must outlive npm cache cleanup'
         launch = subprocess.run([str(prefix / 'bin/acq-python')], capture_output=True, text=True)
         assert launch.returncode == 0, launch.stderr
         assert launch.stdout.strip() == 'acq-python test launcher'
