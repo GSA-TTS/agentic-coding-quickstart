@@ -6,7 +6,15 @@ tier: 2
 last_updated: "2026-12-01"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "howto", "sandbox"]
-related_files: ["docs/BACKEND_GUIDE.md", "docs/CONCEPTS.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md"]
+related_files:
+  [
+    "docs/BACKEND_GUIDE.md",
+    "docs/CONCEPTS.md",
+    "docs/howto/msb.md",
+    "docs/howto/sbx.md",
+    "docs/adr/0010-acq-pluggable-backends.md",
+    "docs/adr/0011-msb-backend-and-neutral-kits.md",
+  ]
 load_priority: "on-demand"
 review_cycle: "quarterly"
 ---
@@ -27,10 +35,10 @@ review_cycle: "quarterly"
 `acq` runs the same commands on either backend; you only choose the backend
 once (install one, and it auto-detects). Pick the one that fits your environment:
 
-| Backend | Install | Fits when |
-|---------|---------|-----------|
+| Backend | Install                                     | Fits when                                                  |
+| ------- | ------------------------------------------- | ---------------------------------------------------------- |
 | **msb** | `brew install GSA-TTS/tap/microsandbox-acq` | You want a FOSS microVM runtime, no Docker seat, snapshots |
-| **sbx** | `brew install docker/tap/sbx && sbx login` | You have Docker and want the commercial product |
+| **sbx** | `brew install docker/tap/sbx && sbx login`  | You have Docker and want the commercial product            |
 
 See [docs/BACKEND_GUIDE.md](../BACKEND_GUIDE.md) for a full comparison. `acq`
 auto-detects an installed backend (msb preferred when both are present); persist
@@ -719,48 +727,6 @@ acq configure
   `ACQ_NO_PROMPT=1` to force that. See
   [ADR-0031](../adr/0031-interactive-acq-configure.md).
 
-### Local personal, team, and organization kits
-
-Keep your kit repositories where they are and add a `local_kit_dirs` scalar to
-`${XDG_CONFIG_HOME:-$HOME/.config}/acq/config.yaml`. Separate multiple absolute
-paths with colons (spaces within a path are supported):
-
-```yaml
-local_kit_dirs: /path/to/personal-kits:/path/to/org-kits:/path/to/team-kits
-```
-
-Each directory is a collection whose immediate child kit folders contain
-`spec.yaml`. For example, `/path/to/personal-kits/aliases/spec.yaml` appears as
-**`local/personal-kits/aliases`** in `acq configure`. Collection folder names must
-be unique, so an `aliases` kit in each collection has its own toggle. Collection
-and kit names begin with an ASCII letter or digit and otherwise use letters,
-digits, dots, underscores, or hyphens. Paths cannot contain colons or control
-characters. Kit directories may be symlinks.
-
-Without this setting, acq looks in `${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`.
-Discovery runs automatically when the picker opens, reads no kit commands, and
-does not enable newly discovered kits. There is no helper command or environment
-variable to run. Enable the desired toggles and press Enter to save their names
-in `extra_kits`. The create-time picker uses the same collections and defaults;
-`ACQ_EXTRA_KITS` still takes precedence over saved selections.
-
-For collections larger than the terminal, the picker scrolls to keep the cursor
-visible and shows the visible row range in its header. Selections remain checked
-when they scroll offscreen. Use Up/Down to navigate and Space to toggle.
-
-Point each path at the directory **directly containing kit folders**, such as a
-repository's `kits/` subdirectory when necessary. Missing saved kits remain in the
-panel as unavailable so they can be deselected; applying one reports an error.
-Existing sandboxes retain their recorded absolute kit paths when global settings
-change. Local kit contents are read from disk, not snapshotted, and must remain
-available on the host. See [ADR-0049](../adr/0049-local-kit-configure-toggles.md).
-
-If you created a sandbox with the initial local-kits POC, recreate it after this
-update: those early records did not distinguish local mixins from explicit
-CLI overrides. New records preserve automatic agent-kit selection on resume.
-
----
-
 ## Advanced: extra kits
 
 ```bash
@@ -945,7 +911,7 @@ Trust is **narrow**: a trusted source may be fetched from, and may contribute
 provider kits. It does **not** extend to the validation control plane — the
 provider-input validator and its schemas stay pinned to the Patterns release, so a
 new source can ship kits but cannot redefine what a valid kit is. Because the
-pinned release *is* the control plane, it stays resolvable even when the registry
+pinned release _is_ the control plane, it stays resolvable even when the registry
 is overridden for a run.
 
 `acq kit-source ls` also **auto-lists** the provider kits each source publishes
@@ -953,17 +919,17 @@ is overridden for a run.
 unreachable source simply lists nothing.
 
 **What the registry does and does not gate.** The registry governs the sources
-`acq` *resolves* on your behalf — the trusted-source allowlist handed to the
+`acq` _resolves_ on your behalf — the trusted-source allowlist handed to the
 backend (sbx `kit.allowedSources`, updated on `add` **and** revoked on `rm`) and
 `provider_kit:` entries written in `config.yaml`, which must name a trusted
 repository exactly (or an already-trusted remote ref to one). A **literal ref you supply on this invocation**
-(`--kit git+https://…`, `ACQ_PROVIDER_KITS`, `ACQ_EXTRA_KITS`) is trusted by *you*,
+(`--kit git+https://…`, `ACQ_PROVIDER_KITS`, `ACQ_EXTRA_KITS`) is trusted by _you_,
 not by the registry: `acq` fetches it as given. Local paths are always used
 verbatim. In short: the registry is the durable-trust boundary, not a sandbox for
 refs you type.
 
 **Removing a source (`kit-source rm`) fails closed.** `acq` first recomputes what
-the backend allowlist should be from the sources that *remain* (plus any explicit
+the backend allowlist should be from the sources that _remain_ (plus any explicit
 `ACQ_EXTRA_KIT_SOURCES`), so removing one repository never revokes an owner prefix
 another trusted repository still needs. If the backend allowlist cannot be read,
 written, or verified (for example `jq` or `sbx` is missing, or `sbx settings set`
@@ -993,7 +959,7 @@ lists is dropped with it.
 The provider kit `acq` uses by default is likewise data:
 
 ```yaml
-provider_kit: agentic-coding-patterns/usai-provider   # default
+provider_kit: agentic-coding-patterns/usai-provider # default
 # or: agentic-coding-kits/opencode-go-provider
 # or: opencode-go-provider@github.com/acme/agentic-coding-kits
 ```
@@ -1001,6 +967,51 @@ provider_kit: agentic-coding-patterns/usai-provider   # default
 `acq configure` offers the discovered kits in a picker, so you can select one
 without hand-writing a `git+https` ref. Per-run selection is still
 `ACQ_PROVIDER_KITS` / `--no-provider-kits`.
+
+### Local personal, team, and organization kits
+
+Keep your kit repositories where they are and add a `local_kit_dirs` scalar to
+`${XDG_CONFIG_HOME:-$HOME/.config}/acq/config.yaml`. Separate multiple absolute
+paths with colons (spaces within a path are supported):
+
+```yaml
+local_kit_dirs: /absolute/path/to/personal-kits:/absolute/path/to/org-kits:/absolute/path/to/team-kits
+```
+
+Each directory is a collection whose immediate child kit folders contain
+`spec.yaml`. For example, `/path/to/personal-kits/aliases/spec.yaml` appears as
+**`local/personal-kits/aliases`** in `acq configure`. Collection folder names must
+be unique, so an `aliases` kit in each collection has its own toggle. Collection
+and kit names begin with an ASCII letter or digit and otherwise use letters,
+digits, dots, underscores, or hyphens. Paths cannot contain colons or control
+characters. Kit directories may be symlinks.
+
+```text
+personal-kits/
+└── aliases/
+    ├── spec.yaml
+    └── files/
+```
+
+Without `local_kit_dirs` set, acq looks in
+`${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`. To scan both, explicitly include the
+default directory. Opening `acq configure` automatically discovers available kits
+without running their installation commands. Newly discovered kits start
+unchecked. Use Space to toggle kits and Enter to save your choices as defaults
+for new sandboxes. These choices are stored in `extra_kits`. The create-time
+picker uses the same collections and defaults; `ACQ_EXTRA_KITS` still takes
+precedence over saved selections.
+
+For collections larger than the terminal, the picker scrolls to keep the cursor
+visible and shows the visible row range in its header. Selections remain checked
+when they scroll offscreen. Use Up/Down to navigate and Space to toggle.
+
+Point each path at the directory **directly containing kit folders**, such as a
+repository's `kits/` subdirectory when necessary. Missing saved kits remain in the
+panel as unavailable so they can be deselected; applying one reports an error.
+Existing sandboxes retain their recorded absolute kit paths when global settings
+change. Local kit contents are read from disk, not snapshotted, and must remain
+available on the host. See [ADR-0049](../adr/0049-local-kit-configure-toggles.md).
 
 ---
 

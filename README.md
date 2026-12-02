@@ -258,36 +258,6 @@ the guest**.
 
 ---
 
-## Personal, Team, and Organization Kits
-
-Use `acq configure` to toggle extra kits on or off. To include local collections,
-add their absolute paths to `~/.config/acq/config.yaml` (or
-`$XDG_CONFIG_HOME/acq/config.yaml` when set):
-
-```yaml
-local_kit_dirs: /path/to/personal-kits:/path/to/org-kits:/path/to/team-kits
-```
-
-Separate paths with colons; spaces within paths are supported. Each collection
-must have a unique folder name and directly contain kit folders with `spec.yaml`:
-
-```text
-personal-kits/
-└── aliases/
-    ├── spec.yaml
-    └── files/
-```
-
-Run `acq configure` and enable **`local/personal-kits/aliases`**. Discovery is
-automatic, new kits start unchecked, and your choices persist for future sandbox
-creation. Your repositories stay in place; no environment variable is needed.
-Without `local_kit_dirs`, acq looks in the config directory's `acq/kits/` folder.
-
-See [local kit configuration](docs/howto/acq.md#local-personal-team-and-organization-kits)
-for naming rules, per-sandbox selections, and missing-kit behavior.
-
----
-
 ## First-Run Snags
 
 The things a first-timer most often hits are below. For everything else
@@ -377,7 +347,7 @@ Step 1. On a managed device, ask your IT administrator to enable it.
 
 - **How it works, customizing, extra kits, optional integrations (web UI, editors):**
   [docs/CONCEPTS.md](docs/CONCEPTS.md)
-- **Deeper `acq` how-to, backend selection, manual install, Windows preview validation:**
+- **Deeper `acq` how-to, backend selection, manual install, local and team kits, Windows preview validation:**
   [docs/howto/acq.md](docs/howto/acq.md)
 - **Choosing between the msb and sbx backends:**
   [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md)
