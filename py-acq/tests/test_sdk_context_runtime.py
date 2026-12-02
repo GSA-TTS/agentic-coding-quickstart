@@ -127,8 +127,9 @@ def private(tmp_path, monkeypatch):
         str(root), manifest(root), str(pkg_core / "msb"),
         str(pkg_core / "firmware"), str(home), str(config_path),
     )
+    # Hosted runners export LD_LIBRARY_PATH (setup-python); the loader refuses it.
     for key in list(os.environ):
-        if key.startswith("MSB_"):
+        if key.startswith(("MSB_", "LD_", "DYLD_")):
             monkeypatch.delenv(key)
     for key, value in child_environment(config).items():
         if key.startswith("MSB_"):

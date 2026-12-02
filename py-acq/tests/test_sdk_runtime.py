@@ -82,8 +82,9 @@ def private(tmp_path, monkeypatch):
     config_path.write_text("{}")
     config = runtime.SDKRuntimeConfig(str(root), manifest(root), str(package / "msb"),
                                       str(package / "firmware"), str(home), str(config_path))
+    # Hosted runners export LD_LIBRARY_PATH (setup-python); the loader refuses it.
     for key in list(os.environ):
-        if key.startswith("MSB_"):
+        if key.startswith(("MSB_", "LD_", "DYLD_")):
             monkeypatch.delenv(key)
     for key, value in child_environment(config).items():
         if key.startswith("MSB_"):
