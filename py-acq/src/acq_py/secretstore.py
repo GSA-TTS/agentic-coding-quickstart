@@ -728,8 +728,10 @@ def _delete_value(key: str) -> None:
         tool = hostexec.which("secret-tool")
         if tool is None:
             raise _store_failed(key, "keychain remove")
-        if _run_tool([tool, "clear", "acq_key", key])[0] != 0 and _run_tool([tool, "lookup", "acq_key", key])[0] == 0:
-            raise _store_failed(key, "keychain remove")  # nonzero and the item is still there
+        if _run_tool([tool, "clear", "acq_key", key])[0] != 0:
+            rc, out = _run_tool([tool, "lookup", "acq_key", key])
+            if rc != 1 or out != "":  # secret-tool's not-found result requires empty stdout.
+                raise _store_failed(key, "keychain remove")
         _index_remove(layout, key)
     _delete_file(layout, key)
 

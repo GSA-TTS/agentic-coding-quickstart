@@ -176,6 +176,66 @@ def test_keychain_remove_failure_does_not_commit_deletion(monkeypatch):
     assert revision_record(key)["committed"] == old
 
 
+@pytest.mark.parametrize("failure", ["timeout", "unavailable"])
+def test_linux_keychain_tool_failure_keeps_transaction_pending(monkeypatch, failure):
+    key = secretstore.key_for("example")
+    secretstore.store(key, "retained")
+    old = revision_record(key)["committed"]
+    calls = []
+
+    def failed_run(argv, **kwargs):
+        calls.append(argv[1])
+        if failure == "timeout":
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        raise FileNotFoundError("synthetic unavailable tool")
+
+    monkeypatch.setattr(secretstore, "backend_name", lambda: "keychain-linux")
+    monkeypatch.setattr(secretstore.hostexec, "which", lambda name: "/synthetic/secret-tool")
+    monkeypatch.setattr(secretstore.subprocess, "run", failed_run)
+    with pytest.raises(secretstore.SecretStoreError):
+        secretstore.delete(key)
+    assert calls == ["clear", "lookup"]
+    assert revision_record(key)["pending"] is not None
+    assert revision_record(key)["committed"] == old
+    assert secretstore._get_file(secretstore._layout(), key) == "retained"
+
+
+@pytest.mark.parametrize("lookup", [(127, ""), (2, ""), (0, ""), (1, "\n"), (1, "unexpected")])
+def test_linux_keychain_unconfirmed_lookup_keeps_transaction_pending(monkeypatch, lookup):
+    key = secretstore.key_for("example")
+    secretstore.store(key, "retained")
+    old = revision_record(key)["committed"]
+    monkeypatch.setattr(secretstore, "backend_name", lambda: "keychain-linux")
+    monkeypatch.setattr(secretstore.hostexec, "which", lambda name: "/synthetic/secret-tool")
+    monkeypatch.setattr(secretstore, "_run_tool", lambda argv, stdin=None: (2, "") if argv[1] == "clear" else lookup)
+    with pytest.raises(secretstore.SecretStoreError):
+        secretstore.delete(key)
+    assert revision_record(key)["pending"] is not None
+    assert revision_record(key)["committed"] == old
+    assert secretstore._get_file(secretstore._layout(), key) == "retained"
+
+
+@pytest.mark.parametrize("clear_result", [0, 2])
+def test_linux_keychain_confirmed_removal_commits_revision(monkeypatch, clear_result):
+    key = secretstore.key_for("example")
+    secretstore.store(key, "retained")
+    old = revision_record(key)["committed"]
+    calls = []
+
+    def tool(argv, stdin=None):
+        calls.append(argv[1])
+        return (clear_result, "") if argv[1] == "clear" else (1, "")
+
+    monkeypatch.setattr(secretstore, "backend_name", lambda: "keychain-linux")
+    monkeypatch.setattr(secretstore.hostexec, "which", lambda name: "/synthetic/secret-tool")
+    monkeypatch.setattr(secretstore, "_run_tool", tool)
+    secretstore.delete(key)
+    assert calls == (["clear"] if clear_result == 0 else ["clear", "lookup"])
+    assert revision_record(key)["pending"] is None
+    assert revision_record(key)["committed"] != old
+    assert secretstore._get_file(secretstore._layout(), key) is None
+
+
 def _key():
     return secretstore.key_for("example")
 
