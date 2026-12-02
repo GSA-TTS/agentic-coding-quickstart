@@ -136,6 +136,7 @@ assert_preview() {
   run /bin/bash -c '
     . "$1/acq.backends/uninstall-files.sh"
     . "$1/acq.backends/msb-version-policy.sh"
+    . "$1/acq.backends/uninstall-installation.sh"
     . "$1/acq.backends/uninstall.sh"
     PATH=".:$2/absolute"
     hash -p ./uname uname

@@ -28,6 +28,11 @@ def _packaged_inputs():
         for literal in re.findall(r"repo / ['\"]([^'\"]+)['\"]", source):
             if literal == "scripts":
                 continue  # Selected stage programs are included below.
+            if literal == "py-acq":
+                # The recovery generator is handed the package root but reads only its own
+                # packaging inputs; the runtime source tree is covered through py-acq/src below.
+                inputs.update(("py-acq/recovery_build.py", "py-acq/setup.py", "py-acq/MANIFEST.in"))
+                continue
             if (ROOT / literal).is_dir():
                 trees.add(literal)
             else:
