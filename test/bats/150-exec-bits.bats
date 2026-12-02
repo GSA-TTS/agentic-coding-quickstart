@@ -36,6 +36,7 @@ EXPECTED_EXECUTABLES='acq
 acq-python
 scripts/assemble-release
 scripts/bats-shard
+scripts/build-uninstaller
 scripts/diagnose-tls-intercept
 scripts/fetch-bash32-oci.py
 scripts/fix-exec-bits
@@ -255,7 +256,7 @@ _make_index_fixture() {
   chmod 644 acq
   run bash "$REPO_ROOT/$INDEX_VALIDATOR_REL" --root "$REPO"
   assert_success
-  assert_output --partial 'OK - 37 intended executables are stage-0 100755'
+  assert_output --partial 'OK - 38 intended executables are stage-0 100755'
 }
 
 @test "exec-bits: Git-index validator rejects a staged 100644 entry point" {
