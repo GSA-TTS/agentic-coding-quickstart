@@ -305,7 +305,7 @@ def test_real_capture_positive_boundary(monkeypatch):
 
 
 @POSIX
-@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), 301, True, None, "30"])
+@pytest.mark.parametrize("timeout", [0, -1, float("nan"), float("inf"), 301, True, None, "30", 10**1000])
 def test_invalid_deadline_refused(manifests, timeout):
     with pytest.raises(validator.ValidatorError, match="timeout"):
         validator.validate_bundles(manifests, timeout=timeout)

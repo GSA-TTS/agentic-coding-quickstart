@@ -308,7 +308,7 @@ def validate_bundles(
     """
     _require_posix()
     if (isinstance(timeout, bool) or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout) or not 0 < timeout <= 300):
+            or not 0 < timeout <= 300 or not math.isfinite(timeout)):
         raise ValidatorError("provider validation timeout must be finite and within 300 seconds")
     deadline = time.monotonic() + timeout
     budget = _InputBudget()

@@ -85,7 +85,7 @@ def _check_tree(root: Path) -> None:
     files = _FILES | {"MANIFEST.json"}
     directories = {""}
     for name in files:
-        directories.update(str(p) for p in Path(name).parents if str(p) != ".")
+        directories.update(p.as_posix() for p in Path(name).parents if p.as_posix() != ".")
     seen: set[str] = set()
     pending = [root]
     while pending:

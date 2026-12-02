@@ -11,7 +11,7 @@ import shutil
 import sys
 import tomllib
 from dataclasses import FrozenInstanceError
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 import pytest
 
@@ -41,6 +41,14 @@ def test_real_package_pin_and_frozen_interface():
     assert verified.runtime_artifact == assets._BUNDLE_ROOT / assets._RUNTIME
     with pytest.raises(FrozenInstanceError):
         verified.source_revision = "untrusted"
+
+
+def test_tree_inventory_uses_posix_keys_with_windows_path_semantics(bundle, monkeypatch):
+    windows_parent = PureWindowsPath("integrations/isolation/acq-kits").parent
+    assert str(windows_parent) != windows_parent.as_posix()
+    # Only inventory construction uses Path; traversal retains real filesystem paths.
+    monkeypatch.setattr(assets, "Path", PureWindowsPath)
+    assets._check_tree(bundle)
 
 
 def test_installer_style_compilation_preserves_closed_bundle(bundle, tmp_path, monkeypatch):
