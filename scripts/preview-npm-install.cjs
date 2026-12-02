@@ -12,6 +12,9 @@ const prefix = path.resolve(prefixArg);
 // A new directory is required: cannot accidentally replace any stable npm root.
 fs.mkdirSync(prefix, {recursive: false});
 const args = ['install', '--global', '--ignore-scripts=false', '--prefix', prefix,
+  // Copy Git preparation packages: npm can otherwise link this global prefix
+  // to its temporary cache clone, which is deleted before the final lifecycle.
+  '--install-links=true',
   `git+https://github.com/GSA-TTS/agentic-coding-quickstart.git#${sha}`];
 let command = 'npm';
 let commandArgs = args;
