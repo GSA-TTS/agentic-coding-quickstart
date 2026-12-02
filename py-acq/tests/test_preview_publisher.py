@@ -50,13 +50,23 @@ def npm_fixture_env(tmp_path, home):
     }, tools
 
 
-def npm_debug_tail(tmp_path):
-    """Return the tail of npm's newest debug log, to make a hosted-only failure diagnosable."""
-    logs = sorted((tmp_path / 'npm-cache' / '_logs').glob('*-debug-*.log'))
-    if not logs:
-        return '\n(no npm debug log found)'
-    lines = logs[-1].read_text(errors='replace').splitlines()
-    return '\n--- npm debug log tail ---\n' + '\n'.join(lines[-40:])
+def npm_debug_tail(tmp_path, prefix=None, env=None):
+    """Describe the npm failure context so a hosted-only failure is diagnosable."""
+    out = ['\n--- npm failure context ---']
+    if env is not None:
+        out.append('PATH=' + env.get('PATH', ''))
+        for tool in ('sh', 'node', 'npm', 'git'):
+            out.append(f'which {tool}: {shutil.which(tool, path=env.get("PATH", ""))}')
+    if prefix is not None:
+        pkg = prefix / 'lib' / 'node_modules' / '@gsa-tts' / 'agentic-coding-quickstart'
+        out.append(f'package dir exists={pkg.exists()} is_symlink={pkg.is_symlink()} '
+                   f'realpath={os.path.realpath(pkg)}')
+    for log in sorted((tmp_path / 'npm-cache' / '_logs').glob('*-debug-*.log')):
+        keep = [line for line in log.read_text(errors='replace').splitlines()
+                if any(word in line for word in ('error', 'ENOENT', 'spawn', 'argv', 'run ', 'cwd', 'link', 'exit'))]
+        out.append(f'--- {log.name} ---')
+        out.extend(keep[:60])
+    return '\n'.join(out)
 
 
 def npm_install(prefix, package, env):
@@ -419,7 +429,7 @@ def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     assert 'spawn sh ENOENT' in failed.stderr
     for prefix in (tmp_path / 'preview-one', tmp_path / 'preview-two'):
         result = npm_install(prefix, f'git+file://{repo}#{sha}', env)
-        assert result.returncode == 0, result.stderr + npm_debug_tail(tmp_path)
+        assert result.returncode == 0, result.stderr + npm_debug_tail(tmp_path, prefix, env)
         launch = subprocess.run([str(prefix / 'bin/acq-python')], capture_output=True, text=True)
         assert launch.returncode == 0, launch.stderr
         assert launch.stdout.strip() == 'acq-python test launcher'
