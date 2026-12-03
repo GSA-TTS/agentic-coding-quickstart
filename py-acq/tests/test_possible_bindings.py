@@ -153,6 +153,7 @@ def test_invalid_possible_inventory_is_refused(box, entry):
     path.write_text(json.dumps(doc))
     with pytest.raises(msb.MsbError):
         msb.held_read("box")
+    assert msb.rotate_holds_key() is None
 
 
 def test_possible_binding_cannot_report_or_promote_delivery(monkeypatch, box):

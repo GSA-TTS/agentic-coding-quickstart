@@ -2620,9 +2620,13 @@ def _rotate_key_holders() -> list[str] | None:
     holders: list[str] = []
     for doc in docs:
         bindings = doc.get("bindings") if isinstance(doc, dict) else None
-        if not isinstance(bindings, dict):
+        possible = doc.get("possible_bindings", []) if isinstance(doc, dict) else None
+        if not isinstance(bindings, dict) or not isinstance(possible, list) or not all(
+            apply_record.possible_binding_ok(e) for e in possible
+        ):
             return None
-        if any(isinstance(e, dict) and e.get("service") == provider_creds.USAI_PROVIDER_ID for e in bindings.values()):
+        if any(isinstance(e, dict) and e.get("service") == provider_creds.USAI_PROVIDER_ID
+               for e in [*bindings.values(), *possible]):
             name = doc.get("sandbox")
             holders.append(name if isinstance(name, str) else "?")
     return holders
