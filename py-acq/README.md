@@ -3,7 +3,7 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-12-01"
+last_updated: "2026-12-03"
 ---
 
 # acq-py — Python implementation of acq v1
@@ -527,9 +527,12 @@ Deliberate differences from Bash:
   and `ACQ_PROVIDER_CREDENTIAL_BINDINGS` (env), the config, or the default. Bash
   shows only `config.yaml`. Kit sources and provider-credential bindings come
   from Python's own registries, and each binding carries its own layer. The
-  human report marks a flag or env value with `[from X]`; otherwise it matches
-  Bash line for line, plus a note that extra and provider kits apply only from
-  the built-in bundle or pinned to a commit. Userinfo in a kit ref
+  human report marks a flag or env value with `[from X]`. Shared settings match
+  Bash line for line, plus a Python note that extra and provider kits apply only
+  from the built-in bundle or pinned to a commit. Bash also reports
+  `local_kit_dirs`; Python does not currently implement that collection-discovery
+  setting and omits the line. The report parity test checks this specific
+  difference for both default and configured paths. Userinfo in a kit ref
   (`https://user:token@host`) is shown as `***@host`.
 * **Stricter failures.** A `config.yaml` write that fails exits 1 (Bash ignores
   it), a malformed `ACQ_PROVIDER_CREDENTIAL_BINDINGS` is `validation_failed`, and
