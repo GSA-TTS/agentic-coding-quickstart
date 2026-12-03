@@ -686,7 +686,7 @@ def test_the_gate_reads_the_oracle_as_committed_at_the_entrys_revision(tmp_path)
     assert git_oracle_digest(head, "--output=x", cwd=repo) is None   # never an option
 
 
-# ---- the rules come from the base branch, not the change under test ------------
+# ---- release workflow contract and rule-isolation regression ------------------
 
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tier3-release-gate.yml"
 
@@ -734,13 +734,13 @@ def _run_gate(cwd, rules):
     return proc.returncode, {(c["backend"], c["platform"]): c for c in json.loads(proc.stdout)}
 
 
-def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate(tmp_path):
+def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
     # End to end in a throwaway repository: the base commit holds this package and a
     # ledger with a bound, current entry. The "PR" changes the CLI (a Tier-3 surface
     # change, which must expire the entry) and, in the same commit, excludes the CLI
     # from the surface and rewrites the gate to report every cell qualified. Judged by
-    # its own copy of qualification/ it passes; judged by the base's, as CI now does,
-    # the cell is blocked.
+    # its own copy of qualification/ it passes; judged by the base's rules it is
+    # blocked. This exercises rule isolation, not the current release workflow.
     import hashlib
     import shutil
 
@@ -795,7 +795,7 @@ def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate
 
     rules = tmp_path / "gate-rules"
     _git(repo, "worktree", "add", "--detach", str(rules), base)
-    rc, cells = _run_gate(repo, rules)  # the base branch's rules, as CI runs them
+    rc, cells = _run_gate(repo, rules)  # the base branch's rules, for comparison
     cell = cells[("msb", "macos-arm64")]
     assert rc == 1 and cell["status"] == "blocked" and "Tier-3 surface" in cell["reason"]
 

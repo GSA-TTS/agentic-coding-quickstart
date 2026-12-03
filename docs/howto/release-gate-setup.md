@@ -78,9 +78,10 @@ or a prerelease label do not satisfy those prerequisites. See
   or as a reusable workflow, not on ordinary PRs, pushes or a weekly schedule.
   Remove its job name from any required PR checks before this change merges;
   otherwise PRs may wait forever for a check that never reports. No ruleset
-  change or waiver is implemented here. A future Python publisher must call it
-  against the reviewed, accepted-main release candidate and require a green
-  result **before** creating a tag or Release; re-check if that candidate changes.
+  change or waiver is implemented here. A future release workflow for the
+  Python-based ACQ must call it against the reviewed, accepted-main release
+  candidate and require a green result **before** creating a tag or Release;
+  re-check if that candidate changes.
   Do not use the independent Bash stable release-please route as that publisher.
 - **Evidence custody:** CODEOWNERS review and repository policy govern the
   ledger and evaluator/oracles. New evidence is recorded on accepted main;

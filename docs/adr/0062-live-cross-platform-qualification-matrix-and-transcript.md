@@ -294,12 +294,12 @@ without establishing a reliable publication control. ADR-0053 independently
 scopes the Python gate away from Bash stable releases.
 
 Proposal: keep offline evaluator tests in PR CI, but invoke the ledger gate only
-on demand or from a future Python publisher. That publisher must evaluate the
-reviewed accepted-main candidate and require a green result before tagging or
-publication. A manual green run alone is not publication authorization. The
-alternative of retaining a PR-wide gate would prevent the documented
-merge-then-qualify sequence; attaching it to Bash release-please would
-incorrectly couple the independent channels.
+on demand or from a future release workflow for the Python-based ACQ. That
+workflow must evaluate the reviewed accepted-main candidate and require a green
+result before tagging or publication. A manual green run alone is not
+publication authorization. The alternative of retaining a PR-wide gate would
+prevent the documented merge-then-qualify sequence; attaching it to Bash
+release-please would incorrectly couple the independent channels.
 
 Consequence: stale evidence no longer produces a weekly or PR-level warning;
 maintainers must monitor qualification currency separately. No publisher is
