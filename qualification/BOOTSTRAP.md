@@ -1,14 +1,14 @@
 ---
 title: "Tier-3 evaluator introduction"
-description: "Evaluator provenance, base-branch trust contract and offline validation"
+description: "Evaluator provenance, historical isolation contract and offline validation"
 status: proposed
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-03"
 ---
 
 # Tier-3 evaluator introduction
 
-The evaluator was introduced separately so candidate pull requests can be judged
+The evaluator was introduced separately so candidate pull requests could be judged
 by the base branch's rules rather than their own evaluator code. This integrated
 checkout includes the broader CLI and `tier3-release-gate.yml`; that workflow
 evaluates committed evidence, not live qualification. Neither importing this
@@ -32,7 +32,13 @@ Both paths require administrator review through CODEOWNERS. The scoped adoption
 decision and narrow resolver size exception are in
 [ADR-0040](../docs/adr/0040-qualification-evaluator-introduction.md).
 
-## Evaluation contract
+## Historical base-branch evaluation contract
+
+The isolation contract below describes the original introduction, not the current
+workflow. [ADR-0062](../docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md)
+supersedes it with advisory candidate-owned evaluation and separately gated
+publication. A candidate can weaken its own rules and pass; the retained
+rule-isolation regression demonstrates why that is not independent authorization.
 
 On a subsequent PR, use a clean checkout of these base-branch rules with a
 trusted Python interpreter and Git executable. Run `python -P` with PYTHONPATH

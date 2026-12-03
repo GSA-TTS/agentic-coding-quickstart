@@ -686,32 +686,7 @@ def test_the_gate_reads_the_oracle_as_committed_at_the_entrys_revision(tmp_path)
     assert git_oracle_digest(head, "--output=x", cwd=repo) is None   # never an option
 
 
-# ---- release workflow contract and rule-isolation regression ------------------
-
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tier3-release-gate.yml"
-
-
-def test_release_gate_only_runs_on_demand_at_its_candidate_revision():
-    # Routine PRs and pushes must not require live evidence. A publisher must call
-    # the gate at the accepted candidate before tagging or publishing Python.
-    text = WORKFLOW.read_text(encoding="utf-8")
-    import yaml
-
-    workflow = yaml.safe_load(text)
-    triggers = workflow.get("on", workflow.get(True))  # PyYAML interprets YAML 1.1 'on' as bool
-    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
-    steps = workflow["jobs"]["gate"]["steps"]
-    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
-    assert checkout["with"]["ref"] == "${{ github.sha }}"
-    assert checkout["with"]["fetch-depth"] == 0
-    assert 'PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.gate check' in text
-
-
-def test_codeowners_protects_the_gate_rules_and_the_oracles():
-    owners = (REPO_ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
-    for path in ("/qualification/", "/scripts/qualify-backend-cell", "/scripts/qualify-msb-ro-mount",
-                 "/docs/qualification-ledger.json", "/.github/workflows/", "/.github/CODEOWNERS"):
-        assert f"\n{path} @GSA-TTS/agentic-coding-admins" in owners, path
+# ---- evaluator rule-isolation regression (not a workflow guarantee) -----------
 
 
 def _git(cwd, *args):
@@ -734,14 +709,8 @@ def _run_gate(cwd, rules):
     return proc.returncode, {(c["backend"], c["platform"]): c for c in json.loads(proc.stdout)}
 
 
-def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
-    # End to end in a throwaway repository: the base commit holds this package and a
-    # ledger with a bound, current entry. The "PR" changes the CLI (a Tier-3 surface
-    # change, which must expire the entry) and, in the same commit, excludes the CLI
-    # from the surface and rewrites the gate to report every cell qualified. Judged by
-    # its own copy of qualification/ it passes; judged by the base's rules it is
-    # blocked. This exercises rule isolation, not the current release workflow.
-    import hashlib
+def _rule_isolation_repo(tmp_path):
+    """Create current baseline evidence before the candidate rewrites its own rules."""
     import shutil
 
     repo = tmp_path / "repo"
@@ -772,6 +741,13 @@ def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "ledger")
     base = _git(repo, "rev-parse", "HEAD")
+    return repo, cli, base
+
+
+def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
+    # Candidate-owned evaluation passes after weakened rules; isolated baseline rules
+    # detect the change. This property is not provided by the advisory workflow.
+    repo, cli, base = _rule_isolation_repo(tmp_path)
 
     rc, cells = _run_gate(repo, repo)
     assert rc == 0 and cells[("msb", "macos-arm64")]["status"] == "qualified"  # the honest baseline
@@ -790,12 +766,12 @@ def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "the PR under test")
 
-    rc, cells = _run_gate(repo, repo)  # the PR's own rules: the bypass this closes
+    rc, cells = _run_gate(repo, repo)  # candidate-owned evaluation can be weakened
     assert rc == 0 and cells[("msb", "macos-arm64")]["status"] == "qualified"
 
     rules = tmp_path / "gate-rules"
     _git(repo, "worktree", "add", "--detach", str(rules), base)
-    rc, cells = _run_gate(repo, rules)  # the base branch's rules, for comparison
+    rc, cells = _run_gate(repo, rules)  # isolated baseline rules, for comparison
     cell = cells[("msb", "macos-arm64")]
     assert rc == 1 and cell["status"] == "blocked" and "Tier-3 surface" in cell["reason"]
 

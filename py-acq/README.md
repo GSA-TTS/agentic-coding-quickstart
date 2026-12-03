@@ -3,7 +3,7 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-12-01"
+last_updated: "2026-12-03"
 ---
 
 # acq-py — Python implementation of acq v1
@@ -20,7 +20,8 @@ qualification evidence, not a current Tier-3 verdict. A historical
 `msb/linux-x86_64` pass does not establish qualification at the current revision:
 evidence can be invalidated by source changes, age or backend-version changes.
 For the evaluated status, run `python3 -m qualification.gate check` from the
-repository root and consult the current `Tier-3 release gate` CI result; see
+repository root; workflow trust and publication policy are in
+[ADR-0062](../docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md). See
 [qualification](../docs/howto/qualification.md). A waiver is not a qualified
 pass, and this README makes no current platform-pass claim. On macOS and
 Linux and ordinary Windows `acq` stay Bash-default during M1 (`ACQ_IMPL` unset

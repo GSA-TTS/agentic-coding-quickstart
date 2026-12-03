@@ -1,7 +1,17 @@
-# Tier-3 release gate (ADR-0062): evaluate the committed qualification ledger
-# against the candidate revision. This is a release-readiness check for Python
-# publication, not a development-PR check or a Bash stable release dependency.
-# It can be invoked manually or by a future Python publisher before tagging.
+# Check Python release readiness from the committed qualification ledger.
+# Each claimed platform/backend cell needs current passing evidence or an
+# unexpired maintainer waiver. This job evaluates recorded evidence; it does not
+# run live backend qualification.
+#
+# Run manually or through a reusable-workflow call, not on development PRs,
+# pushes, or a schedule. This is not a required PR check or a Bash release gate.
+#
+# The release candidate supplies both the ledger and the evaluator's rules, so
+# it can weaken those rules and make its own run green. Success is advisory,
+# not independent publication authorization. A future publisher must establish
+# reviewed, accepted-main provenance and require success for the exact candidate
+# before tagging or publication. Policy: ADR-0062; operating instructions:
+# docs/howto/qualification.md.
 
 name: Tier-3 release gate
 
@@ -24,6 +34,7 @@ jobs:
     steps:
       # Full history: the gate diffs each transcript's recorded revision against
       # HEAD to see whether the Tier-3 surface changed since it was recorded.
+      # For reusable calls, github.sha is the caller's commit, not this workflow's @ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -34,8 +45,10 @@ jobs:
         with:
           python-version: '3.12'
 
-      # -P keeps the working directory off sys.path. The caller must invoke this
-      # workflow at the accepted release candidate, with reviewed gate rules.
+      # Import the evaluator from this candidate's checkout via PYTHONPATH.
+      # -P removes Python's implicit working-directory import path; it does not
+      # isolate the evaluator from the candidate. Preserve its exit status after
+      # writing the report to the job summary, so blocked evidence fails the job.
       - name: Evaluate the gate
         run: |
           rc=0

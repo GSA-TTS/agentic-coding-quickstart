@@ -1,5 +1,7 @@
 ---
 title: "Live cross-platform qualification matrix and transcript"
+description: "Qualification evidence and trust boundary for Python release readiness"
+tier: 1
 status: accepted
 date: 2026-11-02
 last_updated: 2026-12-03
@@ -38,6 +40,15 @@ the publisher must evaluate the exact reviewed, accepted-main candidate using
 the reviewed rules at that revision and require a green result. A changed
 candidate requires another evaluation. Manual success alone does not authorize
 publication; no Python publisher is activated by this decision.
+
+Candidate-owned evaluation is advisory: a candidate can weaken its evaluator,
+matrix or ledger and make its own run green. It is not an independent publication
+control. A separately reviewed publisher must verify protected-main acceptance
+and review of the rules and evidence, bind evaluation and assets to the exact
+immutable candidate SHA, and require success before tagging or publication.
+Changed candidates require re-evaluation and explicit human authorization of
+the exact bytes; publication credentials must stay outside the evaluator job.
+Reusable calls evaluate the caller's `github.sha`, not the workflow's `@ref`.
 
 Six oracles require Tier 3 (everything else stays Tier 1): the
 host-enforced read-only trusted-config mount (ADR-0035/ADR-0037); secret
@@ -173,7 +184,8 @@ requirement must be removed before the workflow change merges. Bash stable
 releases remain independent. See `docs/howto/release-gate-setup.md`.
 
 Stale evidence no longer produces weekly, push or PR-level warnings;
-maintainers must monitor qualification currency separately. A Python candidate
+replacement monitoring remains separately tracked, with administrator ownership
+and a proposed cadence awaiting acceptance (see Links / tracking). A Python candidate
 that changes none of the Tier-3 surface needs no new live run, so the gate can
 evaluate existing transcripts. A claimed cell may carry a dated, reasoned waiver in the ledger,
 which lowers the bar: the gate reports it as waived and blocks again once it
@@ -194,7 +206,8 @@ of its `transcript.json`; `python -m qualification.gate check` evaluates the
 release gate from it. The `Tier-3 release gate` workflow runs only by manual
 dispatch or reusable-workflow invocation, checking out the invocation's commit
 with full history. Offline evaluator and workflow-contract tests remain in
-ordinary PR CI (`py-acq/tests/test_qualification_gate.py`). The ledger may carry dated, reasoned
+ordinary PR CI (`py-acq/tests/test_qualification_gate.py` and
+`py-acq/tests/test_tier3_workflow.py`). The ledger may carry dated, reasoned
 waivers for a claimed cell that has no current transcript; a waiver lowers the
 bar, is reported as such, and blocks again once it expires. The ledger is
 self-reported and committed, so its integrity is chiefly a review control
@@ -327,3 +340,11 @@ Considered Alternatives, Consequences and Verification above. It replaces the
 original PR-wide gate and base-branch rule checkout; the qualification matrix,
 currency rules and evidence-review requirements are unchanged. Operating details
 are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
+
+## Links / tracking
+
+- [Python publication authorization](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/742)
+  tracks exact-candidate evaluation and human approval before tagging or publication.
+- [Replacement currency monitoring](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/796)
+  tracks owner/cadence acceptance and replacement warnings; no monitoring mechanism
+  is activated by this decision.

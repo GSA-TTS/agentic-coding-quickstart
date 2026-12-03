@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-11-14"
+last_updated: "2026-12-03"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -452,7 +452,9 @@ release/PR artifact plus its hashes and attestations.
    ```
 
 2. Attach the transcript directory (and, where available, an attestation) to the
-   release and — for a PR touching the Tier-3 surface — to that PR as an artifact.
+   Python release and inline its canonical evidence in the ledger PR for review.
+   Ordinary surface-changing development PRs need no fresh transcript before merge
+   (ADR-0062).
 3. Record the `RESULT` line plus the identity hashes in the release/PR notes;
    do not commit the transcript files themselves.
 
@@ -547,6 +549,14 @@ publication the caller must evaluate the accepted-main candidate commit, using t
 reviewed gate rules at that commit, **before** creating its tag or Release. A
 change to the candidate requires another evaluation. This workflow is not a
 required development-PR check; ordinary CI still tests the evaluator itself.
+
+This is **advisory candidate-owned evaluation**, not an independent trust boundary:
+a candidate can weaken its evaluator, matrix or ledger and obtain a green run.
+The retained rule-isolation test demonstrates that case. A reusable invocation
+checks out the caller's `github.sha`, not the reusable workflow's `@ref`.
+Publication policy and required provenance are defined by
+[ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md);
+the current workflow neither authenticates live execution nor activates a publisher.
 
 When a backend is upgraded, change `accepted_backend_versions` in the same PR:
 cells recorded at the old `major.minor` become blocked until re-run.
