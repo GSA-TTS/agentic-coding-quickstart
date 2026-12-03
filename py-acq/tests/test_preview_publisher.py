@@ -14,9 +14,21 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
+@pytest.fixture(autouse=True)
+def fixture_builder_revision(monkeypatch):
+    """Explicit synthetic dispatch identity for these unpublished fixture assets."""
+    monkeypatch.setenv('GITHUB_SHA', 'a' * 40)
+
+
 def cli(*args, cwd=ROOT, env=None):
+    command = [sys.executable, '-m', 'scripts.preview_publisher']
+    if args[0] == 'freeze':
+        # Synthetic checkout identity, never real build or qualification evidence.
+        command = [sys.executable, '-c',
+                   'from scripts import preview_publisher as p; '
+                   'p.git = lambda *args: "a" * 40; raise SystemExit(p.main())']
     return subprocess.run(
-        [sys.executable, '-m', 'scripts.preview_publisher', *map(str, args)],
+        [*command, *map(str, args)],
         cwd=cwd, env=env or os.environ, capture_output=True, text=True,
     )
 
@@ -158,6 +170,12 @@ def test_workflow_only_manual_and_frozen_publish_has_explicit_protected_gate():
     assert set(doc.get('on', doc.get(True))) == {'workflow_dispatch'}
     assert doc['permissions'] == {}
     publish = doc['jobs']['publish']
+    assert publish['permissions'] == {'contents': 'write', 'actions': 'read', 'attestations': 'read'}
+    assert doc['jobs']['validate']['permissions'] == {'contents': 'read'}
+    assert doc['jobs']['build']['permissions'] == {'contents': 'read'}
+    assert doc['jobs']['freeze']['permissions'] == {
+        'contents': 'read', 'id-token': 'write', 'attestations': 'write',
+    }
     assert publish['environment'] == 'python-preview-publish'
     assert "inputs.publish == true" in publish['if']
     assert "vars.ENABLE_PYTHON_PREVIEW_PUBLISH == 'true'" in publish['if']

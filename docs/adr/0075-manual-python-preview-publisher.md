@@ -4,7 +4,7 @@ description: "Manual main-bound RC assembly, isolated distribution and administr
 status: proposed
 tier: 2
 date: 2026-12-01
-last_updated: "2026-12-01"
+last_updated: "2026-12-03"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (approver)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "CM-5", "SA-11", "SI-7", "SR-3"]
@@ -30,7 +30,12 @@ administrative custody, platform signatures or native qualification exist.
 ## Decision outcome
 
 Use a separate manual-only workflow, dispatched from `main` with a full accepted
-source SHA and an explicit `5.0.0-rc.N` version (`N > 0`). Build once, then freeze
+source SHA equal to the dispatch commit and an explicit `5.0.0-rc.N` version
+(`N > 0`). A local reusable workflow executes at the dispatch commit; its `ref`
+input changes only the checkout. Require `GITHUB_SHA == source_sha` before
+building, and freeze that dispatch identity as required `builder_revision`, equal
+to source and harness revisions. This makes the recorded build-context hashes
+describe the actual builder, not an older checkout. Build once, then freeze
 the complete enumerated archives, installers, wheelhouses, provenance and route
 artifacts. A SHA-256 manifest binds those bytes to the source SHA, pinned runtime
 inputs, backend and Patterns revisions, and harness revision. Refuse existing
@@ -120,7 +125,14 @@ not the authorized npm route. A separate npm prefix permits coexistence, but the
 dedicated packaging ref preserves the stable Git-source/root-package contract.
 
 Manual freeze/review/publish costs an extra dispatch and native test cycle. It
-keeps administrator privileges out of ordinary builds and leaves stable Bash
+also deliberately permits only the then-current tip of main: an older accepted
+ancestor cannot be republished, and a newer-main publish needs the then-current
+tip and newly frozen/tested bytes. Pinning a local reusable workflow to an older
+commit is not supported; separately modeling builder/runtime revisions would
+add another provenance contract, so the equality guard is preferred.
+Older manifests without `builder_revision` are rejected, not migrated; they
+exist only as unpublished fixtures so far.
+This design keeps administrator privileges out of ordinary builds and leaves stable Bash
 independent. Failed or unavailable native cells and custody remain visible
 publication blockers, even when local fixture tests pass.
 

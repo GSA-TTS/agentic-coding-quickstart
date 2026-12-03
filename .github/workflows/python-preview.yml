@@ -1,4 +1,7 @@
 # Manual freeze then separately authorized publication (ADR-0075).
+# Only the then-current main tip: dispatch GITHUB_SHA must equal source_sha.
+# Local reusable workflow ref changes checkout, not builder revision. Older
+# accepted ancestors cannot be republished; newer-main publish needs that tip.
 name: Python preview
 on:
   workflow_dispatch:
@@ -8,7 +11,7 @@ on:
         required: true
         type: string
       source_sha:
-        description: Full accepted main source SHA
+        description: Full current main tip SHA (must equal dispatch commit)
         required: true
         type: string
       publish:
@@ -106,6 +109,7 @@ jobs:
     permissions:
       contents: write
       actions: read
+      attestations: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
