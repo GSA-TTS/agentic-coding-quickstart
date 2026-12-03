@@ -42,6 +42,7 @@ scripts/verify-issue-320 text eol=lf
 scripts/verify-msb-pin text eol=lf
 scripts/verify-net-default-egress text eol=lf
 scripts/verify-ports-live text eol=lf
+scripts/verify-msb-secret-update text eol=lf
 scripts/verify-sbx-startup-barrier text eol=lf
 
 # The built-in kit bundle is a byte-exact copy of the pinned Patterns kits

@@ -67,6 +67,7 @@ scripts/verify-git-https-secret-msb
 scripts/verify-host-authority-live
 scripts/verify-image-override
 scripts/verify-issue-320
+scripts/verify-msb-secret-update
 scripts/verify-net-default-egress
 scripts/verify-ports-live'
 
@@ -255,7 +256,7 @@ _make_index_fixture() {
   chmod 644 acq
   run bash "$REPO_ROOT/$INDEX_VALIDATOR_REL" --root "$REPO"
   assert_success
-  assert_output --partial 'OK - 37 intended executables are stage-0 100755'
+  assert_output --partial 'OK - 38 intended executables are stage-0 100755'
 }
 
 @test "exec-bits: Git-index validator rejects a staged 100644 entry point" {

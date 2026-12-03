@@ -115,6 +115,7 @@ NOT_INPUTS = {
     "scripts/verify-host-authority-live", "scripts/verify-host-authority-live-lib.sh",
     "scripts/verify-host-authority-live-manual.txt", "scripts/verify-host-authority-live-steps.sh",
     "scripts/verify-image-override", "scripts/verify-issue-320", "scripts/verify-msb-pin",
+    "scripts/verify-msb-secret-update",
     "scripts/verify-net-default-egress", "scripts/verify-ports-live",
     "scripts/verify-sbx-startup-barrier",
 }
