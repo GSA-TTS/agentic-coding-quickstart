@@ -106,6 +106,58 @@ assert_remote_preserved() {
   [ "$status" = 0 ]
 }
 
+@test "stale dotted clone records clean up only their exact remotes" {
+  remote_fixture
+  mv "$uninstall_clones/example" "$uninstall_clones/a.b"
+  git config --file "$config" --remove-section remote.sandbox-example
+  scratch="$uninstall_clones/a.b/project"
+  git config --file "$config" remote.sandbox-a.b.url "$scratch"
+  mkdir -p "$uninstall_clones/aXb/project/.git"
+  printf '%s\n' "$origin" > "$uninstall_clones/aXb/.origin"
+  git config --file "$config" remote.sandbox-aXb.url "$uninstall_clones/aXb/project"
+  git config --file "$config" remote.origin.url unrelated
+  run uninstall_clone_remotes
+  [ "$status" = 0 ]
+  run git config --file "$config" --get remote.sandbox-a.b.url
+  [ "$status" = 1 ]
+  run git config --file "$config" --get remote.sandbox-aXb.url
+  [ "$status" = 1 ]
+  [ "$(git config --file "$config" remote.origin.url)" = unrelated ]
+}
+
+@test "absent dotted remote never cross-matches another clone remote" {
+  remote_fixture
+  mv "$uninstall_clones/example" "$uninstall_clones/a.b"
+  git config --file "$config" --remove-section remote.sandbox-example
+  mkdir -p "$uninstall_clones/aXb"
+  printf '%s\n' "$HOME/missing-original" > "$uninstall_clones/aXb/.origin"
+  git config --file "$config" remote.sandbox-aXb.url unrelated
+  cp "$config" "$FIXTURE/config-before"
+  run uninstall_clone_remotes
+  [ "$status" = 0 ]
+  cmp "$config" "$FIXTURE/config-before"
+}
+
+@test "uninstall name validator accepts safe dots and refuses unsafe forms" {
+  for name in example.dev a.b a. a..b A_0-z; do
+    run uninstall_name_check "$name"
+    [ "$status" = 0 ]
+  done
+  for name in '' . .. .hidden -x a/b 'a b' $'a\nb' $'a\rb' $'a\tb' 'a*' 'a?' 'a[0]' 'a\\b' 'aé'; do
+    run uninstall_name_check "$name"
+    [ "$status" = 1 ]
+  done
+}
+
+@test "unsafe visible clone names preserve remote config" {
+  remote_fixture
+  for name in -x 'a b' $'a\nb' 'a*' 'a?' 'a[0]'; do
+    mv "$uninstall_clones/example" "$uninstall_clones/$name"
+    assert_remote_preserved
+    mv "$uninstall_clones/$name" "$uninstall_clones/example"
+  done
+}
+
 @test "remote preserves fetch URL with a trailing newline" {
   remote_fixture
   git config --file "$config" remote.sandbox-example.url "$scratch"$'\n'

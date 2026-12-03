@@ -97,7 +97,7 @@ uninstall_inventory() {
     uninstall_running=$("$uninstall_msb" ls -q --running) || return 1
     while IFS= read -r path; do
       [ -n "$path" ] || continue
-      case "$path" in -*|*[!A-Za-z0-9_-]*) uninstall_error 'MSB returned an unsafe sandbox name.'; return 1 ;; esac
+      uninstall_name_check "$path" || { uninstall_error 'MSB returned an unsafe sandbox name.'; return 1; }
     done <<< "$uninstall_names
 $uninstall_running"
   elif [ -d "$uninstall_msb_home/sandboxes" ]; then

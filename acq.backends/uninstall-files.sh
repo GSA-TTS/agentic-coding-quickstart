@@ -5,6 +5,15 @@
 
 uninstall_error() { printf 'Removal incomplete: %s\n' "$*" >&2; return 1; }
 
+# Existing MSB/clone names may contain dots, but never path separators or a
+# leading dot/option. Spell out ASCII characters for Bash 3.2 collation safety.
+uninstall_name_check() {
+  case "$1" in
+    ''|[-.]*|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-]*) return 1 ;;
+  esac
+  return 0
+}
+
 # Resolve existing ancestors without following any symlink, including dangling
 # links. Only narrowly named, user-owned roots below HOME can be deleted.
 uninstall_validate_root() {
@@ -50,19 +59,22 @@ uninstall_remove_root() {
 # Read only URLs from the original checkout's config; never run Git
 # in guest-writable clones or enable config includes/hooks/fsmonitor.
 uninstall_clone_remotes() {
-  local dir origin config scratch name child rc
+  local dir origin config scratch name child rc regex_name
   for dir in "$uninstall_clones"/*; do
     [ -d "$dir" ] || continue
     [ ! -L "$dir" ] && [ ! -L "$dir/.origin" ] || return 1
     name="${dir##*/}"
-    case "$name" in ''|-*|*[!a-zA-Z0-9_-]*) return 1 ;; esac
+    uninstall_name_check "$name" || return 1
     [ -f "$dir/.origin" ] || { uninstall_error "missing clone origin: $dir"; return 1; }
     IFS= read -r origin < "$dir/.origin" || [ -n "$origin" ] || return 1
     uninstall_validate_root "$origin" "$(basename "$origin")" || return 1
     [ -d "$origin" ] || continue
     config=$(uninstall_git_config "$origin") || return 1
     command -v git >/dev/null 2>&1 || { uninstall_error 'Git is needed to remove temporary project remotes.'; return 1; }
-    if git config --file "$config" --no-includes --get-regexp "^remote\\.sandbox-$name\\." >/dev/null; then
+    # The validator permits dots, the only regex metacharacter in its alphabet.
+    # Escape each one so an absent a.b remote cannot match sandbox-aXb.
+    regex_name="${name//./\\.}"
+    if git config --file "$config" --no-includes --get-regexp "^remote\\.sandbox-$regex_name\\." >/dev/null; then
       :
     else
       rc=$?

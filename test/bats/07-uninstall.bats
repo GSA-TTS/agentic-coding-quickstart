@@ -87,6 +87,78 @@ STUB
   [ "$status" = 1 ]
 }
 
+stub_dotted_msb() {
+  cat > "$FIXTURE/bin/msb" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$CALLS"
+case "$*" in
+  '--version') printf 'msb 0.7.7\n' ;;
+  'ls -q') if [ -f "$HOME/removed" ]; then rm -f -- "$0"; else printf 'example.dev\na.b\n'; fi ;;
+  'ls -q --running') printf 'example.dev\na.b\n' ;;
+  'stop --timeout 30 example.dev'|'stop --timeout 30 a.b') ;;
+  'rm example.dev') ;;
+  'rm a.b') touch "$HOME/removed" ;;
+  *) exit 99 ;;
+esac
+STUB
+  chmod +x "$FIXTURE/bin/msb"
+}
+
+@test "dotted sandbox preview succeeds without destructive calls" {
+  stub_dotted_msb
+  run uninstall_main --dry-run
+  [ "$status" = 0 ]
+  [[ "$output" == *$'Sandboxes found:\nexample.dev\na.b'* ]]
+  [[ "$output" == *'Dry run. Nothing removed.'* ]]
+  run grep -E '^(stop|rm) ' "$CALLS"
+  [ "$status" = 1 ]
+}
+
+@test "dotted sandboxes are stopped and removed as literal arguments" {
+  stub_dotted_msb
+  mkdir -p "$HOME/.local/state/acq" "$HOME/project"
+  touch "$HOME/project/keep"
+  mkdir -p "$HOME/.local/state/acq/clones/example.dev/project/.git"
+  printf '%s\n' "$HOME/project" > "$HOME/.local/state/acq/clones/example.dev/.origin"
+  command git init -q "$HOME/project"
+  command git -C "$HOME/project" remote add sandbox-example.dev "$HOME/.local/state/acq/clones/example.dev/project"
+  run uninstall_main --yes
+  [ "$status" = 0 ]
+  for name in example.dev a.b; do
+    grep -Fx -- "stop --timeout 30 $name" "$CALLS"
+    grep -Fx -- "rm $name" "$CALLS"
+  done
+  [ ! -d "$HOME/.local/state/acq" ]
+  [ -f "$HOME/project/keep" ]
+  run command git -C "$HOME/project" config --get remote.sandbox-example.dev.url
+  [ "$status" = 1 ]
+}
+
+@test "unsafe sandbox listings refuse removal before stop or rm" {
+  stub_dotted_msb
+  # Read a fixture file rather than interpolating untrusted names into shell code.
+  cat > "$FIXTURE/bin/msb" <<'STUB'
+#!/bin/bash
+printf '%s\n' "$*" >> "$CALLS"
+case "$*" in
+  '--version') printf 'msb 0.7.7\n' ;;
+  'ls -q'|'ls -q --running') cat "$HOME/listing" ;;
+  *) exit 99 ;;
+esac
+STUB
+  mkdir -p "$HOME/.local/state/acq"
+  for name in . .. .hidden -x a/b 'a b' $'a\n.hidden' $'a\rb' $'a\tb' 'a*' 'a?' 'a[0]'; do
+    printf '%s\n' "$name" > "$HOME/listing"
+    : > "$CALLS"
+    run uninstall_main --yes
+    [ "$status" = 1 ]
+    [[ "$output" == *'MSB returned an unsafe sandbox name'* ]]
+    [ -d "$HOME/.local/state/acq" ]
+    run grep -E '^(stop|rm) ' "$CALLS"
+    [ "$status" = 1 ]
+  done
+}
+
 @test "noninteractive removal requires explicit confirmation" {
   run uninstall_main </dev/null
   [ "$status" = 1 ]
