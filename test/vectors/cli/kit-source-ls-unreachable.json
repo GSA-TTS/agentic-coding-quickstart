@@ -25,7 +25,7 @@
           "sources": [
             {
               "repository": "github.com/GSA-TTS/agentic-coding-patterns",
-              "ref": "941a286f912b99475429c3c00db49a99af5b241e",
+              "ref": "68496e7ba813131c94900fd31897b17c0f4ed14f",
               "directory": "integrations/isolation/acq-kits",
               "provider_kits": ["usai-provider"],
               "discovery_status": "reachable"

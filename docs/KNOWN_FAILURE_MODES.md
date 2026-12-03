@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-02"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -1908,7 +1908,7 @@ For a single sandbox, pass the pinned kit ref with `--kit` or include it in
 `ACQ_EXTRA_KITS`:
 
 ```bash
-acq run opencode . --kit 'git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=941a286f912b99475429c3c00db49a99af5b241e&dir=integrations/isolation/acq-kits/oci-engine'
+acq run opencode . --kit 'git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=68496e7ba813131c94900fd31897b17c0f4ed14f&dir=integrations/isolation/acq-kits/oci-engine'
 ```
 
 Existing sandboxes that were created before this change keep whatever podman
@@ -3126,7 +3126,7 @@ fresh create) is recorded in ADR-0035.
 
 **Status:** Accepted (ADR-0037, Option D). Applies to a kit with
 `files[]` entries marked `readonly: true` (the opt-in `oci-engine` kit, first
-shipped in Patterns v1.18.0 and present at the current v1.19.0 pin, is the only
+shipped in Patterns v1.18.0 and present at the current v2.0.0 pin, is the only
 one) on an sbx sandbox.
 
 ### Symptoms

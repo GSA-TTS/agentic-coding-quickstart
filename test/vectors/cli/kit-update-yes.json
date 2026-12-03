@@ -28,8 +28,8 @@
         "data": {
           "sandbox": "mybox",
           "backend": "msb",
-          "local": "941a286f912b99475429c3c00db49a99af5b241e",
-          "applied": "941a286f912b99475429c3c00db49a99af5b241e",
+          "local": "68496e7ba813131c94900fd31897b17c0f4ed14f",
+          "applied": "68496e7ba813131c94900fd31897b17c0f4ed14f",
           "status": "current",
           "action": "refreshed",
           "kits": ["zscaler-ca-certificate", "usai-provider", "agentic-coding-playbook", "git-ssh-sign"]

@@ -60,7 +60,7 @@ class KitSpecError(Exception):
 # TODO(quarterly): a real, reproducible pin re-reviewed on the quarterly cadence
 # (ADR-0030), sourced from the pinned patterns release.
 CONTROL_PLANE_REPO = "github.com/GSA-TTS/agentic-coding-patterns"
-CONTROL_PLANE_REF = "941a286f912b99475429c3c00db49a99af5b241e"
+CONTROL_PLANE_REF = "68496e7ba813131c94900fd31897b17c0f4ed14f"
 CONTROL_PLANE_DIR = "integrations/isolation/acq-kits"
 
 # The built-in neutral kit bundle, in apply order (ADR-0011, ADR-0016). The
@@ -113,7 +113,7 @@ AGENT_KIT_NAMES = tuple(AGENT_KITS)
 # ``opencode`` is the bundled Patterns agent kit, which fetches its pinned,
 # SHA-256-verified binary from npm's registry (what Bash applies too).
 # ---------------------------------------------------------------------------
-KIT_NETWORK_ALLOW_REF = "941a286f912b99475429c3c00db49a99af5b241e"
+KIT_NETWORK_ALLOW_REF = "68496e7ba813131c94900fd31897b17c0f4ed14f"
 KIT_NETWORK_ALLOW: dict[str, tuple[str, ...]] = {
     "zscaler-ca-certificate": (),
     "usai-provider": ("api.gsa.usai.gov",),
@@ -123,7 +123,7 @@ KIT_NETWORK_ALLOW: dict[str, tuple[str, ...]] = {
         "github.com:443",
     ),
     "git-ssh-sign": (),
-    "opencode": ("registry.npmjs.org",),
+    "opencode": ("registry.npmjs.org", "models.dev"),
 }
 
 

@@ -18,7 +18,7 @@
       "ACQ_MSB_VERSION": "0.7.7",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
-      "ACQ_EXTRA_KITS": "git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=941a286f912b99475429c3c00db49a99af5b241e&dir=integrations/isolation/acq-kits/opencode"
+      "ACQ_EXTRA_KITS": "git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=68496e7ba813131c94900fd31897b17c0f4ed14f&dir=integrations/isolation/acq-kits/opencode"
     },
     "unset": [
       "ACQ_BACKEND",
