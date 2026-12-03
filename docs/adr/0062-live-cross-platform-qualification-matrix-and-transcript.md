@@ -35,7 +35,8 @@ ADR-0053 also keeps Python qualification independent of Bash stable releases.
 
 Tier-3 qualification is a Python release-readiness gate, not a development-PR
 merge gate. Keep offline evaluator tests in PR CI and invoke the committed-ledger
-gate manually or as a reusable workflow. Before Python tagging or publication,
+gate manually or as a reusable workflow, with monthly advisory currency monitoring
+on the default branch. Before Python tagging or publication,
 the publisher must evaluate the exact reviewed, accepted-main candidate using
 the reviewed rules at that revision and require a green result. A changed
 candidate requires another evaluation. Manual success alone does not authorize
@@ -183,9 +184,13 @@ gate must not be required as a development-PR status check; any existing
 requirement must be removed before the workflow change merges. Bash stable
 releases remain independent. See `docs/howto/release-gate-setup.md`.
 
-Stale evidence no longer produces weekly, push or PR-level warnings;
-replacement monitoring remains separately tracked, with administrator ownership
-and a proposed cadence awaiting acceptance (see Links / tracking). A Python candidate
+Stale evidence produces monthly advisory warnings rather than weekly, push or
+PR-level reports. Monthly monitoring can leave expired evidence unnoticed for
+about a month; mandatory exact-candidate evaluation before publication remains
+the safety boundary. Before retiring weekly monitoring, the team should nominate
+a monitoring operator and confirm monthly review plus review before each Python
+publication candidate (see Links / tracking for ownership acceptance).
+A Python candidate
 that changes none of the Tier-3 surface needs no new live run, so the gate can
 evaluate existing transcripts. A claimed cell may carry a dated, reasoned waiver in the ledger,
 which lowers the bar: the gate reports it as waived and blocks again once it
@@ -203,8 +208,8 @@ Python publication, regenerated after a Tier-3 surface change lands on `main`.
 are covered by `py-acq/tests/test_qualification.py`. The ledger
 (`docs/qualification-ledger.json`) records each run as metadata plus the SHA-256
 of its `transcript.json`; `python -m qualification.gate check` evaluates the
-release gate from it. The `Tier-3 release gate` workflow runs only by manual
-dispatch or reusable-workflow invocation, checking out the invocation's commit
+release gate from it. The `Tier-3 release gate` workflow runs by manual
+dispatch, reusable-workflow invocation, or monthly advisory monitoring, checking out the invocation's commit
 with full history. Offline evaluator and workflow-contract tests remain in
 ordinary PR CI (`py-acq/tests/test_qualification_gate.py` and
 `py-acq/tests/test_tier3_workflow.py`). The ledger may carry dated, reasoned
@@ -337,7 +342,8 @@ this amendment changes where the branch is pushed, not who reviews the PR.
 
 The final release-readiness decision is incorporated into Context, Decision,
 Considered Alternatives, Consequences and Verification above. It replaces the
-original PR-wide gate and base-branch rule checkout; the qualification matrix,
+original PR-wide gate and base-branch rule checkout, and replaces weekly monitoring
+with monthly advisory reporting; the qualification matrix,
 currency rules and evidence-review requirements are unchanged. Operating details
 are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
 
@@ -346,5 +352,4 @@ are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
 - [Python publication authorization](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/742)
   tracks exact-candidate evaluation and human approval before tagging or publication.
 - [Replacement currency monitoring](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/796)
-  tracks owner/cadence acceptance and replacement warnings; no monitoring mechanism
-  is activated by this decision.
+  tracks operator acceptance and review of the monthly advisory warnings.

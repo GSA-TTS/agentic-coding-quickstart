@@ -74,8 +74,9 @@ or a prerelease label do not satisfy those prerequisites. See
   checks before relying on that path. A separately approved App/PAT requires
   repository-scoped contents, pull-request and issue permissions needed by
   tagging/comment/label operations. Do not print or persist token values.
-- **Required-check policy:** `tier3-release-gate.yml` runs only by manual dispatch
-  or as a reusable workflow, not on ordinary PRs, pushes or a weekly schedule.
+- **Required-check policy:** `tier3-release-gate.yml` runs by manual dispatch,
+  as a reusable workflow, and monthly for advisory default-branch currency monitoring,
+  not on ordinary PRs or pushes. Monthly results do not qualify a publication candidate.
   Remove its job name from any required PR checks before this change merges;
   otherwise PRs may wait forever for a check that never reports. No ruleset
   change or waiver is implemented here. A future release workflow for the

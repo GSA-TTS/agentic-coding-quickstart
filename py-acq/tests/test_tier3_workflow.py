@@ -22,7 +22,10 @@ exit "$rc"'''
 
 def _assert_contract(workflow):
     triggers = workflow.get("on", workflow.get(True))  # PyYAML's YAML 1.1 'on'
-    assert triggers == {"workflow_call": None, "workflow_dispatch": None}
+    assert triggers == {
+        "workflow_call": None, "workflow_dispatch": None,
+        "schedule": [{"cron": "17 6 1 * *"}],
+    }
     assert workflow["permissions"] == {"contents": "read"}
     assert set(workflow["jobs"]) == {"gate"}
     job = workflow["jobs"]["gate"]
@@ -47,13 +50,13 @@ def _assert_contract(workflow):
             assert len(revision) == 40 and all(c in "0123456789abcdef" for c in revision)
 
 
-def test_release_gate_only_runs_on_demand_at_its_candidate_revision():
+def test_release_gate_runs_on_demand_or_monthly_at_the_invocation_revision():
     _assert_contract(yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
 
 
 @pytest.mark.parametrize("mutation", [
     "write-permission", "persist-credentials", "continue-on-error", "exit-zero",
-    "comment-only", "base-worktree", "step-continue-on-error", "old-triggers",
+    "comment-only", "base-worktree", "step-continue-on-error", "old-triggers", "weekly",
 ])
 def test_contract_rejects_review_regressions(mutation):
     workflow = deepcopy(yaml.safe_load(WORKFLOW.read_text(encoding="utf-8")))
@@ -73,6 +76,8 @@ def test_contract_rejects_review_regressions(mutation):
         evaluation["run"] = evaluation["run"].replace("PYTHONPATH=", "# PYTHONPATH=")
     elif mutation == "base-worktree":
         job["steps"].insert(2, {"run": 'git worktree add --detach "$RUNNER_TEMP/base" HEAD^'})
+    elif mutation == "weekly":
+        workflow[True]["schedule"] = [{"cron": "17 6 * * 1"}]
     else:
         workflow[True] = {"pull_request": None, "push": None, "schedule": []}
     with pytest.raises(AssertionError):

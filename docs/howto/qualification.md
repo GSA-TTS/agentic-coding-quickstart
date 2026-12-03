@@ -537,7 +537,10 @@ Per-attempt timestamps are in the transcript; for one written by an older harnes
 pass `--recorded-at <ISO 8601 UTC>`.
 
 The gate, `python3 -m qualification.gate check`, runs in CI (`Tier-3 release gate`)
-only when manually dispatched or called by a release workflow. It needs no live
+when manually dispatched, called by a release workflow, or monthly for advisory
+currency monitoring on the default branch (first of each month at 06:17 UTC).
+A scheduled result cannot replace evaluation of the exact publication candidate.
+It needs no live
 run: for each of
 the seven claimed cells it takes the latest ledger entry and passes it only if the
 verdict is `PASS`, it is under 90 days old, its backend version meets the floors and

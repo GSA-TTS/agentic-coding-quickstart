@@ -3,8 +3,10 @@
 # unexpired maintainer waiver. This job evaluates recorded evidence; it does not
 # run live backend qualification.
 #
-# Run manually or through a reusable-workflow call, not on development PRs,
-# pushes, or a schedule. This is not a required PR check or a Bash release gate.
+# Run manually, through a reusable-workflow call, or monthly to monitor evidence
+# currency on the default branch. Monthly results are advisory warnings, not
+# release-candidate qualification. No development-PR or push triggers; this is
+# not a required PR check or a Bash release gate.
 #
 # The release candidate supplies both the ledger and the evaluator's rules, so
 # it can weaken those rules and make its own run green. Success is advisory,
@@ -18,6 +20,8 @@ name: Tier-3 release gate
 on:
   workflow_call:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 1 * *' # First of each month at 06:17 UTC.
 
 concurrency:
   group: tier3-release-gate-${{ github.sha }}
