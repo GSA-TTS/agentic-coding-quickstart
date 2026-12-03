@@ -3,7 +3,7 @@ title: "Manual Python preview freeze and publication"
 description: "Exact-byte approval, dedicated Git npm packaging and isolated Homebrew previews"
 status: draft
 tier: 3
-last_updated: "2026-12-01"
+last_updated: "2026-12-03"
 related_files: ["docs/adr/0075-manual-python-preview-publisher.md", ".github/workflows/python-preview.yml", "scripts/preview_publisher.py", "scripts/preview_packaging.py", "docs/howto/qualification.md"]
 ---
 
@@ -15,7 +15,7 @@ Merging this implementation does not enable publication.
 
 ## Freeze and inspect
 
-Dispatch `Python preview` from `main` with the full accepted source SHA and
+Dispatch `Python preview` from `main` with the full current main tip SHA and
 `5.0.0-rc.N` (`N > 0`). Leave `publish=false`. The reusable builder embeds this
 identity, checks installed runtime identity, and constructs the offline asset
 set. The freeze job generates `preview-manifest.json`, route artifacts and a
@@ -28,6 +28,29 @@ an AI-generated transport commit, not an accepted source integration commit.
 Its `v5.0.0-rc.N-npm` tag belongs to the dedicated package repository. A dry run
 permits cloning `preview-npm.bundle` for exact-commit native tests without any
 remote ref creation.
+
+Only the then-current tip of main can be published. The source guard retains
+the main-ref, exact checkout and accepted-ancestor checks, and additionally
+requires `GITHUB_SHA == source_sha`. A local reusable workflow runs at the
+dispatch commit; its `ref` input only selects the source checkout. The equality
+guard therefore binds the actual builder to the source by construction.
+An older accepted ancestor cannot be republished. If main advances before the
+publication dispatch, a newer-main publish needs the then-current tip and newly
+frozen/tested bytes rather than reusing the older candidate.
+
+### Frozen manifest schema
+
+`preview-manifest.json` schema 1 requires `fixture`, `version`, `source_sha`,
+`builder_revision`, `harness_revision`, `patterns_revision`, `pin_files_sha256`,
+`runtimes` and `assets`. `builder_revision` is taken from `GITHUB_SHA` at freeze,
+not inferred from checkout, and must equal the full source SHA and checked-out
+harness revision. Offline verification requires the same three-way equality;
+it does not need a dispatch environment. The build-context hashes and runtime
+pins thus describe the real builder. Route generation, packaging publication
+and installed-candidate verification use this verified manifest; npm's offline
+installer also rejects missing or unequal builder/source/harness identities.
+Older manifests without `builder_revision` are rejected. These have only been
+unpublished fixtures so far, so no published-manifest migration is needed.
 
 Local fixture verification is not real RC or native qualification evidence.
 Hash verification alone does not establish supplier identity or offline
@@ -110,8 +133,8 @@ cells with the evaluator's exact reason, never renamed to passes. Hosted CI can
 evaluate these records, but live sandbox/inference observations need provisioned
 native hosts. Missing, blocked or skipped observations stop publication.
 
-Dispatch publication with the prior successful freeze run, approved source,
-version, manifest digest and `confirmation="publish 5.0.0-rc.N"`. No rebuilding
+Dispatch publication from the same main tip with the prior successful freeze run,
+approved source, version, manifest digest and `confirmation="publish 5.0.0-rc.N"`. No rebuilding
 occurs. After verifying bytes/evidence/attestations and credentials, the workflow
 refuses existing release and packaging tags, pushes the dedicated packaging tag,
 creates a GitHub prerelease with `latest=false`, then updates only `acq-python`.
