@@ -3295,6 +3295,7 @@ _acq_kit_ref_absolute() {
 # sandbox reloads nothing, exactly the pre-fix behavior. Fail-open.
 # Usage: acq_cli_kits_load BACKEND SANDBOX_NAME
 acq_cli_kits_load() {
+  if [ "${_ACQ_MSB_STRICT_SECRET_RESTORE:-0}" = 1 ]; then _acq_cli_kits_restore "$@"; return "$?"; fi
   local backend="${1:-}" name="${2:-}"
   [ -n "$backend" ] && [ -n "$name" ] || return 0
   local file
@@ -3340,6 +3341,60 @@ acq_cli_kits_load() {
   # An empty recorded selection is authoritative too; live extras are not enrolled.
   ACQ_EXTRA_KITS="$_extras"
   acq_debug "cli-kits: reloaded $backend/$name (${#ACQ_CLI_KITS[@]} cli kit(s))"
+  return 0
+}
+
+# Strict secret recovery cannot silently omit a persisted selection. Read the
+# whole record successfully before parsing, so an open or mid-stream read error
+# cannot look like EOF. Commit the selection only after every ref is accepted.
+# Normal healing deliberately retains the best-effort loader above.
+_acq_cli_kits_restore() {
+  _acq_cli_kits_load_strict "$@" || {
+    echo 'acq: recorded kit selection could not be restored.' >&2
+    return 1
+  }
+}
+
+# Existence predicates also fail under an unsearchable parent. Check every
+# ancestor before treating an absent path as a legacy sandbox with no record.
+_acq_cli_kits_path_searchable() {
+  local parent="${1%/*}"
+  while [ -n "$parent" ]; do
+    if [ -e "$parent" ] || [ -L "$parent" ]; then
+      [ -d "$parent" ] && [ -x "$parent" ] || return 1
+    fi
+    [ "$parent" != / ] || break
+    parent="${parent%/*}"
+    [ -n "$parent" ] || parent=/
+  done
+  return 0
+}
+
+_acq_cli_kits_load_strict() {
+  local file content line val extras="" selected=()
+  file=$(_acq_cli_kits_file "${1:-}" "${2:-}") || return 1
+  _acq_cli_kits_path_searchable "$file" || return 1
+  [ -e "$file" ] || [ -L "$file" ] || return 0
+  [ -f "$file" ] && [ -r "$file" ] || return 1
+  content=$(cat -- "$file" 2>/dev/null) || return 1
+  while IFS= read -r line; do
+    case "$line" in
+      kit=* | extra=*)
+        val="${line#*=}"
+        case "$val" in
+          "" | git+http* | /* | [A-Za-z]:/* | [A-Za-z]:\\*) ;;
+          *) return 1 ;;
+        esac
+        kit_ref_shape_check "$val" 'recorded kit' 2>/dev/null || return 1
+        case "$line" in
+          kit=*) selected+=("$val") ;;
+          extra=*) [ -z "$val" ] || extras="${extras:+$extras }$val" ;;
+        esac
+        ;;
+    esac
+  done <<< "$content"
+  ACQ_CLI_KITS=( ${selected[@]+"${selected[@]}"} )
+  ACQ_EXTRA_KITS="$extras"
   return 0
 }
 
