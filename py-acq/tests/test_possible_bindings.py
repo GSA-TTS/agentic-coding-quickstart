@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from acq_py import cli, msb, secretstore
+from acq_py import cli, kits, msb, secretstore
 
 
 @pytest.fixture
@@ -41,6 +41,8 @@ def _effect(monkeypatch, outcome):
     def modify(name, flags, secret_env=None, timeout=None):
         calls.append(list(flags))
         result = real(name, flags, secret_env, timeout)
+        if outcome == "success":
+            return result
         if "--secret" in flags:
             assert result
             if outcome == "failure":
@@ -52,6 +54,109 @@ def _effect(monkeypatch, outcome):
 
     monkeypatch.setattr(msb, "_modify", modify)
     return calls
+
+
+def _uncertain_rotation(monkeypatch, service="svc"):
+    if service == "svc":
+        secretstore.set_secret(service, None, "synthetic-binding-value", "api.example.gov", "SVC_KEY")
+    else:
+        secretstore.set_secret(service, None, "synthetic-binding-value")
+    msb.secret_feed(secretstore.GLOBAL, service, "")
+    with monkeypatch.context() as patch:
+        _effect(patch, "failure")
+        with pytest.raises(msb.MsbError):
+            msb.secret_feed(secretstore.GLOBAL, service, "")
+
+
+def test_reconcile_rotates_uncertain_confirmed_grant_without_removal(monkeypatch, box):
+    _uncertain_rotation(monkeypatch)
+    monkeypatch.setenv("ACQ_MSB_STUB_REQUIRE_RESTART", "1")
+    calls = _effect(monkeypatch, "success")
+    assert msb.reconcile_bindings("box") == []
+    assert ["--secret-rm", "SVC_KEY"] not in calls
+    assert ["--secret", "SVC_KEY@api.example.gov"] in calls
+    assert "SVC_KEY" in json.loads(box.read_text())["box"]
+    rec = msb.held_read("box")
+    assert "SVC_KEY" in rec.bindings and rec.possible_bindings == []
+
+
+def test_reconcile_preserves_uncertain_held_provider_excluded_from_plan(monkeypatch, box):
+    _uncertain_rotation(monkeypatch, "usai")
+    with kits.provider_kits_env(""):
+        kits.provenance_write("msb", "box")
+    monkeypatch.setenv("ACQ_MSB_STUB_REQUIRE_RESTART", "1")
+    calls = _effect(monkeypatch, "success")
+    with kits.recorded_provider_selection("msb", "box"):
+        assert msb.secret_bindings("box")[0] == []
+        assert msb.reconcile_bindings("box") == []
+    assert ["--secret-rm", "USAI_API_KEY"] not in calls
+    assert ["--secret", "USAI_API_KEY@api.gsa.usai.gov"] in calls
+    assert "USAI_API_KEY" in json.loads(box.read_text())["box"]
+    assert "USAI_API_KEY" in msb.held_read("box").bindings
+
+
+@pytest.mark.parametrize("outcome", ["failure", "interrupt", "timeout", "missing"])
+def test_reconcile_unconfirmed_rotation_keeps_grant_and_marker(monkeypatch, box, outcome):
+    _uncertain_rotation(monkeypatch)
+    monkeypatch.setenv("ACQ_MSB_STUB_REQUIRE_RESTART", "1")
+    if outcome == "missing":
+        monkeypatch.setattr(secretstore, "resolve", lambda *args: None)
+        calls = _effect(monkeypatch, "success")
+    else:
+        calls = _effect(monkeypatch, outcome)
+    if outcome in ("interrupt", "timeout"):
+        expected = KeyboardInterrupt if outcome == "interrupt" else subprocess.TimeoutExpired
+        with pytest.raises(expected):
+            msb.reconcile_bindings("box")
+    else:
+        assert msb.reconcile_bindings("box") == ["svc"]
+    assert ["--secret-rm", "SVC_KEY"] not in calls
+    assert "SVC_KEY" in json.loads(box.read_text())["box"]
+    rec = msb.held_read("box")
+    assert "SVC_KEY" in rec.bindings and rec.possible_bindings
+
+
+@pytest.mark.parametrize("remove_fails", [False, True])
+def test_reconcile_revokes_possible_only_excluded_addition(monkeypatch, box, remove_fails):
+    secretstore.set_secret("usai", None, "synthetic-binding-value")
+    with monkeypatch.context() as patch:
+        _effect(patch, "failure")
+        with pytest.raises(msb.MsbError):
+            msb.secret_feed(secretstore.GLOBAL, "usai", "")
+    assert msb.held_read("box").bindings == {}
+    with kits.provider_kits_env(""):
+        kits.provenance_write("msb", "box")
+    if remove_fails:
+        monkeypatch.setenv("ACQ_MSB_STUB_FAIL_RM", "box")
+    calls = _effect(monkeypatch, "success")
+    with kits.recorded_provider_selection("msb", "box"):
+        assert msb.reconcile_bindings("box") == (["usai"] if remove_fails else [])
+    assert calls == [["--secret-rm", "USAI_API_KEY"]]
+    assert ("USAI_API_KEY" in json.loads(box.read_text())["box"]) == remove_fails
+    assert bool(msb.held_read("box").possible_bindings) == remove_fails
+
+
+def test_reconcile_conflicting_possible_endpoint_fails_without_deleting_grant(monkeypatch, box):
+    _uncertain_rotation(monkeypatch)
+    msb.held_update("box", lambda r: r.possible_bindings[0].update(host="other.example.gov"))
+    calls = _effect(monkeypatch, "success")
+    assert msb.reconcile_bindings("box") == ["svc"]
+    assert calls == []
+    rec = msb.held_read("box")
+    assert rec.bindings["SVC_KEY"]["host"] == "api.example.gov"
+    assert rec.possible_bindings[0]["host"] == "other.example.gov"
+    assert "SVC_KEY" in json.loads(box.read_text())["box"]
+
+
+def test_recovered_rotation_records_effective_scope_for_later_revocation(monkeypatch, box, capsys):
+    _uncertain_rotation(monkeypatch)
+    secretstore.set_secret("svc", "box", "synthetic-binding-value", "api.example.gov", "SVC_KEY")
+    calls = _effect(monkeypatch, "success")
+    assert msb.reconcile_bindings("box") == []
+    assert msb.held_read("box").bindings["SVC_KEY"]["scope"] == "sandbox"
+    calls.clear()
+    assert _remove(capsys, "box")[0] == 0
+    assert ["--secret-rm", "SVC_KEY"] in calls
 
 
 @pytest.mark.parametrize("outcome", ["failure", "interrupt", "timeout"])

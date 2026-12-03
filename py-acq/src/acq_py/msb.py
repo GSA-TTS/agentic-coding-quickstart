@@ -1998,6 +1998,52 @@ def start(name: str) -> None:
         raise
 
 
+def _recover_possible(rec: HeldRecord) -> list[str]:
+    """Revoke uncertain additions, but rotate confirmed grants without deleting them.
+
+    A conflicting possible endpoint cannot be safely recovered in place: retain
+    both identities for explicit revocation and report failure rather than guess.
+    """
+    for env in sorted({e["env"] for e in rec.possible_bindings}):
+        possible = [e for e in rec.possible_bindings if e["env"] == env]
+        held = rec.bindings.get(env)
+        if held is None:
+            if _drop(rec, env):
+                continue
+        elif all(e["service"] == held["service"] and e["host"] == held["host"] for e in possible):
+            if _recover_rotation(rec, env, held):
+                continue
+        return sorted({e["service"] for e in rec.possible_bindings})
+    return []
+
+
+def _recover_rotation(rec: HeldRecord, env: str, held: dict) -> bool:
+    """Re-feed a confirmed endpoint, even when selection excludes new grants.
+
+    Only a successful backend rotation clears its possible markers; failed or
+    interrupted calls retain them. This confirms binding inventory, not delivery.
+    No endpoint is removed, including other variables held by the same service.
+    """
+    service = held["service"]
+    value = secretstore.resolve(service, rec.name)
+    if not value:
+        return False
+    attempt = _set_pending(rec, service, effective_identity(service, rec.name), save=True,
+                           possible={"env": env, **held})
+    if not _modify(rec.name, ["--secret", f"{env}@{held['host']}"], {env: value}):
+        _settle(rec, service, attempt, "failed")
+        return False
+    bound = BoundSecret(service, SecretBinding(env, held["host"]), _has_own_value(service, rec.name))
+
+    def mutate(r):
+        r.bindings[env] = bound.entry()
+        r.note(service)
+        r.possible_bindings = [e for e in r.possible_bindings if e["env"] != env]
+
+    _held_apply(rec, mutate)
+    return True
+
+
 def reconcile_bindings(name: str) -> list[str]:
     """Bind, before starting sandbox ``name``, what the store gained while it was stopped.
 
@@ -2005,16 +2051,19 @@ def reconcile_bindings(name: str) -> list[str]:
     record does not show is added with ``msb modify`` (:func:`_put`, which first
     removes a binding it replaces). One whose only change is its scope is just
     recorded: ``msb start`` receives the value that takes precedence.
-    Nothing is unbound here; that is ``secret rm``'s job. Returns the services
-    that could not be bound.
+    Uncertain additions are revoked before applying the plan. Confirmed grants
+    are never deleted for uncertainty: they rotate in place, even when the plan
+    excludes new grants. Unlike ``secret rm``, recovery must preserve existing
+    access. Possible markers survive until removal or rotation is confirmed.
+    Returns the services that could not be bound or recovered.
     """
     rec = held_read(name)
     planned, values = secret_bindings(name)
     failed: list[str] = []
     try:
-        for env in sorted({e["env"] for e in rec.possible_bindings}):
-            if not _drop(rec, env):
-                return sorted({e["service"] for e in rec.possible_bindings})
+        failed = _recover_possible(rec)
+        if failed:
+            return failed
         for bound in planned:
             entry = rec.bindings.get(bound.binding.env)
             if entry == bound.entry():
@@ -2146,6 +2195,8 @@ def _drop(rec: HeldRecord, env: str, timeout: float | None = None, *, keep: str 
     service a caller is replacing, whose own attempt is already recorded), so a
     crash or an msb that did more than it reported can never leave evidence of a
     delivery that was being taken away.
+    Explicit revocation removes both confirmed and possible identities; unlike
+    reconciliation it must not preserve a possibly-rotated existing grant.
     """
     for candidate, entry in rec.candidates():
         if candidate == env and entry["service"] != keep:
@@ -2359,6 +2410,8 @@ def _unbind_one(scope: Scope, service: str, sandbox: str) -> str:
     Returns ``ok``, ``failed`` (a recorded binding could not be removed) or
     ``unconfirmed`` (acq has no record of what the sandbox holds, and could not
     confirm it does not hold this binding).
+    Both confirmed and possible inventory are revocation targets, including
+    uncertain rotations that reconciliation must instead preserve.
     """
     rec = held_read(sandbox)
     wanted = "global" if scope.is_global else "sandbox"

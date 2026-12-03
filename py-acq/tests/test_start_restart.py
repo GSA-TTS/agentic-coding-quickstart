@@ -614,6 +614,25 @@ def test_start_on_a_running_sandbox_skips_msb_start_but_heals(monkeypatch, tmp_p
     assert "already running" in out
 
 
+def test_running_start_recovers_uncertain_rotation_without_revoking(monkeypatch, tmp_path, capsys, children):
+    _env(monkeypatch, tmp_path)
+    _create(capsys, tmp_path)
+    _spy_heal(monkeypatch, [])
+    rec = msb.held_read("box")
+    rec.possible_bindings = [{"env": "USAI_API_KEY", **rec.bindings["USAI_API_KEY"]}]
+    rec.save()
+    monkeypatch.setenv("ACQ_MSB_STUB_REQUIRE_RESTART", "1")
+    children.clear()
+    rc, _doc, out, err = _acq(capsys, "start", "box")
+    assert rc == 0, err
+    assert "already running" in out
+    assert not any("--secret-rm" in argv for argv, _env in children)
+    assert any("USAI_API_KEY@api.gsa.usai.gov" in argv for argv, _env in children)
+    assert "USAI_API_KEY" in _stub_records(tmp_path)["box"]
+    assert "USAI_API_KEY" in msb.held_read("box").bindings
+    assert msb.held_read("box").possible_bindings == []
+
+
 def test_start_missing_and_sbx_refusals(monkeypatch, tmp_path, capsys, children):
     _env(monkeypatch, tmp_path)
     rc, doc, _out, _err = _acq(capsys, "start", "nope", "--json")
