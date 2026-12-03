@@ -236,7 +236,7 @@ Agent assumes host filesystem layout, not container layout.
 - Agent appears stuck
 - Eventually fails with timeout
 - OpenCode shows a retry notice for a streamed-response read timeout: `Timed out
-  waiting for response data` on OpenCode 2.0.30 (the version the kit installs),
+  waiting for response data` on OpenCode 2.0.30,
   `SSE read timed out` on 1.18.x
 
 ### Root Cause
