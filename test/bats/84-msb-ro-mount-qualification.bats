@@ -20,7 +20,10 @@ teardown() { acq_teardown_stubs; }
 
 load 'helper'
 
-@test "cell oracle credential names pass Bash provider and msb bind validation" {
+# Sanity check only: the Bash validators never enforced the reserved ACQ_ prefix, so this
+# passes for the old names too. The regression that fails on them is the Python one in
+# py-acq/tests/test_qualify_backend_cell.py (real key-env policy).
+@test "cell oracle credential names are accepted by the Bash provider and msb bind helpers" {
   run env REPO_ROOT="$REPO_ROOT" bash -c '
     . "$REPO_ROOT/acq.backends/common.sh"
     . "$REPO_ROOT/acq.backends/msb.sh"
