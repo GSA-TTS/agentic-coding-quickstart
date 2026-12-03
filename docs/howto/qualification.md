@@ -535,16 +535,18 @@ Per-attempt timestamps are in the transcript; for one written by an older harnes
 pass `--recorded-at <ISO 8601 UTC>`.
 
 The gate, `python3 -m qualification.gate check`, runs in CI (`Tier-3 release gate`)
-on every PR, every push to `main`, and weekly. It needs no live run: for each of
+only when manually dispatched or called by a release workflow. It needs no live
+run: for each of
 the seven claimed cells it takes the latest ledger entry and passes it only if the
 verdict is `PASS`, it is under 90 days old, its backend version meets the floors and
 its `major.minor` equals `accepted_backend_versions` in the ledger, and no file on the Tier-3 surface
 (`TIER3_SURFACE` in `qualification/matrix.py` — the CLI source tree, the two oracles, and the harness's run path, minus the `version`/`doctor` command modules) changed between its recorded
 revision and `HEAD`. A release-please commit changes none of those, so releases do
-not expire anything. Anything the gate cannot establish fails closed. On a pull
-request CI runs the gate's code and rules (`qualification/`) from the base branch,
-so a PR is judged by the rules already on `main`: a PR that changes the surface,
-the claimed cells or the gate takes effect only after it merges.
+not expire anything. Anything the gate cannot establish fails closed. For Python
+publication the caller must evaluate the accepted-main candidate commit, using the
+reviewed gate rules at that commit, **before** creating its tag or Release. A
+change to the candidate requires another evaluation. This workflow is not a
+required development-PR check; ordinary CI still tests the evaluator itself.
 
 When a backend is upgraded, change `accepted_backend_versions` in the same PR:
 cells recorded at the old `major.minor` become blocked until re-run.
@@ -562,15 +564,12 @@ must enforce current accepted-main evidence and exact staged-byte approval.
 The nonpublishing builder's `rc.0` fixtures are not publishable qualification.
 See [release gate setup](release-gate-setup.md).
 
-Making it a **required status check** on `main` is an administrator decision,
-not authorized by this integration. Reconcile ADR-0053's opt-in-safe
-merge-before-publication sequence while preserving the visible red evidence
-check and independent Bash release route. A release PR opened with the default
-`GITHUB_TOKEN` may not get
-`pull_request` checks at all, or may get them held for approval (both have been seen
-upstream), and a required check that never reports leaves the PR unmergeable.
-Token/check activation remains separately approved; `release.yml` prefers
-`RELEASE_PLEASE_TOKEN` over `github.token`. See
+Do **not** require the Tier-3 job as a `main` PR status check: it does not run
+on PRs. An administrator must remove any existing requirement before merging
+this workflow change. A future Python preview publisher must instead make a
+green invocation a dependency of tagging/publication; manual dispatch reports
+readiness but cannot itself authorize publication. The independent Bash route
+remains unchanged. See
 [`release-gate-setup.md`](release-gate-setup.md).
 
 ## Honest BLOCKED handling

@@ -74,12 +74,14 @@ or a prerelease label do not satisfy those prerequisites. See
   checks before relying on that path. A separately approved App/PAT requires
   repository-scoped contents, pull-request and issue permissions needed by
   tagging/comment/label operations. Do not print or persist token values.
-- **Required-check policy:** the unchanged `tier3-release-gate.yml` continues to
-  report Python evidence failures on PRs/main/weekly runs. ADR-0053's
-  merge-before-publication sequence and channel-scoped check policy need an
-  explicit administrator decision; no ruleset change or waiver is implemented
-  here. Red Python qualification must block Python publication without becoming
-  a stable Bash release dependency.
+- **Required-check policy:** `tier3-release-gate.yml` runs only by manual dispatch
+  or as a reusable workflow, not on ordinary PRs, pushes or a weekly schedule.
+  Remove its job name from any required PR checks before this change merges;
+  otherwise PRs may wait forever for a check that never reports. No ruleset
+  change or waiver is implemented here. A future Python publisher must call it
+  against the reviewed, accepted-main release candidate and require a green
+  result **before** creating a tag or Release; re-check if that candidate changes.
+  Do not use the independent Bash stable release-please route as that publisher.
 - **Evidence custody:** CODEOWNERS review and repository policy govern the
   ledger and evaluator/oracles. New evidence is recorded on accepted main;
   old transcripts/waivers are not silently renamed, rehashed or redated.

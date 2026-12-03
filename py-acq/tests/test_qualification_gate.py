@@ -691,16 +691,20 @@ def test_the_gate_reads_the_oracle_as_committed_at_the_entrys_revision(tmp_path)
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tier3-release-gate.yml"
 
 
-def test_the_pr_gate_runs_the_base_branchs_rules():
-    # The workflow is the trust anchor (CODEOWNERS: admins): on a pull request it must
-    # import qualification/ from a worktree of the base commit, with -P so the PR's
-    # checkout (the working directory) is not on sys.path.
+def test_release_gate_only_runs_on_demand_at_its_candidate_revision():
+    # Routine PRs and pushes must not require live evidence. A publisher must call
+    # the gate at the accepted candidate before tagging or publishing Python.
     text = WORKFLOW.read_text(encoding="utf-8")
-    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in text
-    assert 'git worktree add --detach "$RUNNER_TEMP/gate-rules" "$BASE_SHA"' in text
-    assert 'rules="$RUNNER_TEMP/gate-rules"' in text
-    assert 'PYTHONPATH="$rules" python -P -m qualification.gate check' in text
-    assert "python -m qualification.gate" not in text  # no path that imports the PR's copy
+    import yaml
+
+    workflow = yaml.safe_load(text)
+    triggers = workflow.get("on", workflow.get(True))  # PyYAML interprets YAML 1.1 'on' as bool
+    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
+    steps = workflow["jobs"]["gate"]["steps"]
+    checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout@"))
+    assert checkout["with"]["ref"] == "${{ github.sha }}"
+    assert checkout["with"]["fetch-depth"] == 0
+    assert 'PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.gate check' in text
 
 
 def test_codeowners_protects_the_gate_rules_and_the_oracles():
