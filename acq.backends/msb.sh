@@ -1114,8 +1114,7 @@ _acq_msb_bind_secrets_into() {
     # global; usai/github are skipped — already bound).
     if command -v acq_secret_meta_list >/dev/null 2>&1; then
       local _svc _binding _env _host _names_snapshot _services _bind_rc
-      _acq_msb_secret_meta_services "$_name" >/dev/null || return 1
-      _services=$(acq_secret_meta_list "$_name") || return 1
+      _services=$(_acq_msb_secret_meta_services "$_name") || return 1
       while IFS= read -r _svc; do
         [ -n "$_svc" ] || continue
         case "$_svc" in usai|github) continue ;; esac  # bound explicitly above
@@ -7259,16 +7258,16 @@ _acq_msb_validate_endpoint_mapping() {
     echo 'acq(msb): --host and --env must be given together.' >&2
     return 1
   fi
-  if ! _acq_msb_env_name_ok "$_env"; then
-    echo 'acq(msb): invalid --env name (use an upper-case name matching [A-Z][A-Z0-9_]*' >&2
-    echo '     that is not a shell, loader, acq or msb control variable).' >&2
+  if ! _acq_msb_binding_ok "$_env" "$_host"; then
+    if ! _acq_msb_env_name_ok "$_env"; then
+      echo 'acq(msb): invalid --env name (use an upper-case name matching [A-Z][A-Z0-9_]*' >&2
+      echo '     that is not a shell, loader, acq or msb control variable).' >&2
+    else
+      echo 'acq(msb): invalid --host (use DNS names or wildcards, comma-separated).' >&2
+    fi
     return 1
   fi
-  case "$_host" in
-    *[!A-Za-z0-9.,*_-]*|,*|*,|*,,*)
-      echo 'acq(msb): invalid --host (use DNS names or wildcards, comma-separated).' >&2
-      return 1 ;;
-  esac
+  return 0
 }
 
 # _acq_msb_has_own_value SERVICE SANDBOX — 0 when SANDBOX holds its own
@@ -7454,7 +7453,10 @@ _acq_msb_secret_apply_one() (
 
 _acq_msb_secret_restore_startup() {
   local sb="$1" _ACQ_MSB_STRICT_SECRET_RESTORE=1
-  if ! _acq_msb_wait_for_exec_ready "$sb" >/dev/null 2>&1 \
+  # modify --restart persists bindings but does not boot a stopped target.
+  # Match normal kit healing: use the credential-aware start before readiness.
+  if { ! _acq_msb_is_running "$sb" && ! acq_backend_start "$sb" >/dev/null 2>&1; } \
+    || ! _acq_msb_wait_for_exec_ready "$sb" >/dev/null 2>&1 \
     || ! _acq_msb_start_ssh_agent_bridge "$sb" \
     || ! acq_cli_kits_load msb "$sb" >/dev/null 2>&1 \
     || ! acq_backend_ensure_kits_applied "$sb" >/dev/null 2>&1; then
@@ -7533,8 +7535,9 @@ acq_backend_secret_set() {
 
   # The binding BEFORE this set: a new --host/--env sidecar can rename the env
   # var or move the host, and running sandboxes still hold the old binding.
-  local _old_binding _old_env _old_host
-  _old_binding=$(_acq_msb_service_binding "$service" "$scope_name")
+  local _old_binding _old_env _old_host _old_rc=0
+  _old_binding=$(_acq_msb_secret_previous_binding "$service" "$scope_name" "$host" "$env_var") || _old_rc=$?
+  [ "$_old_rc" -ne 1 ] || return 1
   _old_env=$(printf '%s' "$_old_binding" | cut -f1)
   _old_host=$(printf '%s' "$_old_binding" | cut -f2)
 
@@ -7554,6 +7557,10 @@ acq_backend_secret_set() {
     fi
   fi
 
+  if [ "$_old_rc" = 2 ]; then
+    _acq_msb_secret_repair_targets "$scope_name" || return 1
+  fi
+
   # Live rotation: new bindings require a restart; report failures per sandbox.
   # Driven off the single binding table so every bound service (usai, github, ...) rotates in place — not just usai.
   local _env _host _binding applied
@@ -7566,6 +7573,41 @@ acq_backend_secret_set() {
 
   _acq_msb_secret_set_guidance "$service" "$_env" "$_host" "$applied"
   return 0
+}
+
+# Explicit replacement can repair invalid metadata; without it do not read a
+# credential or let errexit silently abort. An unknown old binding cannot be
+# safely removed. Return 2 to distinguish metadata repair from VM repair.
+_acq_msb_secret_previous_binding() {
+  local binding
+  if binding=$(_acq_msb_service_binding "$1" "$2"); then
+    printf '%s' "$binding"
+    return 0
+  fi
+  if [ -n "$3" ] && [ -n "$4" ]; then
+    echo 'acq(msb): replacing an unresolved endpoint mapping; the previous binding cannot be identified.' >&2
+    return 2
+  fi
+  echo 'acq(msb): cannot resolve the existing endpoint mapping; no credential was read or stored.' >&2
+  echo '     Repair it with secret set and a valid --host and --env pair, then retry rotation if needed.' >&2
+  return 1
+}
+
+_acq_msb_secret_repair_targets() {
+  local targets
+  if [ -n "$1" ]; then
+    targets="$1"
+  else
+    targets=$(_acq_msb_cli list -q 2>/dev/null) || {
+      echo 'acq(msb): mapping repaired, but sandbox discovery failed; no sandbox was modified.' >&2
+      return 1
+    }
+  fi
+  [ -n "$targets" ] || return 0
+  echo 'acq(msb): value and mapping stored, but the previous sandbox binding is unknown; no sandbox was modified.' >&2
+  echo '     Inspect the persisted MSB bindings and remove the old one with msb modify SANDBOX --secret-rm OLD_ENV,' >&2
+  echo '     then rerun secret set (with --restart if needed). If the old binding cannot be identified, recreate the sandbox.' >&2
+  return 1
 }
 
 acq_backend_secret_propagate() {

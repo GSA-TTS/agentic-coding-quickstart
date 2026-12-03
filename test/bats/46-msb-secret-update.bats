@@ -49,6 +49,7 @@ teardown() { acq_teardown_stubs; }
     acq_secret_resolve() { printf synthetic; }
     _acq_msb_bind_secrets_into() { export OTHER_KEY=synthetic; names+=(OTHER_KEY); }
     _acq_msb_cli() { return 0; }
+    _acq_msb_is_running() { return 0; }
     _acq_msb_wait_for_exec_ready() { [ "${TEST_KEY+x}${OTHER_KEY+x}" = "" ] && echo ready; }
     _acq_msb_start_ssh_agent_bridge() { echo bridge; }
     acq_cli_kits_load() { echo refs; }
@@ -71,6 +72,7 @@ teardown() { acq_teardown_stubs; }
     _ACQ_MSB_SSH_AGENT_FORWARDING=1
     _acq_msb_ssh_agent_link_refresh() { return 0; }
     _acq_msb_cli() { return 9; }
+    _acq_msb_is_running() { return 0; }
     _acq_msb_wait_for_exec_ready() { return 0; }
     acq_cli_kits_load() { return 0; }
     acq_backend_ensure_kits_applied() { return 0; }
