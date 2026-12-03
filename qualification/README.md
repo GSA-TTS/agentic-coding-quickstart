@@ -1,3 +1,11 @@
+---
+title: "Qualification harness"
+description: "Tier-3 transcript tooling and offline evaluator usage"
+status: canonical
+tier: 2
+last_updated: "2026-12-03"
+---
+
 # Qualification harness (ADR-0062)
 
 Tier-3 transcript tooling for the Python `acq` v1 replacement — **not CLI code**.
@@ -89,8 +97,9 @@ qualification.gate check` evaluates the release gate from that ledger. `record`
 refuses a transcript that did not run the committed cell oracle on its own host; the
 gate checks each entry against the repository (oracle hash at its revision, host vs
 cell, no duplicate transcripts) but never sees transcripts, so the ledger's admin
-review remains the control against forged evidence. On a pull request CI runs the
-gate from the base branch, so a PR cannot loosen the rules it is judged by. `python -m
+review remains the control against forged evidence. Workflow trust and publication
+policy are defined by [ADR-0062](../docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md);
+candidate-owned success is advisory, not independent authorization. `python -m
 qualification.gate verify-evidence --base <rev> <pr-body>` checks the transcripts a
 ledger PR inlines: each is the file byte for byte, so its SHA-256 is a recorded
 `transcript_sha256`, and it must reproduce its entry; every entry added since `<rev>`

@@ -3,7 +3,7 @@ title: "Release Gate Setup (maintainer)"
 description: "Independent Bash stable wiring and administrator prerequisites for Python preview publication"
 status: canonical
 tier: 3
-last_updated: "2026-11-30"
+last_updated: "2026-12-03"
 audience: "maintainers"
 keywords: ["release", "release-please", "tier-3", "gate", "required check", "token"]
 related_files: ["docs/howto/qualification.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", ".github/workflows/release.yml", ".github/workflows/build-assets.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
@@ -74,12 +74,18 @@ or a prerelease label do not satisfy those prerequisites. See
   checks before relying on that path. A separately approved App/PAT requires
   repository-scoped contents, pull-request and issue permissions needed by
   tagging/comment/label operations. Do not print or persist token values.
-- **Required-check policy:** the unchanged `tier3-release-gate.yml` continues to
-  report Python evidence failures on PRs/main/weekly runs. ADR-0053's
-  merge-before-publication sequence and channel-scoped check policy need an
-  explicit administrator decision; no ruleset change or waiver is implemented
-  here. Red Python qualification must block Python publication without becoming
-  a stable Bash release dependency.
+- **Required-check policy:** `tier3-release-gate.yml` runs by manual dispatch,
+  as a reusable workflow, and monthly for advisory default-branch currency monitoring,
+  not on ordinary PRs or pushes. Monthly results do not qualify a publication candidate.
+  Remove its job name from any required PR checks before this change merges;
+  otherwise PRs may wait forever for a check that never reports. No ruleset
+  change or waiver is implemented here. A future release workflow for the
+  Python-based ACQ must call it against the reviewed, accepted-main release
+  candidate and require a green result **before** creating a tag or Release;
+  re-check if that candidate changes.
+  Do not use the independent Bash stable release-please route as that publisher.
+  Candidate-owned success is advisory; the publication trust contract is in
+  [ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md).
 - **Evidence custody:** CODEOWNERS review and repository policy govern the
   ledger and evaluator/oracles. New evidence is recorded on accepted main;
   old transcripts/waivers are not silently renamed, rehashed or redated.

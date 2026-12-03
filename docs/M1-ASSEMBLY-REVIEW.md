@@ -3,7 +3,7 @@ title: "M1 assembly review and decision boundaries"
 description: "Fixed-input audit, proposed ADR mapping and outstanding acceptance work for the opt-in candidate"
 status: draft
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-03"
 related_files: ["docs/adr/README.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
 ---
 
@@ -101,6 +101,11 @@ breaking classification for separately approved M2. Do not mutate PR metadata
 or release configuration as part of this documentation delivery.
 
 ## Actual Tier-3 failure and administrator decision
+
+Historical snapshot: the observations and held decisions below predate the
+release-readiness policy in [ADR-0062](adr/0062-live-cross-platform-qualification-matrix-and-transcript.md).
+The PR-wide Tier-3 workflow and its required-check proposal are retired; recorded
+failures remain evidence, not current CI claims.
 
 Hosted Tier-3 run `46369213129` at the Python input evaluated base-branch rules
 successfully and failed with **0 qualified, 2 waived, 5 blocked**. Its Linux

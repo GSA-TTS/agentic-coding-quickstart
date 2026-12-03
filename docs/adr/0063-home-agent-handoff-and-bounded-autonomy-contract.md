@@ -1,5 +1,8 @@
 ---
 title: "Home-agent handoff and bounded autonomy contract"
+description: "Historical fork handoff authorization and enforcement snapshot"
+tier: 1
+last_updated: 2026-12-03
 status: accepted
 date: 2026-11-02
 decision_makers: ["Bret Mogilefsky"]
@@ -25,6 +28,11 @@ per-action approval, what stays gated, and how the work is held accountable,
 while omitting model and provider names from public artifacts.
 
 ## Decision
+
+Historical policy note (2026-12-03): the per-PR Tier-3 transcript requirement below
+is retired; [ADR-0062](0062-live-cross-platform-qualification-matrix-and-transcript.md)
+defines the current qualification boundary. Fork permissions remain historical,
+not current authorization.
 
 **Standing authorization scope (fork-only).** Pre-approved on
 `mogul/agentic-coding-quickstart` without per-action approval: issue/comment
@@ -99,6 +107,9 @@ the seven settled resolutions before merge, and the human merges. No model or
 provider name appears in any public artifact.
 
 ## Enforcement status (2026-11-09)
+
+This is a dated fork snapshot, including the retired PR-wide Tier-3 workflow,
+not a statement of current upstream enforcement. See ADR-0062 for current policy.
 
 The retained gates above are a policy. Most of them are **not enforced by
 repository settings** on `mogul/agentic-coding-quickstart`; they hold by
