@@ -30,7 +30,7 @@ body:
       description: File path or section (e.g., "README.md Quick Start" or "docs/howto/sbx.md")
       placeholder: "README.md"
     validations:
-      required: true
+      required: false
 
   - type: textarea
     id: current
