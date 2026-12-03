@@ -34,6 +34,8 @@ the main-ref, exact checkout and accepted-ancestor checks, and additionally
 requires `GITHUB_SHA == source_sha`. A local reusable workflow runs at the
 dispatch commit; its `ref` input only selects the source checkout. The equality
 guard therefore binds the actual builder to the source by construction.
+The workflow enforces this equality before checkout, so an older source cannot
+select an older guard implementation; `source_guard` repeats it after checkout.
 An older accepted ancestor cannot be republished. If main advances before the
 publication dispatch, a newer-main publish needs the then-current tip and newly
 frozen/tested bytes rather than reusing the older candidate.

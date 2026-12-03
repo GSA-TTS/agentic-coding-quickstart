@@ -116,3 +116,19 @@ def test_different_dispatch_recipe_cannot_build_older_main_source(tmp_path, monk
         publisher.source_guard(source, 'refs/heads/main')
     git('checkout', '-q', dispatch)
     publisher.source_guard(dispatch, 'refs/heads/main')
+
+
+@pytest.mark.parametrize('dispatch', ['b' * 40, 'a' * 40])
+def test_workflow_owned_guard_runs_before_untrusted_source_checkout(dispatch):
+    import os
+
+    import yaml
+    workflow = yaml.safe_load((publisher.ROOT / '.github/workflows/python-preview.yml').read_text())
+    steps = workflow['jobs']['validate']['steps']
+    assert 'run' in steps[0], 'the dispatch-owned guard must precede source checkout'
+    assert steps[0]['env']['SOURCE'] == '${{ inputs.source_sha }}'
+    env = {**os.environ, 'SOURCE': 'a' * 40, 'GITHUB_SHA': dispatch}
+    result = subprocess.run(['bash', '-e', '-c', steps[0]['run']], env=env,
+                            capture_output=True, text=True)
+    assert (result.returncode == 0) == (dispatch == 'a' * 40)
+    assert steps[1]['uses'].startswith('actions/checkout@')

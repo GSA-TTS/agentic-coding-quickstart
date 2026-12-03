@@ -32,8 +32,10 @@ administrative custody, platform signatures or native qualification exist.
 Use a separate manual-only workflow, dispatched from `main` with a full accepted
 source SHA equal to the dispatch commit and an explicit `5.0.0-rc.N` version
 (`N > 0`). A local reusable workflow executes at the dispatch commit; its `ref`
-input changes only the checkout. Require `GITHUB_SHA == source_sha` before
-building, and freeze that dispatch identity as required `builder_revision`, equal
+input changes only the checkout. Require `GITHUB_SHA == source_sha` in the
+dispatch-owned workflow before checkout, then repeat the check in the source
+guard, so an older checkout cannot select an older guard implementation.
+Freeze that dispatch identity as required `builder_revision`, equal
 to source and harness revisions. This makes the recorded build-context hashes
 describe the actual builder, not an older checkout. Build once, then freeze
 the complete enumerated archives, installers, wheelhouses, provenance and route
