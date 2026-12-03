@@ -29,7 +29,7 @@ teardown() { acq_teardown_stubs; }
         custom) printf "BASH_ENV\tapi.invalid\n";;
         *) printf "TEST_KEY\tapi.invalid\n";; esac
     }
-    acq_secret_meta_list() { echo custom; }
+    _acq_msb_secret_meta_services() { echo custom; }
     _acq_provider_fact_safe_host() { return 0; }
     _acq_msb_cli() { echo MODIFIED >&3; }
     _acq_msb_secret_restore_startup() { return 0; }
