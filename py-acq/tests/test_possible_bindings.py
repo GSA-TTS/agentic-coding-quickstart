@@ -159,6 +159,50 @@ def test_recovered_rotation_records_effective_scope_for_later_revocation(monkeyp
     assert ["--secret-rm", "SVC_KEY"] in calls
 
 
+@pytest.mark.parametrize("outcome", ["failure", "interrupt", "timeout", "post-call-record"])
+def test_scope_changing_recovery_retains_scoped_revocation(monkeypatch, box, capsys, outcome):
+    _uncertain_rotation(monkeypatch)
+    secretstore.set_secret("svc", "box", "synthetic-binding-value", "api.example.gov", "SVC_KEY")
+    with monkeypatch.context() as patch:
+        calls = _effect(patch, "success" if outcome == "post-call-record" else outcome)
+        if outcome == "post-call-record":
+            real = msb._modify
+
+            def after_call(*args, **kwargs):
+                result = real(*args, **kwargs)
+                patch.setattr(msb, "_held_apply", lambda *args: (_ for _ in ()).throw(KeyboardInterrupt()))
+                return result
+
+            patch.setattr(msb, "_modify", after_call)
+        if outcome == "failure":
+            assert msb.reconcile_bindings("box") == ["svc"]
+        else:
+            expected = subprocess.TimeoutExpired if outcome == "timeout" else KeyboardInterrupt
+            with pytest.raises(expected):
+                msb.reconcile_bindings("box")
+    rec = msb.held_read("box")
+    assert rec.bindings["SVC_KEY"]["scope"] == "global"
+    assert {e["scope"] for e in rec.possible_bindings} == {"global", "sandbox"}
+    calls = _effect(monkeypatch, "success")
+    assert _remove(capsys, "box")[0] == 0
+    assert ["--secret-rm", "SVC_KEY"] in calls
+
+
+@pytest.mark.parametrize("change", ["host", "env", "both"])
+def test_recovery_refuses_current_value_at_obsolete_endpoint(monkeypatch, box, change):
+    _uncertain_rotation(monkeypatch)
+    host = "other.example.gov" if change in ("host", "both") else "api.example.gov"
+    env = "NEW_KEY" if change in ("env", "both") else "SVC_KEY"
+    secretstore.set_secret("svc", None, "synthetic-binding-value", host, env)
+    calls = _effect(monkeypatch, "success")
+    assert msb.reconcile_bindings("box") == ["svc"]
+    assert calls == []
+    rec = msb.held_read("box")
+    assert rec.bindings["SVC_KEY"]["host"] == "api.example.gov"
+    assert rec.possible_bindings
+    assert "SVC_KEY" in json.loads(box.read_text())["box"]
+
+
 @pytest.mark.parametrize("outcome", ["failure", "interrupt", "timeout"])
 @pytest.mark.parametrize("remove_fails", [False, True])
 @pytest.mark.parametrize("scope", ["-g", "box"])

@@ -2023,18 +2023,23 @@ def _recover_rotation(rec: HeldRecord, env: str, held: dict) -> bool:
     Only a successful backend rotation clears its possible markers; failed or
     interrupted calls retain them. This confirms binding inventory, not delivery.
     No endpoint is removed, including other variables held by the same service.
+    The current destination must still match; never send a replacement value
+    to an obsolete endpoint. Record the effective scope before the backend call
+    so even a partially applied scope change remains explicitly revocable.
     """
     service = held["service"]
+    binding = service_binding(service, rec.name)
+    if binding is None or binding != SecretBinding(env, held["host"]):
+        return False
     value = secretstore.resolve(service, rec.name)
     if not value:
         return False
+    bound = BoundSecret(service, binding, _has_own_value(service, rec.name))
     attempt = _set_pending(rec, service, effective_identity(service, rec.name), save=True,
-                           possible={"env": env, **held})
-    if not _modify(rec.name, ["--secret", f"{env}@{held['host']}"], {env: value}):
+                           possible={"env": env, **bound.entry()})
+    if not _modify(rec.name, ["--secret", binding.flag], {env: value}):
         _settle(rec, service, attempt, "failed")
         return False
-    bound = BoundSecret(service, SecretBinding(env, held["host"]), _has_own_value(service, rec.name))
-
     def mutate(r):
         r.bindings[env] = bound.entry()
         r.note(service)
