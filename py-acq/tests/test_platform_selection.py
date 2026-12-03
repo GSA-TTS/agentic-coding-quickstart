@@ -67,10 +67,13 @@ def test_every_collected_item_is_selected_exactly_once():
     macos = _collect(_expression("macos-native"))
     neutral = _collect(_expression("linux-neutral"))
 
+    shared = _collect("platform_shared")
+
     assert all_items
-    assert not windows & macos, "a native test needs an explicit shared classification"
+    assert windows & macos == shared, "a native test needs an explicit shared classification"
     assert neutral | windows | macos == all_items
-    assert not (neutral & windows) and not (neutral & macos) and not (windows & macos)
+    assert not (neutral & windows) and not (neutral & macos)
+    assert not shared & neutral, "a shared test must not also run in the neutral lane"
 
 
 def test_windows_native_regression_sentinels_are_selected():
