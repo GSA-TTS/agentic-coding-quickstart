@@ -1387,10 +1387,20 @@ class HeldRecord:
     # True when this was read from (or written to) a record file: a fence for a
     # late writer must tell "no record" from a record with no instance (schema 1).
     present: bool = False
+    possible_bindings: list[dict] = field(default_factory=list)
+
+    def candidates(self) -> list[tuple[str, dict]]:
+        """Revocation inventory, including unconfirmed additions (not delivery evidence)."""
+        return list(self.bindings.items()) + [(e["env"], e) for e in self.possible_bindings]
+
+    def holder(self, env: str) -> dict | None:
+        return next((entry for candidate, entry in self.candidates() if candidate == env), None)
 
     def knows(self, service: str) -> bool:
-        """True when acq knows whether this sandbox holds ``service``."""
-        return self.complete or service in self.services
+        """True when the revocation inventory covers ``service``, not proof of delivery."""
+        return self.complete or service in self.services or any(
+            e["service"] == service for e in self.possible_bindings
+        )
 
     def note(self, service: str) -> None:
         if service not in self.services:
@@ -1445,7 +1455,10 @@ def held_read(name: str) -> HeldRecord:
             secretstore.name_ok(k) and apply_record.entry_problem(v) is None for k, v in apply.items()
         ):
             raise _held_unreadable(name)
-    return HeldRecord(name, bindings, complete, services, instance, apply, present=True)
+    possible = doc.get("possible_bindings", [])
+    if not isinstance(possible, list) or not all(apply_record.possible_binding_ok(e) for e in possible):
+        raise _held_unreadable(name)
+    return HeldRecord(name, bindings, complete, services, instance, apply, present=True, possible_bindings=possible)
 
 
 def _held_unreadable(name: str) -> MsbError:
@@ -1480,7 +1493,8 @@ def _held_write(rec: HeldRecord) -> None:
     if rec.instance is None:
         rec.instance = apply_record.new_instance()
     doc = {"schema": HELD_SCHEMA, "sandbox": rec.name, "instance": rec.instance, "complete": rec.complete,
-           "services": rec.services, "bindings": rec.bindings, "apply": rec.apply}
+           "services": rec.services, "bindings": rec.bindings, "apply": rec.apply,
+           "possible_bindings": rec.possible_bindings}
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -1651,13 +1665,15 @@ def held_apply_snapshot(name: str, *, store_locked: bool = False) -> ApplySnapsh
     """
     with contextlib.nullcontext() if store_locked else store_shared():
         rec = held_read(name)
-        services = sorted({entry["service"] for entry in rec.bindings.values()} | set(rec.apply))
+        uncertain = {entry["service"] for entry in rec.possible_bindings}
+        services = sorted({entry["service"] for _, entry in rec.candidates()} | set(rec.apply))
         out = {}
         for service in services:
             current = effective_identity(service, name)
             entry = rec.apply.get(service)
+            status = apply_record.derive_status(entry, current)
             out[service] = apply_record.ServiceApply(
-                service, apply_record.derive_status(entry, current), current, entry
+                service, "unknown" if service in uncertain and status == "applied" else status, current, entry
             )
     return ApplySnapshot(name, rec.instance, out)
 
@@ -1677,6 +1693,7 @@ def store_shared() -> Iterator[None]:
 def _sync(rec: HeldRecord, fresh: HeldRecord) -> None:
     rec.bindings, rec.services, rec.apply = fresh.bindings, fresh.services, fresh.apply
     rec.instance, rec.complete, rec.present = fresh.instance, fresh.complete, fresh.present
+    rec.possible_bindings = fresh.possible_bindings
 
 
 def _held_apply(rec: HeldRecord, mutate) -> None:
@@ -1696,7 +1713,7 @@ def _held_apply(rec: HeldRecord, mutate) -> None:
     _sync(rec, fresh)
 
 
-def _set_pending(rec: HeldRecord, service: str, identity, *, save: bool = False) -> str | None:
+def _set_pending(rec: HeldRecord, service: str, identity, *, save: bool = False, possible: dict | None = None) -> str | None:
     """Record ``service``'s attempt at ``identity`` as pending (unknown when unversioned).
 
     Without an identity there is nothing injectable to attempt, so any earlier
@@ -1706,6 +1723,8 @@ def _set_pending(rec: HeldRecord, service: str, identity, *, save: bool = False)
     attempt = apply_record.new_attempt() if identity is not None else None
 
     def mutate(r):
+        if possible is not None and possible not in r.possible_bindings:
+            r.possible_bindings.append(possible)
         if identity is None:
             r.apply.pop(service, None)
         else:
@@ -1816,6 +1835,8 @@ def confirm_delivery(name: str) -> list[str]:
         ready = []
         for service, entry in rec.apply.items():
             held = rec.bindings.get(entry["env"])
+            if any(e["service"] == service for e in rec.possible_bindings):
+                continue
             if entry["status"] != "pending" or held is None or held["service"] != service:
                 continue
             if begun.get(service) != entry["attempt"]:
@@ -1927,7 +1948,7 @@ def _start_env(name: str) -> dict[str, str]:
     out: dict[str, str] = {}
     if not rec.complete:
         _planned, out = secret_bindings(name)
-    for env, entry in rec.bindings.items():
+    for env, entry in rec.candidates():
         value = secretstore.resolve(entry["service"], name)
         if not value:
             # A provider bound from CI's environment must remain startable.
@@ -1991,6 +2012,9 @@ def reconcile_bindings(name: str) -> list[str]:
     planned, values = secret_bindings(name)
     failed: list[str] = []
     try:
+        for env in sorted({e["env"] for e in rec.possible_bindings}):
+            if not _drop(rec, env):
+                return sorted({e["service"] for e in rec.possible_bindings})
         for bound in planned:
             entry = rec.bindings.get(bound.binding.env)
             if entry == bound.entry():
@@ -2013,7 +2037,7 @@ def reconcile_bindings(name: str) -> list[str]:
 
 def held_flags(name: str) -> list[str]:
     """The ``ENV@HOST`` bindings the record shows for ``name`` (no values)."""
-    return sorted(f"{env}@{entry['host']}" for env, entry in held_read(name).bindings.items())
+    return sorted({f"{env}@{entry['host']}" for env, entry in held_read(name).candidates()})
 
 
 def rollback_start_bindings(name: str, previous: set[str]) -> list[str]:
@@ -2024,7 +2048,7 @@ def rollback_start_bindings(name: str, previous: set[str]) -> list[str]:
     """
     rec = held_read(name)
     failed: list[str] = []
-    for env, entry in list(rec.bindings.items()):
+    for env, entry in rec.candidates():
         if f"{env}@{entry['host']}" in previous:
             continue
         try:
@@ -2123,9 +2147,9 @@ def _drop(rec: HeldRecord, env: str, timeout: float | None = None, *, keep: str 
     crash or an msb that did more than it reported can never leave evidence of a
     delivery that was being taken away.
     """
-    entry = rec.bindings.get(env)
-    if entry is not None and entry["service"] != keep:
-        _forget_apply(rec, entry["service"])
+    for candidate, entry in rec.candidates():
+        if candidate == env and entry["service"] != keep:
+            _forget_apply(rec, entry["service"])
     if not _modify(rec.name, ["--secret-rm", env], timeout=timeout):
         return False
 
@@ -2133,6 +2157,10 @@ def _drop(rec: HeldRecord, env: str, timeout: float | None = None, *, keep: str 
         removed = r.bindings.pop(env, None)
         if removed is not None:
             r.note(removed["service"])
+        for entry in r.possible_bindings:
+            if entry["env"] == env:
+                r.note(entry["service"])
+        r.possible_bindings = [e for e in r.possible_bindings if e["env"] != env]
 
     _held_apply(rec, mutate)
     return True
@@ -2147,7 +2175,7 @@ def _put(rec: HeldRecord, bound: BoundSecret, value: str, timeout: float | None 
     hosts rotates the value. Each msb call is bounded by ``timeout`` seconds
     (``subprocess.TimeoutExpired``).
 
-    The attempt is recorded as pending before msb is called and is never
+    The attempt and possible binding are recorded together before msb is called and are never
     promoted here: a zero exit from ``msb modify`` does not prove the guest
     uses the value (a new binding needs a restart), so only a confirmed start
     or create does (:func:`confirm_delivery`). A nonzero exit settles it as
@@ -2155,14 +2183,17 @@ def _put(rec: HeldRecord, bound: BoundSecret, value: str, timeout: float | None 
     secret-store lock for the whole call.
     """
     env = bound.binding.env
-    attempt = _set_pending(rec, bound.service, effective_identity(bound.service, rec.name), save=True)
-    stale = [e for e, v in rec.bindings.items() if v["service"] == bound.service and e != env]
-    if env in rec.bindings and rec.bindings[env].get("host") != bound.binding.host:
+    stale = sorted({e for e, v in rec.candidates() if v["service"] == bound.service and e != env})
+    if any(e == env and v["host"] != bound.binding.host for e, v in rec.candidates()):
         stale.append(env)
+    attempt = _set_pending(rec, bound.service, effective_identity(bound.service, rec.name), save=True,
+                           possible={"env": env, **bound.entry()})
     for old in stale:
         if not _drop(rec, old, timeout, keep=bound.service):
             _settle(rec, bound.service, attempt, "failed")
             return False
+    attempt = _set_pending(rec, bound.service, effective_identity(bound.service, rec.name), save=True,
+                           possible={"env": env, **bound.entry()})
     if not _modify(rec.name, ["--secret", bound.binding.flag], {env: value}, timeout):
         _settle(rec, bound.service, attempt, "failed")
         return False
@@ -2170,6 +2201,7 @@ def _put(rec: HeldRecord, bound: BoundSecret, value: str, timeout: float | None 
     def mutate(r):
         r.bindings[env] = bound.entry()
         r.note(bound.service)
+        r.possible_bindings = [e for e in r.possible_bindings if e["env"] != env]
 
     _held_apply(rec, mutate)
     return True
@@ -2202,7 +2234,7 @@ def _selection_withholds(service: str, sandbox: str) -> bool:
     except kits.ProviderSelectionError as exc:
         raise MsbError(errors.VALIDATION_FAILED, str(exc), f"recreate sandbox '{sandbox}' so a valid selection "
                        "is recorded") from exc
-    return not any(entry["service"] == service for entry in held_read(sandbox).bindings.values())
+    return not any(entry["service"] == service for _, entry in held_read(sandbox).candidates())
 
 
 def _refeed(service: str, scope: Scope) -> None:
@@ -2238,7 +2270,7 @@ def _refeed(service: str, scope: Scope) -> None:
         binding = service_binding(service, sandbox)
         value = secretstore.resolve(service, sandbox)
         rec = held_read(sandbox)
-        holder = rec.bindings.get(binding.env) if binding is not None else None
+        holder = rec.holder(binding.env) if binding is not None else None
         if binding is None or not value:
             failed.append(f"{sandbox} (no injectable value)")
         elif holder is not None and holder["service"] != service:
@@ -2288,7 +2320,7 @@ def _sweep_unknown(rec: HeldRecord, scope: Scope, service: str) -> bool:
     guess = service_binding(service, rec.name)
     if guess is None:
         return False
-    if guess.env in rec.bindings:
+    if rec.holder(guess.env) is not None:
         _held_apply(rec, lambda r: r.note(service))
         return True
     _forget_apply(rec, service)
@@ -2330,7 +2362,7 @@ def _unbind_one(scope: Scope, service: str, sandbox: str) -> str:
     """
     rec = held_read(sandbox)
     wanted = "global" if scope.is_global else "sandbox"
-    envs = [e for e, v in rec.bindings.items() if v["service"] == service and v["scope"] == wanted]
+    envs = sorted({e for e, v in rec.candidates() if v["service"] == service and v["scope"] == wanted})
     for env in envs:
         if not _drop(rec, env):
             return "failed"
@@ -2648,7 +2680,7 @@ def _rotate_one(service: str, sandbox: str, budget: float) -> str | None:
         if binding is None or not value:
             return "no injectable value"
         rec = held_read(sandbox)
-        holder = rec.bindings.get(binding.env)
+        holder = rec.holder(binding.env)
         if holder is not None and holder["service"] != service:
             print(
                 f"acq: warning: the new '{service}' key was not applied to sandbox '{sandbox}': "

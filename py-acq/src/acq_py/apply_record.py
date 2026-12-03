@@ -59,6 +59,17 @@ def instance_ok(value: object) -> bool:
     return isinstance(value, str) and _INSTANCE.fullmatch(value) is not None
 
 
+def possible_binding_ok(entry: object) -> bool:
+    """Validate non-secret revocation identity; absent inventory means none on older records."""
+    return (
+        isinstance(entry, dict) and set(entry) == {"env", "service", "host", "scope"}
+        and isinstance(entry["env"], str) and provider_creds.key_env_ok(entry["env"])
+        and isinstance(entry["service"], str) and _NAME.fullmatch(entry["service"]) is not None
+        and isinstance(entry["host"], str) and bool(entry["host"])
+        and entry["scope"] in ("global", "sandbox")
+    )
+
+
 def utc_now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
