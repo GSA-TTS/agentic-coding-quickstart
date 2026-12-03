@@ -304,8 +304,8 @@ def make_names(backend: str, nonce: str | None = None) -> Names:
         sandbox=f"acq-qual-{backend}-{nonce}",
         service=f"acqqual{nonce}",
         provider=f"acq-qual-{nonce}",
-        key_env=f"ACQ_QUAL_{nonce.upper()}",
-        secret_env=f"ACQ_QUAL_S_{nonce.upper()}",
+        key_env=f"QUAL_{nonce.upper()}",
+        secret_env=f"QUAL_S_{nonce.upper()}",
         canary_sandbox=f"acq-qual-ro-{nonce}",
         seed=int(nonce, 16),
     )

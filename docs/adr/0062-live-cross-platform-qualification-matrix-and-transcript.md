@@ -223,7 +223,10 @@ and it makes no remount attempt in the cell's own guest. Those stay with the Tie
 in `docs/KNOWN_FAILURE_MODES.md`. The oracle runs every acq subprocess against a
 private configuration and state tree, and gives every identifier that reaches a
 backend's own store a per-run nonce, so a run leaves the operator's own credentials
-and acq state as it found them. A run must be recorded at a commit that is on `main`.
+and acq state as it found them. Credential environment names use `QUAL_<NONCE>`
+and `QUAL_S_<NONCE>`, outside acq's reserved process-control namespaces. The
+banner and exact-name sbx cleanup use those same generated names. A run must
+be recorded at a commit that is on `main`.
 
 ## Correction (2026-11-09): the CODEOWNERS review is not enforced on this fork
 
