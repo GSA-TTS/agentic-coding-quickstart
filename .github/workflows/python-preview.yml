@@ -41,6 +41,10 @@ jobs:
     permissions:
       contents: read
     steps:
+      - name: Bind dispatch-owned builder before selecting source code
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+        run: test "$GITHUB_SHA" = "$SOURCE"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha }}
