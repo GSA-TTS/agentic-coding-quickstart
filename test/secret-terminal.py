@@ -202,10 +202,14 @@ def collect(fd, process, timeout=5):
     raise AssertionError("terminal test timed out")
 
 
-def exercise(root, scratch, mode, synchronized=True):
-    master, slave = pty.openpty()
-    before = termios.tcgetattr(slave)
-    result = scratch / (mode + ".result")
+def terminal_session():
+    os.setsid()
+    # A backgrounded/nohup parent leaves SIGINT ignored, which bash would inherit.
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    fcntl.ioctl(0, termios.TIOCSCTTY, 0)
+
+
+def start_reader(root, result, mode, slave):
     prelude = ""
     if mode == "stty-failure":
         prelude = 'stty() { if [ "$1" = -echo ]; then return 1; fi; command stty "$@"; };'
@@ -221,101 +225,141 @@ def exercise(root, scratch, mode, synchronized=True):
     # Do not inherit real credentials into the synthetic terminal test.
     for key in ("USAI_API_KEY", "GITHUB_TOKEN", "GH_TOKEN"):
         env.pop(key, None)
-    def terminal_session():
-        os.setsid()
-        # A backgrounded/nohup parent leaves SIGINT ignored, which bash would inherit.
-        signal.signal(signal.SIGINT, signal.SIG_DFL)
-        fcntl.ioctl(0, termios.TIOCSCTTY, 0)
-
-    process = subprocess.Popen(
+    return subprocess.Popen(
         [os.environ.get("ACQ_TEST_BASH", "bash"), "-c", command, "_", str(root), str(result)],
         stdin=slave, stdout=slave, stderr=slave, env=env, preexec_fn=terminal_session,
     )
+
+
+def wait_prompt(master, process, observed):
+    deadline = time.monotonic() + 5
+    while b"READY" not in observed and process.poll() is None:
+        assert time.monotonic() < deadline, "prompt timed out"
+        if select.select([master], [], [], 0.05)[0]:
+            observed.extend(os.read(master, 65536))
+
+
+def send_payload(master, slave, mode):
+    payload = PAYLOADS[mode]
+    if mode == "delayed":
+        time.sleep(2.2)
+    if mode in ("typing", "paused"):
+        for char in payload:
+            os.write(master, bytes([char]))
+            time.sleep(2.2 if mode == "paused" and char == ord("-") else 0.01)
+            if char != 10:
+                assert not termios.tcgetattr(slave)[3] & termios.ECHO, "ECHO ENABLED"
+    else:
+        os.write(master, payload)
+
+
+def send_signal(master, process, mode):
+    if mode == "interrupt":
+        os.write(master, b"\x03")
+    elif mode == "terminate-group":
+        os.killpg(process.pid, signal.SIGTERM)
+    elif mode == "hangup-group":
+        os.killpg(process.pid, signal.SIGHUP)
+    elif mode in ("terminate", "hangup"):
+        os.kill(reader_pid(process.pid), getattr(signal, "SIG" + ("TERM" if mode == "terminate" else "HUP")))
+
+
+def drive_input(terminal, process, observed, mode, synchronized):
+    master, slave = terminal
+    assert b"READY" in observed
+    assert not termios.tcgetattr(slave)[3] & termios.ECHO, "ECHO ENABLED at prompt"
+    if mode in SIGNAL_MODES:
+        payload = PAYLOADS[mode]
+        os.write(master, payload)
+        deadline = time.monotonic() + 5
+        while observed.count(MASK) < len(payload):
+            assert time.monotonic() < deadline, "mask echo timed out"
+            if select.select([master], [], [], 0.05)[0]:
+                observed.extend(os.read(master, 65536))
+    if mode in SIGNAL_MODES and synchronized:
+        wait_reader_blocked(process.pid)
+    cancelled_at = time.monotonic() if mode in SIGNAL_MODES else None
+    if mode in SIGNAL_MODES:
+        send_signal(master, process, mode)
+    else:
+        send_payload(master, slave, mode)
+    return cancelled_at
+
+
+def restore_terminal(slave, before, mode, cancelled_at):
+    deadline = cancelled_at + 2 if cancelled_at else time.monotonic() + 2
+    while termios.tcgetattr(slave) != before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert termios.tcgetattr(slave) == before, (mode, "settings not restored")
+
+
+def finish_reader(master, process, observed, mode, cancelled_at):
+    try:
+        observed.extend(collect(master, process, timeout=2 if cancelled_at else 5))
+    except AssertionError as error:
+        raise AssertionError((mode, str(error))) from error
+    rc = process.wait(timeout=5)
+    return rc
+
+
+def drain_cleanup_output(master, observed):
+    # A signal can end the wrapper before the reader subshell's trap runs, so
+    # output written during cleanup arrives late: drain once more, now that
+    # the restore (the last cleanup step) has happened.
+    while select.select([master], [], [], 0.05)[0]:
+        try:
+            observed.extend(os.read(master, 65536))
+        except OSError:
+            break
+
+
+def check_result(root, result, mode, observed, rc):
+    assert not any(token in observed for token in (b"synthetic", b"partial", CLASSES[:3])), (mode, "INPUT ECHOED")
+    check_transcript(mode, observed, root)
+    if mode in ("paste", "typing", "paused", "delayed", "backspace", "empty"):
+        assert rc == 0, mode
+        assert result.read_bytes() == (b"" if mode == "empty" else SECRET)
+    else:
+        assert rc != 0 and not result.exists(), mode
+        # Nothing may reach the captured stdout of a failed entry either (the
+        # wrapper shell dies before recording it when the signal hits the group).
+        captured = result.with_name(mode + ".result.captured")
+        assert not captured.exists() or not captured.read_bytes(), (
+            mode, "CAPTURED STDOUT not empty")
+    if mode == "stty-failure":
+        assert b"READY" not in observed, "prompt displayed before echo disabled"
+
+
+def cleanup_reader(master, slave, process):
+    # A cancelled wrapper can exit before its reader. Reap our whole group,
+    # especially a deliberately unbounded mutant; never leave it on the PTY.
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # the test-owned group has already exited
+    if process.poll() is None:
+        process.wait()
+    os.close(master)
+    os.close(slave)
+
+
+def exercise(root, scratch, mode, synchronized=True):
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    result = scratch / (mode + ".result")
+    process = start_reader(root, result, mode, slave)
     observed = bytearray()
     cancelled_at = None
     try:
-        deadline = time.monotonic() + 5
-        while b"READY" not in observed and process.poll() is None:
-            assert time.monotonic() < deadline, "prompt timed out"
-            if select.select([master], [], [], 0.05)[0]:
-                observed.extend(os.read(master, 65536))
+        wait_prompt(master, process, observed)
         if mode != "stty-failure":
-            assert b"READY" in observed
-            assert not termios.tcgetattr(slave)[3] & termios.ECHO, "ECHO ENABLED at prompt"
-            if mode in SIGNAL_MODES:
-                payload = PAYLOADS[mode]
-                os.write(master, payload)
-                deadline = time.monotonic() + 5
-                while observed.count(MASK) < len(payload):
-                    assert time.monotonic() < deadline, "mask echo timed out"
-                    if select.select([master], [], [], 0.05)[0]:
-                        observed.extend(os.read(master, 65536))
-            if mode in SIGNAL_MODES and synchronized:
-                wait_reader_blocked(process.pid)
-            if mode in SIGNAL_MODES:
-                cancelled_at = time.monotonic()
-            if mode == "interrupt":
-                os.write(master, b"\x03")
-            elif mode == "terminate-group":
-                os.killpg(process.pid, signal.SIGTERM)
-            elif mode == "hangup-group":
-                os.killpg(process.pid, signal.SIGHUP)
-            elif mode in ("terminate", "hangup"):
-                os.kill(reader_pid(process.pid), getattr(signal, "SIG" + ("TERM" if mode == "terminate" else "HUP")))
-            else:
-                payload = PAYLOADS[mode]
-                if mode == "delayed":
-                    time.sleep(2.2)
-                if mode in ("typing", "paused"):
-                    for char in payload:
-                        os.write(master, bytes([char]))
-                        time.sleep(2.2 if mode == "paused" and char == ord("-") else 0.01)
-                        if char != 10:
-                            assert not termios.tcgetattr(slave)[3] & termios.ECHO, "ECHO ENABLED"
-                else:
-                    os.write(master, payload)
-        try:
-            observed.extend(collect(master, process, timeout=2 if cancelled_at else 5))
-        except AssertionError as error:
-            raise AssertionError((mode, str(error))) from error
-        rc = process.wait(timeout=5)
-        deadline = cancelled_at + 2 if cancelled_at else time.monotonic() + 2
-        while termios.tcgetattr(slave) != before and time.monotonic() < deadline:
-            time.sleep(0.01)
-        assert termios.tcgetattr(slave) == before, (mode, "settings not restored")
-        # A signal can end the wrapper before the reader subshell's trap runs, so
-        # output written during cleanup arrives late: drain once more, now that
-        # the restore (the last cleanup step) has happened.
-        while select.select([master], [], [], 0.05)[0]:
-            try:
-                observed.extend(os.read(master, 65536))
-            except OSError:
-                break
-        assert not any(token in observed for token in (b"synthetic", b"partial", CLASSES[:3])), (mode, "INPUT ECHOED")
-        check_transcript(mode, observed, root)
-        if mode in ("paste", "typing", "paused", "delayed", "backspace", "empty"):
-            assert rc == 0, mode
-            assert result.read_bytes() == (b"" if mode == "empty" else SECRET)
-        else:
-            assert rc != 0 and not result.exists(), mode
-            # Nothing may reach the captured stdout of a failed entry either (the
-            # wrapper shell dies before recording it when the signal hits the group).
-            captured = result.with_name(mode + ".result.captured")
-            assert not captured.exists() or not captured.read_bytes(), (
-                mode, "CAPTURED STDOUT not empty")
-        if mode == "stty-failure":
-            assert b"READY" not in observed, "prompt displayed before echo disabled"
+            cancelled_at = drive_input((master, slave), process, observed, mode, synchronized)
+        rc = finish_reader(master, process, observed, mode, cancelled_at)
+        restore_terminal(slave, before, mode, cancelled_at)
+        drain_cleanup_output(master, observed)
+        check_result(root, result, mode, observed, rc)
     finally:
-        # A cancelled wrapper can exit before its reader. Reap our whole group,
-        # especially a deliberately unbounded mutant; never leave it on the PTY.
-        try:
-            os.killpg(process.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass  # the test-owned group has already exited
-        if process.poll() is None:
-            process.wait()
-        os.close(master)
-        os.close(slave)
+        cleanup_reader(master, slave, process)
 
 
 # Deliberately leaky variants of the reader. Each (name, mode, old, new, marker)
@@ -432,11 +476,7 @@ def negative_controls(root, scratch, run=exercise, leaks=None):
             raise AssertionError((name, "leaky variant not rejected for the stated reason", errors[-1:]))
 
 
-def reader_sync_controls(root, scratch):
-    """Retain the sleeping-reader schedule, without claiming syscall certainty.
-
-    The baseline unsynchronized stress below must also pass every attempt.
-    """
+def running_reader_control(scratch):
     ready = scratch / "reader-is-running"
     holder = subprocess.Popen(
         ["bash", "-c", '( running=1; trap "running=0" USR1; : > "$1"; while ((running)); do :; done; read -r x ); :', "_", str(ready)],
@@ -464,6 +504,8 @@ def reader_sync_controls(root, scratch):
         holder.wait()
         holder.stdin.close()
 
+
+def signal_order_controls(root, scratch):
     events = []
     real_write, real_killpg, real_kill = os.write, os.killpg, os.kill
     real_wait = wait_reader_blocked
@@ -497,6 +539,15 @@ def reader_sync_controls(root, scratch):
     finally:
         os.write, os.killpg, os.kill = real_write, real_killpg, real_kill
         globals()["wait_reader_blocked"] = real_wait
+
+
+def reader_sync_controls(root, scratch):
+    """Retain the sleeping-reader schedule, without claiming syscall certainty.
+
+    The baseline unsynchronized stress below must also pass every attempt.
+    """
+    running_reader_control(scratch)
+    signal_order_controls(root, scratch)
 
 
 def cancellation_window_controls(root, scratch):
