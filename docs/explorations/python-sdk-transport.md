@@ -1,3 +1,11 @@
+---
+title: "Local Python SDK preparation transport experiment"
+description: "Unqualified explicit-context loader and SDK preparation transport spike"
+status: draft
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Local Python SDK preparation transport experiment
 
 This is an **unpublished, unqualified adapter spike**, not activation of a product
@@ -92,7 +100,8 @@ handle acquisition races still require independent qualification.
 
 ## Adapter-only tests and remaining qualification
 
-`py-acq/tests/test_sdk_preparation.py` uses synchronous pytest tests wrapping
+`py-acq/tests/test_sdk_preparation.py` and
+`py-acq/tests/test_sdk_preparation_cleanup.py` use synchronous pytest tests wrapping
 `asyncio.run`, with SDK-shaped event/control fakes injected at `_sdk_types`. No
 additional test dependency is used. Cases cover fast split output, binary stderr,
 malformed bytes/events/PIDs/statuses, ordering, combined caps, deadlines, blocked
@@ -310,7 +319,11 @@ execution and `context.kind == "local"`, confirms that no `db/` directory or
 `{"ok":true,"version":"0.8.2","context":"local"}` on exit `0` or
 `{"ok":false,"error":"sdk-context-runtime-refused"}` on exit `1`.
 
-`py-acq/tests/test_sdk_context_runtime.py` exercises fake two-package fixtures
+The stateless filesystem checks live in `py-acq/src/acq_py/sdk_context_checks.py`;
+the loader retains its refusal function, single-shot state and existing API.
+
+`py-acq/tests/test_sdk_context_runtime.py` and
+`py-acq/tests/test_sdk_context_payload.py` exercise fake two-package fixtures
 covering idempotent load, keyword-only `LocalContext` construction, absence of
 `set_default_backend` calls, empty `home` preservation, preloaded-module refusal
 across both namespaces, two-package dependency closure, cross-package origin

@@ -1,3 +1,11 @@
+---
+title: "Python provider-validator adapter"
+description: "Experimental offline adapter for independently verified provider inputs"
+status: draft
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Python provider-validator adapter
 
 `py-acq/src/acq_py/provider_validator.py` is an offline adapter, not a lifecycle
