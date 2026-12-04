@@ -71,6 +71,7 @@ scripts/run-shellcheck
 scripts/fix-exec-bits
 scripts/validate-git-executable-modes
 scripts/verify-backends
+scripts/verify-msb-secret-update
 scripts/qualify-msb-ro-mount
 scripts/rotate-apikey
 scripts/build-uninstaller
@@ -200,7 +201,6 @@ scripts/verify-host-authority-live-steps.sh
 scripts/verify-image-override
 scripts/verify-issue-320
 scripts/verify-msb-pin
-scripts/verify-msb-secret-update
 scripts/verify-net-default-egress
 scripts/verify-ports-live
 scripts/verify-sbx-startup-barrier
