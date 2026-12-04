@@ -3,7 +3,7 @@ title: "Run the macOS uninstall acceptance workflow"
 description: "Dispatch the hosted macOS acceptance run for the guided uninstaller and read its summary"
 status: canonical
 tier: 2
-last_updated: "2026-11-19"
+last_updated: "2026-12-04"
 audience: "developers"
 keywords: ["macos", "uninstall", "acceptance", "github actions", "keychain"]
 related_files: ["../../.github/workflows/macos-uninstall-acceptance.yml", "../../scripts/test-uninstall-macos", "../adr/0048-macos-uninstall-acceptance-workflow.md"]
@@ -13,7 +13,7 @@ review_cycle: "quarterly"
 
 # Run the macOS uninstall acceptance workflow
 
-This workflow tests the guided uninstaller on GitHub-hosted macOS runners using
+This workflow tests the guided uninstaller on a GitHub-hosted Apple Silicon macOS runner using
 synthetic files and a temporary keychain. It does not touch anything of yours and
 does not replace the manual checks on a disposable Mac account. See
 [ADR-0048](../adr/0048-macos-uninstall-acceptance-workflow.md) for scope and limits.

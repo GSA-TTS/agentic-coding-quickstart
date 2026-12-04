@@ -4,7 +4,7 @@ description: "A dispatch-only workflow that exercises the guided uninstaller aga
 status: proposed
 tier: 2
 date: 2026-11-19
-last_updated: "2026-11-25"
+last_updated: "2026-12-04"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "SA-15", "CM-3", "CM-5", "AC-6", "SI-7"]
@@ -53,7 +53,7 @@ Chosen: **option 2**.
 
 - `.github/workflows/macos-uninstall-acceptance.yml` is `workflow_dispatch` only, with
   `permissions: {}` at the top and `contents: read` on its single job. It runs on
-  `macos-15` (Apple Silicon) and `macos-15-intel`, `fail-fast: false`, 30-minute limit.
+  `macos-15` (Apple Silicon) only, `fail-fast: false`, 30-minute limit.
 - Two checkouts, both without persisted credentials and with actions pinned by SHA:
   `harness` (the ref the workflow was dispatched on, supplying
   `scripts/test-uninstall-macos`) and `subject` (the required `ref` input). The
@@ -104,7 +104,7 @@ Chosen: **option 2**.
 ### What it cannot prove
 
 Real MSB sandboxes (GitHub documents nested virtualization as unsupported on
-arm64 macOS runners and is silent for Intel, so none is created); Keychain denial and retry (needs an interactive
+arm64 macOS runners, so none is created); Keychain denial and retry (needs an interactive
 prompt); a forwarding process surviving until a reboot; temporary clone remote cleanup;
 npm removal; refusal when SBX is installed; and opening a browser-downloaded
 `uninstall.command` (Gatekeeper, quarantine). Those remain manual acceptance, which
@@ -146,17 +146,10 @@ Compliance:
 
 **Status of this amendment:** proposed (2026-11-25), by Bret Mogilefsky.
 
-The matrix above described two legs, `macos-15` (Apple Silicon) and
-`macos-15-intel`. Intel Macs are not a supported acq host: the local sandbox
-runtime needs Apple Silicon virtualization and Rosetta does not change that
-(`docs/howto/acq.md`), the qualification matrix never claimed a macOS x86_64
-cell, and the Python rewrite no longer builds a `macos-x86_64` release archive —
-its installer refuses that host before fetching anything. Acceptance on a host
-no release can be installed on proves nothing, so the workflow now runs the
-`macos-15` leg only. Everything else in this decision — dispatch-only, the two
-checkouts, the validated `ref`, the report's verdict rules, and what it cannot
-prove — is unchanged. The note about nested virtualization being "silent for
-Intel" is therefore moot.
+Intel Macs are not supported acq hosts: the local sandbox runtime requires
+Apple Silicon virtualization (`docs/howto/acq.md`). Acceptance on an unsupported
+host would not qualify a supported installation, so only the Apple Silicon leg
+remains. Dispatch-only execution, separate checkouts and verdict rules are unchanged.
 
 ## Links
 
