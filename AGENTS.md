@@ -3,7 +3,7 @@ title: "Agentic Coding Quickstart - Agent Rules"
 description: "Behavioral rules for AI coding agents operating with a sandboxing backend (SBX or MSB) + USAi"
 status: canonical
 tier: 1
-last_updated: "2026-11-30"
+last_updated: "2026-12-04"
 audience: "developers"
 keywords: ["AGENTS.md", "acq", "sbx", "msb", "usai", "sandbox", "agent-rules", "workspace"]
 related_files: ["docs/howto/acq.md", "docs/BACKEND_GUIDE.md", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0001-sbx-usai-agent-execution-architecture.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0038-local-bash32-test-runner.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
@@ -563,7 +563,27 @@ If the agent discovers a potential security vulnerability:
 1. Stop the current task immediately
 2. Report the finding to the user
 3. Do NOT create a public issue for security vulnerabilities
-4. Document the finding in `docs/KNOWN_FAILURE_MODES.md` if appropriate
+4. Document the finding in `docs/KNOWN_FAILURE_MODES.md` if appropriate (never for a security finding, since that file is public)
+
+**Exception for unmerged code**, once the playbook's AGENTS.md section 9.2.1 is in effect
+(the playbook change merges first; until then this paragraph grants nothing). A
+vulnerability that exists only in an open, unmerged pull request is still reported to the
+user immediately and still never filed as a public issue. It is in scope only when git or
+forge state shows that the code is not on any branch except the pull request's own head,
+not in a release, not deployed, not reachable through a preview deployment, a CI job that
+holds secrets, or a release branch, and the pull request's head is not in a fork. For an
+in-scope finding, the agent may propose a fix, and makes it in that pull request only after
+the user approves (Actions Requiring Approval) or has already authorized work on that pull
+request. Every public artifact it writes (commit message, PR title or body, branch name,
+review comment, test name, code comment) describes the change by what it does and not by
+how the old state could be exploited; step 4 above does not apply to such a finding, since
+that note would be public. If the agent cannot push to the pull request's branch, it
+reports the proposed fix to the user and stops. If it is unclear whether the code has
+landed, treat it as landed. A finding in landed code must not be disclosed in any public
+artifact, and if a public pull request's fix would reveal it, the agent does not push that
+fix publicly. Suspected compromise, an exposed credential, or active exploitation are
+always handled by steps 1 to 3 above. Where this file and the playbook differ, the
+stricter rule applies.
 
 ---
 
