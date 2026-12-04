@@ -1,12 +1,12 @@
-#!/bin/bash
+#!/bin/bash -p
 # Package the shared wizard without runtime sourcing or network requests.
 set -euo pipefail
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+root=$(cd "$(/usr/bin/dirname "${BASH_SOURCE[0]}")/.." && pwd)
 output="${1:?Usage: bash scripts/build-uninstaller OUTPUT.command}"
 {
-  printf '#!/bin/bash\n# Self-contained ACQ uninstaller; see ADR-0042.\nset -uo pipefail\n'
-  cat "$root/acq.backends/uninstall-files.sh" "$root/acq.backends/msb-version-policy.sh" "$root/acq.backends/uninstall.sh"
-  cat <<'FOOTER'
+  printf '#!/bin/bash -p\n# Self-contained ACQ uninstaller; see ADR-0042.\nset -puo pipefail\nunset BASH_ENV ENV\n'
+  /bin/cat "$root/acq.backends/uninstall-files.sh" "$root/acq.backends/msb-version-policy.sh" "$root/acq.backends/uninstall.sh"
+  /bin/cat <<'FOOTER'
 uninstall_main "$@"
 result=$?
 pause=1
@@ -20,4 +20,4 @@ fi
 exit "$result"
 FOOTER
 } > "$output"
-chmod 0755 "$output"
+/bin/chmod 0755 "$output"

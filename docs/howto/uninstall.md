@@ -3,7 +3,7 @@ title: "Remove ACQ and Microsandbox"
 description: "Guided local removal, standalone Mac recovery, and verification."
 status: canonical
 tier: 2
-last_updated: 2026-11-17
+last_updated: 2026-12-04
 related_files: ["../../acq", "../../acq.backends/uninstall.sh", "../adr/0042-guided-acq-msb-uninstall.md"]
 ---
 
@@ -56,13 +56,13 @@ safety checks. Only use it after reviewing the preview.
 4. If the file will not open, use Terminal instead. Paste this preview command:
 
    ```sh
-   /bin/bash "$HOME/Downloads/uninstall.command" --dry-run
+   /bin/bash -p "$HOME/Downloads/uninstall.command" --dry-run
    ```
 
    Review the preview, then run:
 
    ```sh
-   /bin/bash "$HOME/Downloads/uninstall.command"
+   /bin/bash -p "$HOME/Downloads/uninstall.command"
    ```
 
 5. Read the warning about sandbox-only work, then type `y` and press Return to
@@ -142,8 +142,8 @@ the wizard also checks the locations and packages it inventoried.
 Build the exact standalone artifact from the checkout:
 
 ```sh
-bash scripts/build-uninstaller "$HOME/Downloads/uninstall.command"
-/bin/bash "$HOME/Downloads/uninstall.command" --dry-run
+/bin/bash -p scripts/build-uninstaller "$HOME/Downloads/uninstall.command"
+/bin/bash -p "$HOME/Downloads/uninstall.command" --dry-run
 ```
 
 Verify cancellation before testing destructive removal. Use disposable

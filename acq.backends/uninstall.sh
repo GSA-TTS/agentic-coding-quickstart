@@ -2,6 +2,22 @@
 # Offline, backend-independent uninstall entry point. See ADR-0042.
 # The release builder embeds uninstall-files.sh; do not source host state.
 
+# Keep this builtin-only bootstrap identical to acq's _acq_path_absolute_only.
+# acq must filter before it can locate modules; parity and idempotence are tested.
+_uninstall_path_absolute_only() {
+  local rest="${PATH-}:" entry kept=""
+  while [ -n "$rest" ]; do
+    entry=${rest%%:*}
+    rest=${rest#*:}
+    case "$entry" in
+      /*) kept="${kept:+$kept:}$entry" ;;
+    esac
+  done
+  [ -n "$kept" ] || return 1
+  PATH=$kept
+  export PATH
+}
+
 uninstall_paths() {
   [ -n "${HOME:-}" ] && [ -d "$HOME" ] && [ ! -L "$HOME" ] && [ -O "$HOME" ] || {
     uninstall_error 'A real, user-owned home directory is required.'; return 1; }
@@ -223,6 +239,10 @@ uninstall_verify() {
 }
 
 uninstall_main() {
+  _uninstall_path_absolute_only || {
+    printf 'Removal incomplete: PATH has no absolute directory, so programs cannot be found without searching the current directory\n' >&2
+    return 1
+  }
   local arg rc
   uninstall_yes=0; uninstall_dry=0; uninstall_sbx_confirmed=0
   for arg in "$@"; do
