@@ -127,12 +127,19 @@ check_no_privilege_words() {
   [ -z "$hits" ] || { echo 'privilege escalation word present'; return 1; }
 }
 
+check_homebrew_default() {
+  need_file "$1" || return 1
+  awk '/^      homebrew:$/ {on=1; next} on && /^      [a-z]+:$/ {on=0}
+    on && /type: boolean/ {boolean=1} on && /default: true/ {enabled=1}
+    END {exit !(boolean && enabled)}' "$1" || return 1
+  grep -Fq 'extra=(--no-homebrew)' "$1" && grep -Fq 'extra=(--homebrew)' "$1"
+}
 
 all_workflow_checks() {
   local f=$1 check
   for check in check_trigger_only_dispatch check_empty_top_permissions check_job_permissions_read_only \
     check_actions_pinned check_checkouts_drop_credentials check_no_expressions_in_run \
-    check_ref_input_only_via_env_or_with check_no_privilege_words; do
+    check_ref_input_only_via_env_or_with check_no_privilege_words check_homebrew_default; do
     "$check" "$f" >"$SCRATCH/out" 2>&1 || { printf '%s: %s\n' "$check" "$(cat "$SCRATCH/out")"; return 1; }
   done
 }
@@ -152,6 +159,25 @@ mutate_after() { # name exact-line-to-find text-to-insert-after-its-first-occurr
 
 @test "workflow: passes every structural check" {
   run all_workflow_checks "$REPO_ROOT/$WORKFLOW_REL"
+  assert_success
+}
+
+@test "workflow mutation: Homebrew disabled by default or missing opt-out is caught" {
+  mutate homebrew 's/default: true/default: false/'
+  run check_homebrew_default "$SCRATCH/mutant.yml"
+  assert_failure
+  mutate optout 's/extra=(--no-homebrew)/extra=()/'
+  run check_homebrew_default "$SCRATCH/mutant.yml"
+  assert_failure
+}
+
+@test "harness: Homebrew defaults on but can be explicitly disabled without running stages" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"
+    parse_args --subject subject --out out; [ "$RUN_HOMEBREW" = 1 ] || exit 1
+    parse_args --subject subject --out out --no-homebrew; [ "$RUN_HOMEBREW" = 0 ] || exit 1
+    parse_args --subject subject --out out --no-homebrew --homebrew; [ "$RUN_HOMEBREW" = 1 ]
+  ' _ "$REPO_ROOT"
   assert_success
 }
 

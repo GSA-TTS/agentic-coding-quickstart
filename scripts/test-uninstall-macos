@@ -16,13 +16,14 @@ LIB="$SELF_DIR/uninstall-acceptance-lib.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/test-uninstall-macos --subject DIR --out DIR [--homebrew] [--expect-sha SHA]
+Usage: scripts/test-uninstall-macos --subject DIR --out DIR [--homebrew|--no-homebrew] [--expect-sha SHA]
 
 Run the macOS acceptance stages for the guided uninstaller found in the checkout
 DIR (it must contain scripts/build-uninstaller). Results go to --out:
 results.tsv, results.json, summary.md, not-exercised.txt, uninstall.command, logs/.
 
-  --homebrew        also run the Homebrew stage (installs real formulae)
+  --homebrew        run the Homebrew stage (default; installs real formulae)
+  --no-homebrew     explicitly skip Homebrew (NOT-EXERCISED)
   --expect-sha SHA  fail unless DIR's HEAD is exactly this commit
 
 Refuses to run unless CI=true, GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted
@@ -39,7 +40,7 @@ refuse() {
 }
 
 parse_args() {
-  SUBJECT=''; OUT=''; RUN_HOMEBREW=0; EXPECT_SHA=''
+  SUBJECT=''; OUT=''; RUN_HOMEBREW=1; EXPECT_SHA=''
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
@@ -47,6 +48,7 @@ parse_args() {
       --out) [ "$#" -ge 2 ] || arg_error '--out needs a directory'; OUT=$2; shift 2 ;;
       --expect-sha) [ "$#" -ge 2 ] || arg_error '--expect-sha needs a commit'; EXPECT_SHA=$2; shift 2 ;;
       --homebrew) RUN_HOMEBREW=1; shift ;;
+      --no-homebrew) RUN_HOMEBREW=0; shift ;;
       *) arg_error "unknown argument: $1" ;;
     esac
   done

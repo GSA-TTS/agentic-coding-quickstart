@@ -169,6 +169,18 @@ its side files, clears them before retry and cleanup, and is not a human
 Keychain Deny/Allow prompt. Cleanup failures remain required-stage failures.
 Unavailable Node/npm is NOT-EXERCISED and cannot satisfy the required stage.
 
+### Amendment (2026-12-04): request Homebrew by default
+
+**Status:** maintainer-approved scope; first hosted validation still required.
+
+Dispatch and direct hosted-harness invocation now request Homebrew by default,
+with explicit false/`--no-homebrew` overrides. Opt-in-only coverage was rejected
+because ordinary dispatches otherwise omit package-manager acceptance. The
+stage is required only when requested; unavailable Homebrew or formulae remain
+NOT-EXERCISED, never PASS, and cannot satisfy a requested-stage verdict. It
+installs real tap formulae only on the disposable hosted runner; npm stays off
+the wizard PATH outside its isolated stage, including the Homebrew stage.
+
 ## Links and tracking
 
 - [ADR-0039](0039-bash32-ci-shard-matrix-and-interpreter-handoff.md): CI conventions

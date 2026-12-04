@@ -27,8 +27,12 @@ tested commit must contain `scripts/build-uninstaller`.
 gh workflow run macos-uninstall-acceptance.yml -f ref=<commit-sha>
 ```
 
-Add `-f homebrew=true` to install the real `GSA-TTS/tap/acq` formula and its
-`microsandbox-acq` dependency on the runner, then remove them with the wizard.
+Homebrew is enabled by default: the real `GSA-TTS/tap/acq` formula and its
+`microsandbox-acq` dependency are installed on the disposable runner, then removed
+with the wizard. Add `-f homebrew=false` to skip it explicitly. Direct harness
+invocation has the same default and accepts `--no-homebrew`; its hosted-CI gate
+still prevents local/offline runs from installing anything. Requested Homebrew
+that cannot run is NOT-EXERCISED and fails the required-stage verdict.
 
 Find the run with `gh run list --workflow macos-uninstall-acceptance.yml`, then open
 it with `gh run view <run-id> --web`. Use a full commit SHA when you need the run to
