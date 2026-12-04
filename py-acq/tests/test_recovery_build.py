@@ -30,7 +30,7 @@ def test_generator_does_not_launch_any_subprocess(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "run", refused)
     target = tmp_path / "recovery.command"
     generate(ROOT / "py-acq", target)
-    assert target.read_bytes().startswith(b"#!/bin/bash\n")
+    assert target.read_bytes().startswith(b"#!/bin/bash -p\n")
 
 
 def test_sdist_payload_is_copied_without_checkout(tmp_path):
