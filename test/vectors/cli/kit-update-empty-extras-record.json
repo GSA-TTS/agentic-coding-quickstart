@@ -44,8 +44,8 @@
         "data": {
           "sandbox": "mybox",
           "backend": "msb",
-          "local": "68496e7ba813131c94900fd31897b17c0f4ed14f",
-          "applied": "68496e7ba813131c94900fd31897b17c0f4ed14f",
+          "local": "bdb88c52edded742a1acc4397f2d08c0630befbc",
+          "applied": "bdb88c52edded742a1acc4397f2d08c0630befbc",
           "status": "current",
           "action": "refreshed",
           "kits": [

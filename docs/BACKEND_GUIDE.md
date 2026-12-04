@@ -3,7 +3,7 @@ title: "acq Backend Guide"
 description: "Per-backend strengths, tradeoffs, and configuration for acq"
 status: canonical
 tier: 2
-last_updated: "2026-12-02"
+last_updated: "2026-12-04"
 audience: "developers"
 keywords: ["acq", "backend", "sbx", "msb", "microsandbox", "tradeoffs"]
 related_files: ["docs/howto/acq.md", "docs/howto/msb.md", "docs/howto/sbx.md", "docs/CONCEPTS.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0014-neutral-port-publish-and-background-vocab.md", "docs/adr/0015-msb-post-hoc-port-publish-via-ssh.md", "docs/adr/0034-host-port-selection-and-publish-override.md"]
@@ -756,7 +756,7 @@ You can also apply it for one sandbox by passing the pinned kit ref through
 `--kit`, or by exporting that same ref in `ACQ_EXTRA_KITS`:
 
 ```bash
-acq run opencode . --kit 'git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=68496e7ba813131c94900fd31897b17c0f4ed14f&dir=integrations/isolation/acq-kits/oci-engine'
+acq run opencode . --kit 'git+https://github.com/GSA-TTS/agentic-coding-patterns.git#ref=bdb88c52edded742a1acc4397f2d08c0630befbc&dir=integrations/isolation/acq-kits/oci-engine'
 ```
 
 The kit provisions **rootless podman** and aliases `docker` to `podman`, so
@@ -1249,8 +1249,8 @@ workspace-less create; `ACQ_CLONE` is never set to any value but `1`.
 > **Note (cross-repo, satisfied):** the authoritative `environment` schema
 > property and its field-level validator live in the patterns repo
 > (`schemas/kit-hybrid-v1.schema.json`, `validate-kits.py`), shipped in patterns
-> **v1.7.0**. `PATTERNS_KIT_REF` is pinned to the patterns **v2.0.0**
-> release commit (`68496e7ba813131c94900fd31897b17c0f4ed14f`); the pin is only
+> **v1.7.0**. `PATTERNS_KIT_REF` is pinned to the patterns **v2.1.0**
+> release commit (`bdb88c52edded742a1acc4397f2d08c0630befbc`); the pin is only
 > advanced to a tagged release, per the fail-closed cross-repo gating.
 
 **`volumes` (sized guest storage, [ADR-0023](adr/0023-neutral-volumes-kit-vocabulary.md)).**

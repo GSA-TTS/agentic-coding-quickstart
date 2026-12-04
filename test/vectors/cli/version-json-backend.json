@@ -32,7 +32,7 @@
           "source_revision": "0000000000000000000000000000000000000000",
           "backend": "msb",
           "backend_version": "0.7.11",
-          "kit_control_plane_ref": "68496e7ba813131c94900fd31897b17c0f4ed14f"
+          "kit_control_plane_ref": "bdb88c52edded742a1acc4397f2d08c0630befbc"
         }
       },
       "normalize": []
