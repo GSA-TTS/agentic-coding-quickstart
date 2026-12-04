@@ -56,3 +56,4 @@ scripts/gen-provenance text eol=lf
 docs/adr/0068-release-signing-scaffolding.md text eol=lf
 docs/howto/release-signing.md text eol=lf
 py-acq/tests/test_release_workflows.py text eol=lf
+scripts/build-uninstaller text eol=lf

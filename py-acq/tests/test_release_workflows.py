@@ -132,7 +132,7 @@ def test_stable_packaging_executes_offline_without_python_preview_payload(tmp_pa
     shutil.copytree(ROOT / 'acq.backends', tmp_path / 'acq.backends')
     scripts = tmp_path / 'scripts'
     scripts.mkdir()
-    for path in [ROOT / 'scripts/setup-provider-input-validator',
+    for path in [ROOT / 'scripts/setup-provider-input-validator', ROOT / 'scripts/build-uninstaller',
                  *ROOT.glob('scripts/provider-input-validator-requirements*.txt')]:
         shutil.copy2(path, scripts / path.name)
     platforms = ('linux-x86_64', 'linux-aarch64', 'macos-arm64', 'windows-x86_64')
@@ -164,7 +164,8 @@ def test_stable_packaging_executes_offline_without_python_preview_payload(tmp_pa
         assert 'acq-windows-x64/scripts/provider-input-validator-runtime-windows-x86_64.zip' in names
         assert 'acq-windows-x64/scripts/provider-input-validator-wheelhouse/windows-x86_64/fixture.whl' in names
         assert archive.read('acq-windows-x64/acq.ps1') == (ROOT / 'acq.ps1').read_bytes()
-    assert len((dist / 'SHA256SUMS').read_text().splitlines()) == 7
+    assert len((dist / 'SHA256SUMS').read_text().splitlines()) == 8
+    assert (dist / 'uninstall.command').is_file()
     assert not any('macos-x86_64' in path.name for path in dist.iterdir())
 
 
@@ -217,7 +218,7 @@ def test_stable_release_credentials_permissions_and_attestations_are_bounded():
                 assert step['with']['token'] == '${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}'
     steps = jobs['release-assets']['steps']
     attest = next(s for s in steps if s.get('uses', '').startswith('actions/attest-build-provenance@'))
-    expected = ['dist/install.sh', 'dist/install.ps1', 'dist/acq-windows-x64.zip',
+    expected = ['dist/install.sh', 'dist/install.ps1', 'dist/uninstall.command', 'dist/acq-windows-x64.zip',
                 'dist/SHA256SUMS', 'dist/provider-input-validator-wheelhouse-*.tar.gz']
     assert attest['with']['subject-path'].splitlines() == expected
     upload = next(s for s in steps if s.get('name') == 'Upload release assets')
