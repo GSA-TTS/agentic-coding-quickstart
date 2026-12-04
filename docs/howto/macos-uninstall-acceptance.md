@@ -27,7 +27,7 @@ tested commit must contain `scripts/build-uninstaller`.
 gh workflow run macos-uninstall-acceptance.yml -f ref=<commit-sha>
 ```
 
-Add `-f homebrew=true` to also install the real `GSA-TTS/tap/acq` formula and its
+Add `-f homebrew=true` to install the real `GSA-TTS/tap/acq` formula and its
 `microsandbox-acq` dependency on the runner, then remove them with the wizard.
 
 Find the run with `gh run list --workflow macos-uninstall-acceptance.yml`, then open
@@ -52,6 +52,14 @@ The overall verdict is PASS only when every required stage passed. The summary e
 with the list of behaviors this workflow cannot check. The artifact
 `macos-uninstall-acceptance-<runner>` holds `results.json`, the built uninstaller and
 each wizard run's output (`logs/*.out`, plus `logs/*.err` command traces), kept for 14 days.
+
+Required additional stages check real Git original/linked-worktree remote cleanup
+(including changed URLs and dotted-name lookalikes), isolated npm package removal,
+SBX-installed refusal against an obvious shim, and immutable-file Keychain write
+denial/retry. npm uses a packed subject tarball with `--ignore-scripts`, not the
+published package's postinstall. The temporary-keychain denial is OS-enforced,
+not a human Deny/Allow prompt; the shim is not a real SBX installation. These do
+not qualify real sandboxes, reboot persistence or browser/Gatekeeper opening.
 
 The last row, `cleanup`, covers putting the keychain search list and default keychain back,
 deleting the temporary keychain and removing the working directory. Each is verified rather

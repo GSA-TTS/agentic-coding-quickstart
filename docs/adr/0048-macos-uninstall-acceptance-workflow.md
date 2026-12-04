@@ -104,9 +104,8 @@ Chosen: **option 2**.
 ### What it cannot prove
 
 Real MSB sandboxes (GitHub documents nested virtualization as unsupported on
-arm64 macOS runners, so none is created); Keychain denial and retry (needs an interactive
-prompt); a forwarding process surviving until a reboot; temporary clone remote cleanup;
-npm removal; refusal when SBX is installed; and opening a browser-downloaded
+arm64 macOS runners, so none is created); a human Keychain Deny/Allow permission
+prompt); a forwarding process surviving until a reboot; and opening a browser-downloaded
 `uninstall.command` (Gatekeeper, quarantine). Those remain manual acceptance, which
 this workflow supplements and does not replace. The Homebrew stage is skipped, and
 reported as NOT-EXERCISED, whenever Homebrew or the tap formulae cannot be installed
@@ -151,7 +150,26 @@ Apple Silicon virtualization (`docs/howto/acq.md`). Acceptance on an unsupported
 host would not qualify a supported installation, so only the Apple Silicon leg
 remains. Dispatch-only execution, separate checkouts and verdict rules are unchanged.
 
-## Links
+## Amendment (2026-12-04): isolated additional acceptance stages
+
+**Status:** maintainer-approved scope; macOS execution remains unvalidated.
+
+The harness now requires real Git temporary-remote cleanup (original repository
+and linked worktree, dotted-name lookalike, changed-URL refusal and repeat), npm
+package removal in a throwaway global prefix, installed-SBX refusal using an
+obvious shim, and OS-enforced Keychain write denial followed by retry. Keeping
+these as manual-only checks was rejected because their portable assertions can
+be rehearsed offline and their macOS behavior can be measured on the hosted runner.
+
+The npm fixture is a subject-checkout packed tarball installed with
+`--ignore-scripts`, not qualification of published-package install/postinstall.
+The SBX fixture is not a real installation or sandbox inventory. The denial
+fixture applies immutable flags only to the synthetic temporary keychain and
+its side files, clears them before retry and cleanup, and is not a human
+Keychain Deny/Allow prompt. Cleanup failures remain required-stage failures.
+Unavailable Node/npm is NOT-EXERCISED and cannot satisfy the required stage.
+
+## Links and tracking
 
 - [ADR-0039](0039-bash32-ci-shard-matrix-and-interpreter-handoff.md): CI conventions
   this workflow follows, and the bash 3.2 gate that lists these files as inputs.

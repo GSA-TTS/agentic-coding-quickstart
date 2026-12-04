@@ -360,11 +360,12 @@ def cmd_report(args):
     rows = read_rows(opts["tsv"])
     with open(opts["notex"], encoding="utf-8") as handle:
         notex = [line.strip() for line in handle if line.strip()]
-    bad = [r for r in rows if r["status"] in ("FAIL", "ABORTED")]
+    bad = [r for r in rows if r["status"] not in ("PASS", "NOT-EXERCISED")]
     status_of = {r["stage"]: r["status"] for r in rows}
     unmet = [n for n in opts["require"] if status_of.get(n) != "PASS"]
-    verdict = "FAIL" if bad or unmet or not rows else "PASS"
+    verdict = "FAIL" if bad or unmet or not rows or len(status_of) != len(rows) else "PASS"
     meta = dict(opts["meta"])
+    notex += ["%s: %s" % (r["stage"], r["detail"]) for r in rows if r["status"] == "NOT-EXERCISED"]
     with open(opts["json"], "w", encoding="utf-8") as handle:
         json.dump({"verdict": verdict, "meta": meta, "unmet_required": unmet, "stages": rows, "not_exercised": notex}, handle, indent=2)
         handle.write("\n")
