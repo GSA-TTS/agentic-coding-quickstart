@@ -71,6 +71,7 @@ scripts/run-shellcheck
 scripts/fix-exec-bits
 scripts/validate-git-executable-modes
 scripts/verify-backends
+scripts/verify-msb-secret-update
 scripts/qualify-msb-ro-mount
 scripts/rotate-apikey
 scripts/probe-msb-node-startup

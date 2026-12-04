@@ -68,7 +68,10 @@ ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
 # It overrides the DEFAULT provider kit (which is otherwise data in config.yaml),
 # so the same fixtures keep working after the default moved out of code.
 if [ -n "${BATS_TEST_NAME:-}" ] && [ -n "${ACQ_TEST_USAI_KIT:-}" ]; then
+  # Consumed by sourced adapter functions; single-file lint cannot see the reads.
+  # shellcheck disable=SC2034
   USAI_KIT="$ACQ_TEST_USAI_KIT"
+  # shellcheck disable=SC2034
   ACQ_PROVIDER_KIT_DEFAULT="$ACQ_TEST_USAI_KIT"
 fi
 # ---------------------------------------------------------------------------
@@ -253,6 +256,7 @@ acq secret — manage sandbox secrets (via acq's own backend-neutral store)
 
 Usage:
   acq secret set [-g | SANDBOX] SERVICE [--host HOST --env ENV]
+  acq --backend msb secret set SANDBOX SERVICE --restart
   acq secret rm  [-g | SANDBOX] SERVICE      # remove an acq-managed secret
   acq secret rm  [-g | SANDBOX] <placeholder>  # (sbx only: raw placeholder → passthrough)
   acq secret ls  [-g | SANDBOX]              # list acq-managed secrets

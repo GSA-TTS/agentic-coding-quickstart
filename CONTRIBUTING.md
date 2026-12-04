@@ -345,6 +345,7 @@ Focused live checks for specific fixes (also require a sandbox-capable host):
 ./scripts/verify-issue-320          # sbx 0.38 re-attach heal loop
 ./scripts/verify-sbx-startup-barrier # sbx startup barrier before attach
 ./scripts/verify-ports-live         # msb post-hoc port publish (ADR-0015)
+./scripts/verify-msb-secret-update  # live check of the msb secret-update paths on a private MSB_HOME; needs msb
 ./scripts/verify-net-default-egress # msb create-time published port (ADR-0019)
 ./scripts/verify-image-override     # backend-neutral --image/ACQ_IMAGE (ADR-0022)
 ```
