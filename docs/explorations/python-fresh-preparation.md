@@ -1,3 +1,11 @@
+---
+title: "Python fresh-preparation protocol consumer"
+description: "Experimental protocol-only consumer without backend or lifecycle wiring"
+status: draft
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Python fresh-preparation protocol consumer
 
 Status: experimental, protocol-only slice. No backend or launch path calls this

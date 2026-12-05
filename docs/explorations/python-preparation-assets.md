@@ -1,3 +1,11 @@
+---
+title: "Python preparation assets"
+description: "Offline verification of the app-owned preparation bundle"
+status: draft
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Python preparation assets
 
 The Python application owns a separate, offline `preparation_bundle/` under

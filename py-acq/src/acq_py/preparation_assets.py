@@ -18,7 +18,7 @@ from pathlib import Path
 _BUNDLE_ROOT = Path(__file__).parent / "preparation_bundle"
 _SOURCE_REVISION = "83c254a743f4b6fa539cafb1a453361a85e0691b"
 _SOURCE_REPOSITORY = "https://github.com/GSA-TTS/agentic-coding-patterns"
-_MANIFEST_SHA256 = "ffc5947c2c78c35d600104efd2b40d08d837d8345ba61ef3ced9e9fa1f5c4f39"
+_MANIFEST_SHA256 = "d1aef1f817beaac7bcc583f596469bee605209542c06d2923c9f20e627840f58"
 _MANIFEST_LIMIT = 16 * 1024
 _ASSET_LIMIT = 1024 * 1024
 _SCHEMAS = "integrations/isolation/schemas"

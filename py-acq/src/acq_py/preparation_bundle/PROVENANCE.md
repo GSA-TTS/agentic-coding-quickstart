@@ -1,3 +1,11 @@
+---
+title: "Preparation asset provenance"
+description: "Source revision, licensing and mapping for app-owned preparation assets"
+status: draft
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Preparation asset provenance
 
 Source repository: <https://github.com/GSA-TTS/agentic-coding-patterns>

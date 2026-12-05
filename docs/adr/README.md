@@ -1,3 +1,11 @@
+---
+title: "Architecture decision records"
+description: "Index of numeric canonical decision records and their recorded status"
+status: canonical
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Architecture decision records
 
 All recorded decisions use numeric canonical identifiers. The
