@@ -32,12 +32,15 @@ teardown() { acq_teardown_stubs; }
 }
 
 @test "msb exact pin: POSIX installer selector matches catalog policy" {
+  local body
+  body=$(sed -n '/^msb_version_supported() {/,/^}/p' "$REPO_ROOT/install.sh")
+  [ -n "$body" ]
   for version in 0.7.7 0.8.4; do
-    run bash -c 'eval "$(sed -n "/^msb_version_supported() {/,/^}/p" "$1/install.sh")"; msb_version_supported "$2"' _ "$REPO_ROOT" "$version"
+    run bash -c 'eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
     assert_success
   done
   for version in 0.7.2 0.7.8 0.8.3 0.8.5 1.0.0 0.8.4-rc1; do
-    run bash -c 'eval "$(sed -n "/^msb_version_supported() {/,/^}/p" "$1/install.sh")"; msb_version_supported "$2"' _ "$REPO_ROOT" "$version"
+    run bash -c 'eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
     assert_failure
   done
 }
