@@ -6,5 +6,6 @@
 # and builds with `pip wheel --no-build-isolation`, so pip never resolves a build
 # dependency on its own. setuptools 70.1 and later build wheels without the
 # separate `wheel` package, so nothing else is needed.
-setuptools==80.9.0 \
-    --hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922
+setuptools==84.2.1 \
+    --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
+    --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
