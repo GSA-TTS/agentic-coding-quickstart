@@ -13,7 +13,7 @@ from acq_py.commands import lifecycle
 @pytest.fixture(params=["msb", "sbx"])
 def backend(request, monkeypatch, tmp_path):
     backend = request.param
-    for name, version in (("msb", "0.7.11"), ("sbx", "0.51.0")):
+    for name, version in (("msb", "0.8.4"), ("sbx", "0.51.0")):
         monkeypatch.setenv(f"ACQ_{name.upper()}_BIN", "__stub__")
         monkeypatch.setenv(f"ACQ_{name.upper()}_VERSION", version)
         monkeypatch.setenv(f"ACQ_{name.upper()}_INSTALLED", "1")

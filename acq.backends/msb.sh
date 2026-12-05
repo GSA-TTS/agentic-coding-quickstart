@@ -144,6 +144,7 @@ _acq_msb_safe_agent_token() {
 # actual backend executable could outlive it and keep the lock ambiguous.
 # All synchronous (foreground) call sites continue to use _acq_msb_cli() normally.
 _acq_msb_cli() {
+  case "${1:-}" in --version|-V) ;; *) acq_backend_check_version ;; esac
   MSYS2_ARG_CONV_EXCL='*' msb "$@"
 }
 
@@ -780,10 +781,8 @@ acq_backend_check_version() {
     echo "error: msb (microsandbox) CLI not found on PATH. Install msb >= $MIN_MSB_VERSION:" >&2
     echo "         brew install GSA-TTS/tap/microsandbox-acq        # version-pinned" >&2
     echo "         ./scripts/verify-msb-pin --install               # verified release bundle" >&2
-    echo "       Note: 'curl -fsSL https://install.microsandbox.dev | sh' cannot install a" >&2
-    echo "       specific version — it always resolves to the newest release, and every" >&2
-    echo "       release ships a byte-identical copy, so a versioned URL is not a pin." >&2
-    echo "       acq accepts msb $MIN_MSB_VERSION-$MSB_BLOCKED_VERSION_MIN (exclusive) and $MSB_FIXED_VERSION or newer." >&2
+    echo "       Upstream installers support --version since 0.7.15; a release-asset URL" >&2
+    echo "       alone is not a pin. acq uses checksum-verified exact $MSB_PINNED_VERSION bundles." >&2
     echo "       See docs/BACKEND_GUIDE.md (msb backend) for details." >&2
     exit 1
   fi
@@ -800,7 +799,7 @@ acq_backend_check_version() {
   fi
   if [ "$(_acq_msb_version_ge "$current" "$MIN_MSB_VERSION")" -ne 0 ]; then
     echo "error: acq requires msb >= $MIN_MSB_VERSION, but found $current." >&2
-    echo "       Install msb $MSB_PINNED_VERSION, or msb $MSB_FIXED_VERSION or newer:" >&2
+    echo "       Install exact msb $MSB_PINNED_VERSION:" >&2
     echo "         brew install GSA-TTS/tap/microsandbox-acq" >&2
     echo "         ./scripts/verify-msb-pin --install" >&2
     exit 1
@@ -809,9 +808,9 @@ acq_backend_check_version() {
     echo "error: acq refuses msb $current because msb $MSB_BLOCKED_VERSION_MIN-$MSB_BLOCKED_VERSION_MAX" >&2
     echo "       migrate existing 0.6.x sandbox state one-way, into a form the 0.6.x" >&2
     echo "       line cannot read." >&2
-    echo "       Preferred fix — move FORWARD to msb $MSB_FIXED_VERSION, which reads the state this" >&2
-    echo "       msb already migrated, with no rollback and no state rewrite:" >&2
-    echo "         msb self update" >&2
+    echo "       Known-defective migration release. Stop writers and back up MSB_HOME" >&2
+    echo "       consistently, then install exact msb $MSB_PINNED_VERSION:" >&2
+    echo "         ./scripts/verify-msb-pin --install" >&2
     echo "       Alternative — roll back to msb $MSB_ROLLBACK_VERSION. If this msb ALREADY migrated" >&2
     echo "       your sandbox state, swapping the binary is NOT enough; the catalog" >&2
     echo "       must be rolled back first, and only THIS msb can do it:" >&2
@@ -820,6 +819,10 @@ acq_backend_check_version() {
     echo "       these migrations back, and the failed attempt leaves an" >&2
     echo "       interrupted-downgrade record that blocks msb catalog access." >&2
     echo "       See docs/KNOWN_FAILURE_MODES.md for details." >&2
+    exit 1
+  fi
+  if _acq_msb_version_untested "$current"; then
+    _acq_msb_untested_diagnostic "$current"
     exit 1
   fi
 }
@@ -4686,6 +4689,7 @@ EOF
   # (or test-stub script), making $! the backend executable's own PID.  An extra
   # shell wrapper (_acq_msb_cli) would interpose another fork level, leaving the
   # real binary as an unreachable grandchild that survives TERM to the wrapper.
+  acq_backend_check_version
   MSYS2_ARG_CONV_EXCL='*' msb create --name "$name" "${create_flags[@]}" "$_msb_image" >"$_create_output_file" 2>&1 &
   _create_pid=$!
   _acq_provider_input_guardian_register_if_active "$_create_pid" || { kill "$_create_pid" 2>/dev/null || true; wait "$_create_pid" 2>/dev/null || true; rm -f -- "$_create_output_file"; return 1; }
@@ -4706,6 +4710,7 @@ EOF
     acq_spin_start "Creating sandbox '$name'"
     _create_output_file=$(mktemp "$(acq_tmp_dir)/acq-msb-create.XXXXXX") || return 1
     # Same inline-env pattern as above: expose the msb executable PID directly.
+    acq_backend_check_version
     MSYS2_ARG_CONV_EXCL='*' msb create --name "$name" "${create_flags[@]}" "$_msb_image" >"$_create_output_file" 2>&1 &
     _create_pid=$!
     _acq_provider_input_guardian_register_if_active "$_create_pid" || { kill "$_create_pid" 2>/dev/null || true; wait "$_create_pid" 2>/dev/null || true; rm -f -- "$_create_output_file"; return 1; }
@@ -6343,6 +6348,7 @@ _acq_backend_terminate_unlocked() {
   local _rc=0 _remove_pid
   # Inline env assignment: $! is the msb binary's own PID (exec-optimized fork),
   # so the guardian can terminate and wait for the actual backend process.
+  acq_backend_check_version
   MSYS2_ARG_CONV_EXCL='*' msb remove --force "$1" & _remove_pid=$!
   _acq_provider_input_guardian_register_if_active "$_remove_pid" || { kill "$_remove_pid" 2>/dev/null || true; wait "$_remove_pid" 2>/dev/null || true; return 1; }
   wait "$_remove_pid" || _rc=$?
@@ -6388,6 +6394,7 @@ acq_backend_cp() {
   # `NAME:`-prefixed guest ref verbatim. Disabling it would require acq to parse
   # which side is the sandbox ref (a `NAME:` prefix is ambiguous with a drive
   # letter), so let msb's own `NAME:` heuristic do the split.
+  acq_backend_check_version
   msb copy "$1" "$2"
 }
 
@@ -6606,6 +6613,7 @@ _acq_msb_serve_start() {
   # command is exec-optimized into the real process, so $! IS `msb` and the kill
   # reaches it. The env prefix therefore stays inline here; ADR-0029 lists the
   # three sites that must inline it (this one plus the two `exec msb exec`).
+  acq_backend_check_version
   MSYS2_ARG_CONV_EXCL='*' msb ssh serve "$name" --host 127.0.0.1 --port "$sport" >/dev/null 2>&1 &
   local pid=$!
   # Give the listener a beat to fail fast (bind error, bad sandbox), then confirm
@@ -7615,6 +7623,7 @@ acq_backend_doctor() {
 
 acq_backend_doctor_sandbox() {
   local name="$1"
+  acq_backend_check_version
   msb exec -u agent -e HOME=/home/agent "$name" -- sh -c "$(acq_image_contract_doctor_script)"
 }
 

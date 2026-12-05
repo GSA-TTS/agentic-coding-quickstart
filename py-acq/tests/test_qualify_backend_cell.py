@@ -532,7 +532,7 @@ def test_sbx_without_a_usai_key_in_its_table_is_blocked_before_create(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="the stub shims are POSIX shell scripts")
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="the oracle runs the CLI under python -P")
-@pytest.mark.parametrize("backend,version", [pytest.param("msb", "0.7.11", marks=_needs_free_tmp()), ("sbx", "0.51.0")])
+@pytest.mark.parametrize("backend,version", [pytest.param("msb", "0.7.7", marks=_needs_free_tmp()), ("sbx", "0.51.0")])
 def test_the_script_leaves_the_callers_acq_state_alone_and_a_stub_cannot_pass(tmp_path, backend, version):
     caller = tmp_path / "caller"
     dirs = {v: caller / v.lower() for v in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",
@@ -593,7 +593,7 @@ def test_sigterm_mid_create_still_tears_the_sandbox_down(tmp_path):
         "#!/bin/sh\n"
         f"echo \"$*\" >> {log}\n"
         f"if [ \"$1\" = exec ] && [ ! -e {mark} ]; then touch {mark}; exec sleep 20; fi\n"
-        f"ACQ_MSB_STUB_VERSION=0.7.11 PYTHONPATH={REPO_ROOT / 'py-acq' / 'src'} "
+        f"ACQ_MSB_STUB_VERSION=0.7.7 PYTHONPATH={REPO_ROOT / 'py-acq' / 'src'} "
         f"exec {sys.executable} -P -m acq_py._stub_msb \"$@\"\n"
     )
     shim.chmod(0o755)
@@ -759,7 +759,7 @@ def test_an_msb_run_never_touches_the_callers_running_sandboxes_and_removes_its_
     shim.write_text(
         "#!/bin/sh\n"
         f"echo \"MSB_HOME=$MSB_HOME NO_REFEED=$ACQ_SECRET_NO_LIVE_REFEED $*\" >> {log}\n"
-        f"ACQ_MSB_STUB_VERSION=0.7.11 PYTHONPATH={REPO_ROOT / 'py-acq' / 'src'} "
+        f"ACQ_MSB_STUB_VERSION=0.7.7 PYTHONPATH={REPO_ROOT / 'py-acq' / 'src'} "
         f"exec {sys.executable} -P -m acq_py._stub_msb \"$@\"\n"
     )
     shim.chmod(0o755)

@@ -86,6 +86,8 @@ def test_unsafe_provider_record_does_not_resolve(name):
     ("custom", "OPENCODE_GO_API_KEY"),
 ])
 def test_safe_names_reach_child_without_mutating_parent(monkeypatch, service, name):
+    monkeypatch.setenv("ACQ_MSB_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_MSB_VERSION", "0.7.7")
     assert provider_creds.validate_binding(service, name, ["api.example.gov"]) is None
     msb.secret_preflight("global", service, "api.example.gov", name)
     monkeypatch.delenv(name, raising=False)

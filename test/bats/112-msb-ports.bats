@@ -111,6 +111,7 @@ PY
   mkdir -p "$STUBDIR/state"
   cat >"$STUBDIR/msb" <<MSBPIDSTUB
 #!/usr/bin/env bash
+if [ "\${1:-}" = "--version" ]; then echo "msb 0.7.7"; exit 0; fi
 if [ "\${1:-}" = "ssh" ] && [ "\${2:-}" = "serve" ]; then
   printf '%s' "\$\$" > "$STUBDIR/state/serve.pid"
   exec >/dev/null 2>&1

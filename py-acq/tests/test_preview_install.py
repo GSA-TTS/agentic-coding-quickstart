@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from test_install import _make_release
 from test_install import _run_raw_installer as _run_installer
 
@@ -518,7 +519,7 @@ def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
     embedded = source.split(start, 1)[1].split(end, 1)[0].encode()
     # Independent pin of the upstream stable installer verified before embedding.
     # A changed body fails even when the wrapper dispatches to that changed body.
-    assert hashlib.sha256(embedded).hexdigest() == "3c25a02de4a1f7c38c2b1e8975c9f0802a9073bee0fa55bd91b3ea4414251005"
+    assert hashlib.sha256(embedded).hexdigest() == "4050cbc9d010b1636e05b6355a5c87114a8de6163f034a0ff0b7f5c11a877a25"
     stable.write_bytes(embedded)
     home = tmp_path / "home"
     home.mkdir()
