@@ -44,7 +44,7 @@
 # so silently degrading TO one on a hash mismatch would defeat the kit.
 #
 # NEUTRAL (backend-agnostic) form, structured like the sibling `openchamber` /
-# `pi-coding-agent` / `prime-agent` kits. acq's kit-translate layer maps the
+# `pi-coding-agent` kits. acq's kit-translate layer maps the
 # declarative caps/files/commands/agent below onto whichever isolation backend
 # acq has active (sbx, msb) — this kit carries no backend-specific config.
 schemaVersion: "hybrid/v1"
@@ -74,6 +74,8 @@ caps:
       # platform tarball directly from npm's registry. The wrapper package's
       # postinstall path is deliberately not used.
       - registry.npmjs.org
+      # Optional public enrichment; membership destinations come from provider facts.
+      - models.dev
 
 files:
   - path: /home/agent/opencode-install.sh
@@ -88,6 +90,10 @@ files:
     mode: "0644"
     source: files/home/opencode-config/base-config.jsonc
     description: Base OpenCode policy consumed only by the startup renderer
+  - path: /home/agent/opencode-config/runtime-model-preparation.mjs
+    mode: "0644"
+    source: files/home/opencode-config/runtime-model-preparation.mjs
+    description: Standalone bounded preparation CLI (not yet wired as a host launch barrier)
 
 commands:
   # INSTALL phase, as root, create-time once — matching goose-server's
@@ -106,10 +112,10 @@ commands:
       - sh
       - -c
       - |
-        OPENCODE_VERSION="2.0.30" \
-        OPENCODE_SHA256_LINUX_X64="fbbefd86fcd42f03d6253bd1a5a1e532558274679b669f829f3dd921ffa33205" \
-        OPENCODE_SHA256_LINUX_X64_BASELINE="c32f6fa1164ed09287519252f0c2d52ae356aec6dd5e32522e46c8fecba1bfcc" \
-        OPENCODE_SHA256_LINUX_ARM64="96ead471c33ad1486c271d40486c438ff44eadabc25c1b65ee1437941e6ec9ce" \
+        OPENCODE_VERSION="2.4.3" \
+        OPENCODE_SHA256_LINUX_X64="e1fbde9c041bab547842149d09273f387aa4062fda51f9c16af7dc339abb01be" \
+        OPENCODE_SHA256_LINUX_X64_BASELINE="802cd5f4e1a974380b3cb2fa6c2f087374fd1f0ec971891ab694d45389ba7ae0" \
+        OPENCODE_SHA256_LINUX_ARM64="b6310e052c3403902f637f4a56890afe4e7d570fe131f153b198006d711741a3" \
           sh /home/agent/opencode-install.sh
   # Root's install-time --version probe can create OpenCode's scratch directory.
   # Prepare it on every start (including when /tmp was cleared), without
@@ -151,8 +157,8 @@ commands:
       - --base-config
       - /home/agent/opencode-config/base-config.jsonc
 
-# No publishedPorts: opencode is a TUI, not a web UI (same as pi-coding-agent /
-# prime-agent). Nothing to publish to the host.
+# No publishedPorts: opencode is a TUI, not a web UI (same as pi-coding-agent).
+# Nothing to publish to the host.
 
 agentContext: |
   ## OpenCode (terminal AI coding agent)

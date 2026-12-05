@@ -204,7 +204,7 @@ _cfg_src() {
   '
   assert_success
   assert_line 'oci-engine'
-  assert_output --partial 'ref=941a286f912b99475429c3c00db49a99af5b241e'
+  assert_output --partial 'ref=bdb88c52edded742a1acc4397f2d08c0630befbc'
   assert_output --partial 'dir=integrations/isolation/acq-kits/oci-engine'
 }
 

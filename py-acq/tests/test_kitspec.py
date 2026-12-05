@@ -741,7 +741,7 @@ def test_typed_records():
     assert spec.commands_for("initFiles") == ()
     install = spec.commands_for("install")[0]
     assert install.user == "0" and install.background is False
-    assert install.argv[:2] == ("sh", "-c") and install.argv[2].startswith('OPENCODE_VERSION="2.0.30"')
+    assert install.argv[:2] == ("sh", "-c") and install.argv[2].startswith('OPENCODE_VERSION="2.4.3"')
     assert not install.argv[2].endswith("\n")
     assert spec.all_warnings() == []
     usai = kitspec.load_bundled_kit("usai-provider")
@@ -1039,9 +1039,9 @@ def test_kit_network_allow_is_the_bundle_allowlist():
     bundle = kitspec.bundle_network_allow()
     for name in kits.BUILTIN_KIT_NAMES:
         assert kits.KIT_NETWORK_ALLOW[name] == bundle[name], name
-    # kits.KIT_NETWORK_ALLOW["opencode"] describes the Python nix agent kit,
-    # not the bundled Patterns opencode kit, which also allows npm's registry.
-    assert bundle["opencode"] == ("registry.npmjs.org",)
+    # The agent kit allows its binary registry and optional public model enrichment.
+    assert kits.KIT_NETWORK_ALLOW["opencode"] == bundle["opencode"]
+    assert bundle["opencode"] == ("registry.npmjs.org", "models.dev")
 
 
 def test_bundle_refuses_a_stale_or_tampered_copy(tmp_path, monkeypatch):
