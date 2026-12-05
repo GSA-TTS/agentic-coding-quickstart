@@ -317,7 +317,12 @@ clone_fixture() {
 }
 
 clone_assert() {
-  local repo name
+  local repo name clones=$FAKE_HOME/.local/state/acq/clones
+  check 'clone tree still present' path_missing "$clones"
+  for name in original linked example.dev; do
+    check "clone $name still present" path_missing "$clones/$name"
+    check "clone $name .origin still present" path_missing "$clones/$name/.origin"
+  done
   for repo in "$FAKE_HOME/projects/remote-original" "$FAKE_HOME/projects/remote-linked"; do
     for name in original linked example.dev; do
       fixture_git -C "$repo" config --get "remote.sandbox-$name.url" >/dev/null 2>&1
@@ -353,12 +358,15 @@ stage_clone_remotes() {
   wiz_pipe clone-changed --yes
   check 'changed remote was accepted' test "$WZ_RC" != 0
   expect_out 'temporary remote was changed' "$WZ_ERR"
+  check 'refused clone tree was removed' test -d "${scratch%/project}"
+  check 'refused clone project was removed' test -d "$scratch"
+  check 'refused clone .origin was removed' test -f "${scratch%/project}/.origin"
   check 'changed remote or project was modified' test "$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq")" = "$before"
   fixture_git -C "$repo" remote remove sandbox-example.dev || return 1
   wiz_pipe clone-retry --yes
   check 'clone retry failed' test "$WZ_RC" = 0
   clone_assert
-  STAGE_DETAIL='Real Git original/shared linked-worktree config; matching remotes removed, dotted lookalike and projects preserved; changed URL refused; repeat and retry succeeded.'
+  STAGE_DETAIL='Real Git original/shared linked-worktree config; matching remotes, clone tree and .origin records removed, dotted lookalike and projects preserved; changed URL refused with clone retained; repeat and retry succeeded.'
 }
 
 npm_run() {

@@ -1244,6 +1244,46 @@ report() { # tsv-content require -> runs helper report; outputs go to $SCRATCH
   assert_success
 }
 
+run_clone_cleanup_case() { # retain|remove: real fixture Git and remote cleanup
+  cat > "$SCRATCH/clone-wizard" <<'WIZARD'
+#!/bin/bash
+. "$CLONE_FILES"
+uninstall_clones=$HOME/.local/state/acq/clones
+uninstall_clone_remotes || exit 1
+if [ "$CLONE_MODE" = remove ]; then rm -rf "$uninstall_clones" || exit 1; fi
+WIZARD
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    WORK=$2/work; FAKE_HOME=$WORK/home; OUT=$2/out
+    UNINSTALLER=$2/clone-wizard
+    mkdir -p "$FAKE_HOME" "$WORK/tmp" "$OUT/logs"
+    set_wenv /usr/bin:/bin
+    WENV+=("CLONE_FILES=$1/acq.backends/uninstall-files.sh" "CLONE_MODE=$3")
+    run_stage clone-remotes stage_clone_remotes
+    cat "$OUT/results.tsv"
+    [ "$ANY_FAIL" = 0 ]
+  ' _ "$REPO_ROOT" "$SCRATCH" "$1"
+}
+
+@test "clone cleanup: removing remotes but retaining clones makes the stage FAIL" {
+  run_clone_cleanup_case retain
+  assert_failure
+  assert_output --partial "$(printf 'clone-remotes\tFAIL\t')"
+  assert_output --partial 'clone tree still present'
+  local name
+  for name in original linked example.dev; do
+    [ -d "$SCRATCH/work/home/.local/state/acq/clones/$name/project" ]
+    [ -f "$SCRATCH/work/home/.local/state/acq/clones/$name/.origin" ]
+  done
+}
+
+@test "clone cleanup: removed clones pass with changed-URL refusal and retry intact" {
+  run_clone_cleanup_case remove
+  assert_success
+  assert_output --partial "$(printf 'clone-remotes\tPASS\t')"
+  [ ! -e "$SCRATCH/work/home/.local/state/acq/clones" ]
+}
+
 @test "harness: npm isolation and honest shim/tarball/denial limits are explicit" {
   grep -q 'npm_config_prefix=$NPM_PREFIX' "$REPO_ROOT/$SCRIPT_REL"
   grep -q 'npm_config_globalconfig=$WORK/npm-globalconfig' "$REPO_ROOT/$SCRIPT_REL"
