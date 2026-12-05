@@ -7,6 +7,8 @@ setup() {
   FIXTURE="$(cd -P "$FIXTURE" && pwd -P)"
   export HOME="$FIXTURE/home"
   export PATH="/usr/bin:/bin"
+  # A commit hook exports its own index and repository selectors; fixtures must discover their own.
+  unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
   mkdir -p "$HOME"
   . "$REPO_ROOT/acq.backends/uninstall-files.sh"
   uninstall_secret_tool_available() { return 0; }
@@ -34,7 +36,9 @@ remote_fixture() {
   origin="$HOME/project"
   scratch="$uninstall_clones/example/project"
   config="$origin/.git/config"
-  mkdir -p "$scratch/.git" "$origin/.git"
+  mkdir -p "$scratch/.git"
+  # The tracking-ref cleanup runs Git in the original checkout, so it must be a real repository.
+  git init -q "$origin"
   printf '%s\n' "$origin" > "$uninstall_clones/example/.origin"
   git config --file "$config" remote.sandbox-example.url "$scratch"
 }

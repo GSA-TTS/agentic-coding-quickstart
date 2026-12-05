@@ -44,6 +44,8 @@ REQUIRED = {
     "acq.cmd", "acq.ps1", "acq-python.cmd", "acq-python.ps1", "acq", "acq-python", "acq.backends",
     "install.ps1", "install.sh", "installer",
     "py-acq/src", "py-acq/tests", "py-acq/pyproject.toml", "py-acq/requirements-quality.txt",
+    "py-acq/setup.py", "py-acq/MANIFEST.in", "py-acq/recovery_build.py",
+    "scripts/build-uninstaller", "scripts/run-uninstaller",
     "scripts/stage-windows-runtime", "scripts/gen-install-assets",
     ".github/workflows/build-assets.yml", "scripts/assemble-release", "scripts/gen-provenance",
     "scripts/qualify-backend-cell", "scripts/setup-provider-input-validator",
@@ -69,7 +71,6 @@ REQUIRED = {
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
-    "scripts/build-uninstaller",  # builds the macOS uninstall.command; no Windows job runs it.
     "scripts/stage-posix-runtime",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",
