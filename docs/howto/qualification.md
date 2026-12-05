@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-11-14"
+last_updated: "2026-12-03"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -24,6 +24,11 @@ review_cycle: "quarterly"
 ---
 
 ## Qualify this host in one command
+
+The cell oracle uses nonce-scoped `QUAL_<NONCE>` and `QUAL_S_<NONCE>` credential
+environment names. They stay outside acq's reserved process-control namespaces;
+the run banner lists both names, and sbx teardown removes custom secrets only
+when their environment name exactly matches one of this run's names.
 
 On any macOS, Linux (with `/dev/kvm`) or Windows x64 host that has `msb` and/or
 `sbx` installed and logged in, with Python >= 3.12 (`python3` on macOS and Linux, where plain `python` is often

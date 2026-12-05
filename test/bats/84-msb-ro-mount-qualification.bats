@@ -20,6 +20,37 @@ teardown() { acq_teardown_stubs; }
 
 load 'helper'
 
+# Sanity check only: the Bash validators never enforced the reserved ACQ_ prefix, so this
+# passes for the old names too. The regression that fails on them is the Python one in
+# py-acq/tests/test_qualify_backend_cell.py (real key-env policy).
+@test "cell oracle credential names are accepted by the Bash provider and msb bind helpers" {
+  run env REPO_ROOT="$REPO_ROOT" bash -c '
+    . "$REPO_ROOT/acq.backends/common.sh"
+    . "$REPO_ROOT/acq.backends/msb.sh"
+    acq_secret_resolve() { printf "synthetic-oracle-marker"; }
+    acq_debug() { :; }
+    names=$(python3 - "$REPO_ROOT/scripts/qualify-backend-cell" <<"PY"
+import runpy
+import sys
+oracle = runpy.run_path(sys.argv[1], run_name="qualification_test")
+for nonce in ("00000000", "0a1b2c3d", "ffffffff"):
+    names = oracle["make_names"]("msb", nonce)
+    print(names.key_env)
+    print(names.secret_env)
+PY
+    ) || exit
+    while IFS= read -r name; do
+      flags=() exported=()
+      _acq_provider_credential_env_ok "$name" || exit 1
+      _acq_msb_bind_one flags exported fixture fixture "$name" qualify.invalid || exit 1
+      [ "${flags[1]}" = "$name@qualify.invalid" ] || exit 1
+      [ "${exported[0]}" = "$name" ] || exit 1
+      unset "$name"
+    done <<< "$names"
+  '
+  assert_success
+}
+
 # Execute the actual guest command with real sh rather than forging its status
 # in the msb stub. A non-root fixture can model denied writes without a daemon.
 @test "guest probe: denied special-builtin redirection is not a writable result" {

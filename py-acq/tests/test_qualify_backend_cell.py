@@ -50,6 +50,22 @@ def _needs_free_tmp():
 # ---- names and isolation ------------------------------------------------------
 
 
+@pytest.mark.platform_shared
+@pytest.mark.parametrize("backend", ["msb", "sbx"])
+@pytest.mark.parametrize("nonce", ["00000000", "0a1b2c3d", "ffffffff"])
+def test_generated_credential_names_pass_real_backend_validators(backend, nonce):
+    from acq_py import msb, provider_creds, sbx
+
+    names = qbc.make_names(backend, nonce)
+    for name in (names.key_env, names.secret_env):
+        assert provider_creds.key_env_ok(name)
+        assert provider_creds.key_env_owner(name) is None
+        assert provider_creds.validate_binding(names.provider, name, [qbc.CRED_HOST]) is None
+        assert msb._binding_ok(name, qbc.CRED_HOST)
+        assert sbx._env_name_ok(name)
+    assert names.key_env != names.secret_env
+
+
 def test_every_backend_side_identifier_is_nonce_scoped():
     # Fixed names (provider 'opencode-go', env 'KEY', service 'SVC') overwrote and then
     # removed an operator's real binding of the same name.
