@@ -4,7 +4,7 @@ description: "Manual main-bound RC assembly, isolated distribution and administr
 status: proposed
 tier: 2
 date: 2026-12-01
-last_updated: "2026-12-03"
+last_updated: "2026-12-05"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (approver)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "CM-5", "SA-11", "SI-7", "SR-3"]
@@ -30,14 +30,18 @@ administrative custody, platform signatures or native qualification exist.
 ## Decision outcome
 
 Use a separate manual-only workflow, dispatched from `main` with a full accepted
-source SHA equal to the dispatch commit and an explicit `5.0.0-rc.N` version
-(`N > 0`). A local reusable workflow executes at the dispatch commit; its `ref`
-input changes only the checkout. Require `GITHUB_SHA == source_sha` in the
-dispatch-owned workflow before checkout, then repeat the check in the source
-guard, so an older checkout cannot select an older guard implementation.
-Freeze that dispatch identity as required `builder_revision`, equal
-to source and harness revisions. This makes the recorded build-context hashes
-describe the actual builder, not an older checkout. Build once, then freeze
+source SHA and an explicit `5.0.0-rc.N` version (`N > 0`). A local reusable
+workflow executes at the dispatch commit; its `ref` input changes only checkout.
+**Maintainer decision:** allow a later dispatch revision only when it descends
+from the source and the complete tree delta is a content-only modification of
+`docs/qualification-ledger.json`, an existing regular non-executable file.
+That is the only file qualification recording writes, including accepted backend
+versions. Check this with workflow-owned plain Git before source checkout, then
+repeat it in Python. Missing history, unrelated revisions, other paths and ledger
+type/mode changes fail closed. The ledger controls reviewed evidence, not payload.
+Freeze the actual dispatch as required `builder_revision`, retain source/harness
+identity and record `ledger_only_delta`. This makes build-context hashes describe
+the unchanged builder even when qualification recording advances main. Build once, then freeze
 the complete enumerated archives, installers, wheelhouses, provenance and route
 artifacts. A SHA-256 manifest binds those bytes to the source SHA, pinned runtime
 inputs, backend and Patterns revisions, and harness revision. Refuse existing
@@ -126,12 +130,15 @@ the native evidence's byte binding. Both are rejected. Registry publication is
 not the authorized npm route. A separate npm prefix permits coexistence, but the
 dedicated packaging ref preserves the stable Git-source/root-package contract.
 
-Manual freeze/review/publish costs an extra dispatch and native test cycle. It
-also deliberately permits only the then-current tip of main: an older accepted
-ancestor cannot be republished, and a newer-main publish needs the then-current
-tip and newly frozen/tested bytes. Pinning a local reusable workflow to an older
-commit is not supported; separately modeling builder/runtime revisions would
-add another provenance contract, so the equality guard is preferred.
+Manual freeze/review/publish costs an extra dispatch and native test cycle.
+Freeze/test candidate C, merge its reviewed ledger entries as L, then dispatch
+publication from main L with source C and the unchanged frozen manifest. Entries
+must still name C, not L. The frozen builder identity remains the original freeze
+dispatch; publication validates its own dispatch separately without rewriting
+tested bytes. A non-ledger advance requires a newly frozen/tested candidate.
+Arbitrary independent builder revisions and rebuilding at publication are rejected.
+Unequal frozen builder/source identities require complete local Git history for
+verification; offline npm routes carry a sealed provenance bundle for that case.
 Older manifests without `builder_revision` are rejected, not migrated; they
 exist only as unpublished fixtures so far.
 This design keeps administrator privileges out of ordinary builds and leaves stable Bash

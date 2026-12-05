@@ -3,7 +3,7 @@ title: "Manual Python preview freeze and publication"
 description: "Exact-byte approval, dedicated Git npm packaging and isolated Homebrew previews"
 status: draft
 tier: 3
-last_updated: "2026-12-03"
+last_updated: "2026-12-05"
 related_files: ["docs/adr/0075-manual-python-preview-publisher.md", ".github/workflows/python-preview.yml", "scripts/preview_publisher.py", "scripts/preview_packaging.py", "docs/howto/qualification.md"]
 ---
 
@@ -29,28 +29,34 @@ Its `v5.0.0-rc.N-npm` tag belongs to the dedicated package repository. A dry run
 permits cloning `preview-npm.bundle` for exact-commit native tests without any
 remote ref creation.
 
-Only the then-current tip of main can be published. The source guard retains
-the main-ref, exact checkout and accepted-ancestor checks, and additionally
-requires `GITHUB_SHA == source_sha`. A local reusable workflow runs at the
-dispatch commit; its `ref` input only selects the source checkout. The equality
-guard therefore binds the actual builder to the source by construction.
-The workflow enforces this equality before checkout, so an older source cannot
-select an older guard implementation; `source_guard` repeats it after checkout.
-An older accepted ancestor cannot be republished. If main advances before the
-publication dispatch, a newer-main publish needs the then-current tip and newly
-frozen/tested bytes rather than reusing the older candidate.
+Freeze and test source C, record its qualification, then merge the reviewed ledger
+PR as L. Dispatch publication from main L with source C and the original freeze
+run/digests. The ledger entry must name C, not L; recording evidence must not force
+a new candidate. Only `docs/qualification-ledger.json` may differ between C and L
+(including accepted backend versions). L must descend from C on main. Both trees
+must contain the ledger as a regular `100644` blob. Any other path, missing ledger,
+type/mode change, unrelated commit or shallow history fails closed.
+
+The workflow-owned pre-checkout guard uses plain Git in a fresh bare repository
+fetched from main, without executing source code. It compares immutable commit
+trees with rename detection, external diff, text conversion and replacements
+disabled. The equal case retains the original dispatch/source check. After exact
+source checkout, Python repeats the rule and checks dispatch acceptance on main.
+A non-ledger main advance requires a newly frozen/tested candidate.
 
 ### Frozen manifest schema
 
 `preview-manifest.json` schema 1 requires `fixture`, `version`, `source_sha`,
-`builder_revision`, `harness_revision`, `patterns_revision`, `pin_files_sha256`,
-`runtimes` and `assets`. `builder_revision` is taken from `GITHUB_SHA` at freeze,
-not inferred from checkout, and must equal the full source SHA and checked-out
-harness revision. Offline verification requires the same three-way equality;
-it does not need a dispatch environment. The build-context hashes and runtime
-pins thus describe the real builder. Route generation, packaging publication
-and installed-candidate verification use this verified manifest; npm's offline
-installer also rejects missing or unequal builder/source/harness identities.
+`builder_revision`, `ledger_only_delta`, `harness_revision`, `patterns_revision`,
+`pin_files_sha256`, `runtimes` and `assets`. `builder_revision` is taken from
+`GITHUB_SHA` at freeze, not inferred from checkout. It equals source, or descends
+with the ledger-only delta above; `ledger_only_delta` records which case applies.
+Harness revision remains C because its code is unchanged. The manifest is not
+rewritten when later publication advances to L. Verification does not need a
+dispatch environment, but unequal revisions require complete local Git history.
+Route generation, packaging and installed-candidate verification use that binding;
+npm's offline installer verifies unequal identities using a local provenance Git
+bundle sealed into the approved route artifacts, never a network fetch.
 Older manifests without `builder_revision` are rejected. These have only been
 unpublished fixtures so far, so no published-manifest migration is needed.
 
@@ -135,7 +141,8 @@ cells with the evaluator's exact reason, never renamed to passes. Hosted CI can
 evaluate these records, but live sandbox/inference observations need provisioned
 native hosts. Missing, blocked or skipped observations stop publication.
 
-Dispatch publication from the same main tip with the prior successful freeze run,
+Dispatch publication from main L (equal to C or the reviewed ledger-only descendant)
+with the prior successful freeze run,
 approved source, version, manifest digest and `confirmation="publish 5.0.0-rc.N"`. No rebuilding
 occurs. After verifying bytes/evidence/attestations and credentials, the workflow
 refuses existing release and packaging tags, pushes the dedicated packaging tag,

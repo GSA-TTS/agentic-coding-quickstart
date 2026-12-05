@@ -1,7 +1,7 @@
 # Manual freeze then separately authorized publication (ADR-0075).
-# Only the then-current main tip: dispatch GITHUB_SHA must equal source_sha.
-# Local reusable workflow ref changes checkout, not builder revision. Older
-# accepted ancestors cannot be republished; newer-main publish needs that tip.
+# Freeze/test source C, merge its reviewed qualification ledger as L, publish C
+# from main L. Dispatch must equal C or descend with only a regular ledger edit.
+# Workflow-owned plain Git checks before checkout; Python repeats after checkout.
 name: Python preview
 on:
   workflow_dispatch:
@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       source_sha:
-        description: Full current main tip SHA (must equal dispatch commit)
+        description: Full main source SHA (dispatch may add only qualification ledger evidence)
         required: true
         type: string
       publish:
@@ -44,7 +44,29 @@ jobs:
       - name: Bind dispatch-owned builder before selecting source code
         env:
           SOURCE: ${{ inputs.source_sha }}
-        run: test "$GITHUB_SHA" = "$SOURCE"
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          if test "$GITHUB_SHA" != "$SOURCE"; then
+            for variable in ${!GIT_@}; do unset "$variable"; done
+            export GIT_GRAFT_FILE=/dev/null
+            repo=$(mktemp -d)
+            git init --bare "$repo"
+            test ! -e "$repo/info/grafts"
+            git -C "$repo" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main:refs/heads/main
+            test "$(git -C "$repo" rev-parse --is-shallow-repository)" = false
+            git -C "$repo" --no-replace-objects merge-base --is-ancestor "$GITHUB_SHA" refs/heads/main
+            git -C "$repo" --no-replace-objects merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
+            git -C "$repo" --no-replace-objects diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --name-only -z "$SOURCE" "$GITHUB_SHA" -- > "$repo/delta"
+            printf 'docs/qualification-ledger.json\0' > "$repo/expected"
+            cmp "$repo/delta" "$repo/expected"
+            ledger_pattern=$'^100644 blob [0-9a-f]{40}\tdocs/qualification-ledger\\.json$'
+            for revision in "$SOURCE" "$GITHUB_SHA"; do
+              entry=$(git -C "$repo" --no-replace-objects ls-tree "$revision" -- docs/qualification-ledger.json)
+              [[ "$entry" =~ $ledger_pattern ]]
+            done
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha }}
@@ -79,6 +101,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -148,7 +171,7 @@ jobs:
           PREVIEW_APPROVED_SIGNING_POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
         run: |
           python3 -c 'import os,pathlib; pathlib.Path("preview-evidence.json").write_text(os.environ["PREVIEW_EVIDENCE_JSON"])'
-          git show origin/main:docs/qualification-ledger.json > current-ledger.json
+           git --no-replace-objects show "$GITHUB_SHA":docs/qualification-ledger.json > current-ledger.json
           python3 -m scripts.preview_publisher publish-gate frozen/dist --source-sha "$SOURCE" --version "$VERSION" --confirmation "$CONFIRMATION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json
           python3 -m qualification.gate --ledger current-ledger.json check
       - name: Verify frozen build attestations against the trusted workflow

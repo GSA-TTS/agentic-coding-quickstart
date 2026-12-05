@@ -75,6 +75,7 @@ def test_npm_install_rejects_missing_or_mismatching_builder_before_installer(tmp
     (assets / 'install.sh').write_text(f'#!/bin/sh\ntouch "{root / "invoked"}"\n')
     script = Path(publisher.ROOT / 'scripts/preview-npm/install.cjs')
     (root / 'install.cjs').write_bytes(script.read_bytes())
+    (root / 'provenance.cjs').write_bytes(script.with_name('provenance.cjs').read_bytes())
     result = subprocess.run(['node', str(root / 'install.cjs')], capture_output=True, text=True)
     assert result.returncode != 0
     assert 'builder' in result.stderr
@@ -118,7 +119,7 @@ def test_different_dispatch_recipe_cannot_build_older_main_source(tmp_path, monk
     publisher.source_guard(dispatch, 'refs/heads/main')
 
 
-@pytest.mark.parametrize('dispatch', ['b' * 40, 'a' * 40])
+@pytest.mark.parametrize('dispatch', ['invalid', 'a' * 40])
 def test_workflow_owned_guard_runs_before_untrusted_source_checkout(dispatch):
     import os
 
@@ -127,7 +128,8 @@ def test_workflow_owned_guard_runs_before_untrusted_source_checkout(dispatch):
     steps = workflow['jobs']['validate']['steps']
     assert 'run' in steps[0], 'the dispatch-owned guard must precede source checkout'
     assert steps[0]['env']['SOURCE'] == '${{ inputs.source_sha }}'
-    env = {**os.environ, 'SOURCE': 'a' * 40, 'GITHUB_SHA': dispatch}
+    env = {**os.environ, 'SOURCE': 'a' * 40, 'GITHUB_SHA': dispatch,
+           'GITHUB_REF': 'refs/heads/main'}
     result = subprocess.run(['bash', '-e', '-c', steps[0]['run']], env=env,
                             capture_output=True, text=True)
     assert (result.returncode == 0) == (dispatch == 'a' * 40)

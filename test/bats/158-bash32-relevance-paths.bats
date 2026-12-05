@@ -159,6 +159,7 @@ scripts/preview_collisions.py
 scripts/preview_packaging.py
 scripts/preview_publish_gate.py
 scripts/preview_publisher.py
+scripts/preview_provenance.py
 scripts/preview_routes.py
 scripts/preview_tap.py
 scripts/preview_tools.py

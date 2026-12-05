@@ -1,8 +1,7 @@
 """Freeze/verify manual preview assets; never publishes by default (ADR-0075).
 
-Only the then-current main tip may be published: GITHUB_SHA must equal source.
-Local reusable workflows execute at dispatch, not their checkout ref. Older
-accepted ancestors cannot be republished; newer-main publication needs that tip.
+Dispatch may advance from source only through a content-only ledger delta.
+Local reusable workflows execute at dispatch, not their checkout ref.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .preview_provenance import ledger_delta, manifest_binding
 from .preview_routes import generate
 from .preview_tools import executable
 
@@ -38,19 +38,27 @@ def identity(version: str, source: str, fixture: bool) -> None:
 
 
 def git(*args: str) -> str:
-    return subprocess.check_output([executable('git'), *args], cwd=ROOT, text=True, timeout=60).strip()
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    command = [executable('git'), '--no-replace-objects']
+    graft = subprocess.check_output([*command, 'rev-parse', '--git-path', 'info/grafts'],
+                                   cwd=ROOT, env=env, text=True, timeout=60).strip()
+    if (ROOT / graft).exists():
+        raise ValueError('legacy Git graft metadata forbids builder provenance verification')
+    env['GIT_GRAFT_FILE'] = os.devnull
+    return subprocess.check_output([executable('git'), '--no-replace-objects', *args],
+                                   cwd=ROOT, env=env, text=True, timeout=60).rstrip('\n')
 
 
 def source_guard(source: str, ref: str) -> None:
     identity('5.0.0-rc.1', source, False)
-    if os.environ.get('GITHUB_SHA', '') != source:
-        raise ValueError('builder dispatch revision must equal the source SHA')
+    builder = os.environ.get('GITHUB_SHA', '')
+    ledger_delta(source, builder, git)
     if ref != 'refs/heads/main' or git('rev-parse', 'HEAD') != source:
         raise ValueError('publisher requires the exact source checkout dispatched from main')
-    result = subprocess.run([executable('git'), 'merge-base', '--is-ancestor', source, 'origin/main'],
-                            cwd=ROOT, capture_output=True, check=False, timeout=60)
-    if result.returncode:
-        raise ValueError('source is not an accepted origin/main ancestor')
+    try:
+        git('merge-base', '--is-ancestor', builder, 'origin/main')
+    except subprocess.CalledProcessError as exc:
+        raise ValueError('builder/source is not an accepted origin/main ancestor') from exc
 
 
 def asset_names() -> set[str]:
@@ -76,8 +84,9 @@ def revisions() -> dict:
 def freeze(dist: Path, version: str, source: str, fixture: bool) -> None:
     identity(version, source, fixture)
     builder = os.environ.get('GITHUB_SHA', '')
-    if builder != source or git('rev-parse', 'HEAD') != source:
-        raise ValueError('builder dispatch revision must equal the source SHA at freeze')
+    delta = ledger_delta(source, builder, git)
+    if git('rev-parse', 'HEAD') != source:
+        raise ValueError('builder requires the exact source checkout at freeze')
     names = asset_names()
     if {p.name for p in dist.iterdir()} != names | {'SHA256SUMS'}:
         raise ValueError('dist must contain exactly the complete enumerated asset set and SHA256SUMS')
@@ -90,7 +99,7 @@ def freeze(dist: Path, version: str, source: str, fixture: bool) -> None:
     if sorted(actual) != sorted(expected_sums.splitlines()):
         raise ValueError('SHA256SUMS mismatch or incomplete enumeration')
     manifest = {'schema': 1, 'fixture': fixture, 'version': version, 'source_sha': source,
-                'builder_revision': builder,
+                'builder_revision': builder, 'ledger_only_delta': delta,
                 'assets': assets, 'runtimes': provenance['runtimes'], **revisions()}
     with (dist / MANIFEST).open('x', encoding='utf-8') as stream:
         json.dump(manifest, stream, indent=2, sort_keys=True)
@@ -108,8 +117,7 @@ def verify(dist: Path, version: str, source: str, fixture: bool, expected: str =
         1, fixture, version, source,
     ):
         raise ValueError('frozen manifest identity mismatch')
-    if data.get('builder_revision') != source or data.get('harness_revision') != source:
-        raise ValueError('frozen manifest builder/source/harness mismatch')
+    manifest_binding(data, source, git)
     expected_names = asset_names() | {'SHA256SUMS'}
     if set(data['assets']) != expected_names or {p.name for p in dist.iterdir()} != expected_names | {MANIFEST}:
         raise ValueError('frozen assets are incomplete or contain unexpected files')

@@ -5,6 +5,7 @@ import json
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tarfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -28,6 +29,10 @@ def test_real_import_and_repeated_candidate_operations_leave_no_bytecode(tmp_pat
     runtime.parent.mkdir(parents=True)
     shutil.copyfile(sys.executable, runtime)
     runtime.chmod(0o755)
+    # A relocatable standalone interpreter needs its stdlib beside the binary;
+    # the launcher's isolated probe intentionally ignores PYTHONHOME.
+    shutil.copytree(sysconfig.get_path('stdlib'), runtime.parents[1] / 'lib' / f'python{sys.version_info.major}.{sys.version_info.minor}',
+                    ignore=shutil.ignore_patterns('site-packages', '__pycache__', '*.pyc'))
     shutil.copyfile(ROOT / 'acq-python', root / 'acq-python')
     (root / 'acq-python').chmod(0o755)
     archive = tmp_path / 'acq-linux-aarch64.tar.gz'
@@ -53,7 +58,6 @@ def test_real_import_and_repeated_candidate_operations_leave_no_bytecode(tmp_pat
 
 @pytest.mark.parametrize(('field', 'value'), [('os', 'Darwin'), ('arch', 'x86_64'), ('hypervisor', 'hvf')])
 def test_candidate_host_mutation_is_refused_even_with_rehashed_transcript(field, value):
-    from datetime import UTC, datetime
     from qualification.model import Environment, canonical_transcript_bytes
     from qualification.runner import run_cell, transcript_document
     from scripts.preview_publish_gate import validate_candidate_runs

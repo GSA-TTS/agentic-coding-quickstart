@@ -9,11 +9,7 @@ const root = __dirname;
 const assets = path.join(root, 'assets');
 const manifest = JSON.parse(fs.readFileSync(path.join(assets, 'preview-manifest.json'), 'utf8'));
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-if (!/^[0-9a-f]{40}$/.test(manifest.source_sha) ||
-    manifest.builder_revision !== manifest.source_sha ||
-    manifest.harness_revision !== manifest.source_sha) {
-  throw new Error('preview builder/source/harness mismatch');
-}
+require('./provenance.cjs')(manifest, root);
 if (pkg.version !== manifest.version || pkg.private !== true) {
   throw new Error('preview package identity mismatch');
 }
