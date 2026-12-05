@@ -18,7 +18,7 @@ status = catalog.read_text()
 with open(os.environ["READINESS_LOG"], "a") as log:
     log.write(json.dumps(args) + "\n")
 if args == ["--version"]:
-    print("msb 0.7.11")
+    print("msb 0.8.4")
 elif args[:1] == ["list"]:
     if status == "list-timeout" or (status == "running-list-timeout" and "--running" in args):
         import time
@@ -87,7 +87,7 @@ def test_stopped_session_refuses_before_any_guest_probe(readiness_backend, verb,
     assert "recreate" not in output and "acq create" not in output
     assert "STRICT" not in output
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    assert calls == [["--version"], ["list", "-q"], ["list", "--running", "-q"]]
+    assert calls == [["--version"], ["--version"], ["list", "-q"], ["--version"], ["list", "--running", "-q"]]
     if json_mode:
         doc = json.loads(proc.stdout)
         assert doc["command"] == verb and doc["error"]["code"] == "failure"

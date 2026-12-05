@@ -54,7 +54,7 @@ strengths/tradeoffs comparison.
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| `msb` CLI | >= 0.6.9, except 0.7.0-0.7.2 | `--net-rule`, `--trust-host-cas`, `--secret`, `--net-default-egress`, the release-build DNS parser fix, and host ssh-agent forwarding (`--vsock`; [ADR-0021](../adr/0021-msb-host-ssh-agent-forwarding-via-vsock.md)). `acq` refuses msb 0.7.0 through 0.7.2 because those releases migrate 0.6.x sandbox state one-way, into a form the 0.6.x line cannot read. The default install pin is 0.7.7; existing 0.6.9-0.6.18 and 0.7.3+ installs remain accepted ([ADR-0032](../adr/0032-msb-version-policy-and-migration-recovery.md)). |
+| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default pin is exact 0.8.4, not all 0.8.x. Untested versions fail before catalog access. Native 0.8.4 behavior remains **unverified**; see [ADR-0077](../adr/0077-exact-msb-admission-before-catalog-access.md). |
 | Host virtualization | — | Linux: KVM (`/dev/kvm`); macOS: HVF (Apple Silicon); Windows: WHP |
 
 Run `msb doctor` to check host readiness (`msb doctor --fix` attempts setup).
@@ -77,13 +77,15 @@ installing `acq`, the in-repo acq v1 `install.sh` and `install.ps1` also check
 terminal without `--yes`/`-Yes`, offer to install the pinned `msb` (defaulting
 to No; see [acq v1 installers](acq.md#acq-v1-installers)).
 
-> **Do not use the upstream one-liners to get a specific version.**
-> `curl -fsSL https://install.microsandbox.dev | sh` (and its Windows
-> `irm … | iex` equivalent) take no version argument and read
-> `releases/latest`. Every release also publishes a **byte-identical** copy of
-> that script as a release asset, so a URL like
-> `.../releases/download/v0.7.7/install.sh` looks like a pin and still installs
-> whatever is newest — which may be a version `acq` refuses.
+> Upstream installers support exact version selection since 0.7.15; a
+> versioned script URL alone still does not select the installed version.
+> acq uses checksum-verified bundles instead of executing downloaded scripts.
+> Before upgrading, stop all writers and take a consistent MSB-home backup:
+> 0.7.11 changes the catalog and 0.7.12 adds protected-state downgrade refusals.
+> A binary rollback is not a state rollback. For an untested migrated home,
+> use `msb --version` as a non-catalog diagnostic, then restore a consistent
+> pre-upgrade backup with its matching binary or use the migrating binary's
+> upstream-supported recovery. Do not auto-downgrade. Native 0.8.4 remains unverified.
 
 ```bash
 # Verify
@@ -96,9 +98,9 @@ sandbox state with different versions depending on shell PATH order; keep only
 one intended version active.
 
 If a 0.7.0-0.7.2 `msb` has already touched your sandbox state, do **not** just
-swap the binary — the catalog was migrated. Move forward with
-`msb self update` (upstream's own recommendation: the fixed line reads the
-already-migrated catalog with no rollback; acq accepts 0.7.3 or newer). See §43 of
+swap the binary — the catalog was migrated. Stop writers and take a consistent
+backup before installing exact 0.8.4; native migration behavior is unverified.
+Do not use floating latest as exact recovery. See §43 of
 [`KNOWN_FAILURE_MODES.md`](../KNOWN_FAILURE_MODES.md) for every symptom and
 recovery, including the wedge a mis-ordered `msb self downgrade` leaves behind.
 

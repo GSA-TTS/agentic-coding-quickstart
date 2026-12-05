@@ -158,32 +158,29 @@ automation story.
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| `msb` CLI | >= 0.6.9, except 0.7.0-0.7.2 | `--net-rule`, `--trust-host-cas`, `--secret`, `--net-default-egress`, the release-build DNS parser fix, and host ssh-agent forwarding (`--vsock`; [ADR-0021](adr/0021-msb-host-ssh-agent-forwarding-via-vsock.md)). `acq` refuses msb 0.7.0 through 0.7.2 because those releases migrate 0.6.x sandbox state one-way, into a form the 0.6.x line cannot read. The default install pin is 0.7.7; existing 0.6.9-0.6.18 and 0.7.3+ installs remain accepted ([ADR-0032](adr/0032-msb-version-policy-and-migration-recovery.md)). |
+| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default install pin is exact 0.8.4. Other newer releases are refused before catalog access, separately from the known-defective 0.7.0–0.7.2 migration releases. Native 0.8.4 behavior is **unverified**; admission is not qualification evidence. Stop all writers and back up the MSB home consistently before upgrading. Never swap an older binary over a migrated home; see [ADR-0077](adr/0077-exact-msb-admission-before-catalog-access.md) and the historical policy in [ADR-0032](adr/0032-msb-version-policy-and-migration-recovery.md). |
 | Host virtualization | — | Linux: KVM (`/dev/kvm`); macOS: HVF (Apple Silicon); Windows: WHP |
 
 Run `msb doctor` to check host readiness (`msb doctor --fix` attempts setup).
 
 ### Installation
 
-Install through a channel that can express a **version**. Neither upstream
-channel can: `install.microsandbox.dev` takes no version argument and reads
-`releases/latest`, and upstream's tap formula tracks the newest release by
-construction. Since `acq` refuses msb 0.7.0-0.7.2, use the `acq` pin when a
-reproducible install is required.
+Install exact **0.8.4** through a verified bundle or coordinated pinned formula.
+Upstream installers support explicit version selection since 0.7.15, but an
+asset URL alone is not a selector; upstream's tap still tracks latest.
 
 ```bash
 brew install GSA-TTS/tap/microsandbox-acq    # version-pinned formula
 ./scripts/verify-msb-pin --install           # verified pinned release bundle
 ```
 
-The upstream release installer (the README one-liner) does this for you, and
-also detects and repairs a blocked, too-old, unparseable, or PATH-shadowed
-`msb`. After installing `acq`, the acq v1 `install.sh` and `install.ps1`
+After installing `acq`, the acq v1 `install.sh` and `install.ps1`
 check `msb` against the version policy and, when `msb` is missing in an
 interactive terminal without `--yes`/`-Yes`, offer to install the pinned `msb`
 (defaulting to No; see [acq v1 installers](howto/acq.md#acq-v1-installers)). If an already-installed
-0.7.0-0.7.2 has migrated your sandbox state, the recovery is `msb self update`
-(forward to 0.7.3 or newer) — see §43 of
+0.7.0-0.7.2 has migrated your sandbox state, stop writers and take a consistent
+backup before installing exact 0.8.4. Native migration behavior is unverified.
+Untested or unknown binaries are never automatically replaced; see §43 of
 [`KNOWN_FAILURE_MODES.md`](KNOWN_FAILURE_MODES.md) and
 [ADR-0032](adr/0032-msb-version-policy-and-migration-recovery.md).
 
