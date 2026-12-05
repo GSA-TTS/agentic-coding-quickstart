@@ -257,7 +257,7 @@ _make_index_fixture() {
   chmod 644 acq
   run bash "$REPO_ROOT/$INDEX_VALIDATOR_REL" --root "$REPO"
   assert_success
-  assert_output --partial 'OK - 39 intended executables are stage-0 100755'
+  assert_output --partial "OK - $(printf '%s\n' "$EXPECTED_EXECUTABLES" | wc -w | tr -d ' ') intended executables are stage-0 100755"
 }
 
 @test "exec-bits: Git-index validator rejects a staged 100644 entry point" {
