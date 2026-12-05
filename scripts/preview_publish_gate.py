@@ -22,6 +22,8 @@ def authorize(args) -> None:
     if not re.fullmatch(r'[0-9a-f]{64}', approved) or args.manifest_sha256 != approved:
         raise ValueError('administrator authorization of exact frozen manifest required')
     candidate = verify(args.dist, args.version, args.source_sha, False, approved)
+    # Freeze dispatch and later publication dispatch are separately validated.
+    # Never overwrite the native-tested manifest to record ledger publication.
     seal_path = args.routes / 'route-manifest.json'
     seal = json.loads(seal_path.read_text())
     if seal['preview_manifest_sha256'] != approved:
