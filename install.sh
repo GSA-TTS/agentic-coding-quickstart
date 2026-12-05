@@ -103,7 +103,7 @@ BREW_FORMULA="GSA-TTS/tap/acq"
 # install or repair msb, and keep refusing that historical blocked range. See
 # ADR-0032.
 MSB_MIN_VERSION="0.6.9"
-MSB_PINNED_VERSION="0.7.7"
+MSB_PINNED_VERSION="0.8.4"
 MSB_ROLLBACK_VERSION="0.6.18"
 MSB_BLOCKED_VERSION_MIN="0.7.0"
 MSB_BLOCKED_VERSION_MAX="0.7.2"
@@ -117,11 +117,8 @@ MSB_BLOCKED_VERSION_MAX="0.7.2"
 MSB_FIXED_VERSION="0.7.3"
 
 # Where pinned msb release artifacts come from. The upstream one-line installer
-# is deliberately NOT used to place a pinned version: it resolves the version at
-# run time from `releases/latest` and takes no version argument, and every
-# release publishes a byte-identical copy of that script as a release asset — so
-# a versioned asset URL looks like a pin but installs whatever is newest. We
-# therefore fetch the release bundle and its published checksum directly.
+# supports exact selection since 0.7.15, but an asset URL alone does not select
+# a version. We retain direct verified bundles instead of executing remote code.
 MSB_RELEASE_BASE="https://github.com/superradcompany/microsandbox/releases/download"
 
 # Homebrew formulae. Our tap carries a version-pinned formula; upstream's tap
@@ -311,6 +308,13 @@ msb_version_blocked() {
   version_ge "$v" "$MSB_BLOCKED_VERSION_MIN" || return 1
   version_ge "$MSB_BLOCKED_VERSION_MAX" "$v" || return 1
   return 0
+}
+
+msb_version_supported() {
+  msb_version_final "$1" || return 1
+  version_ge "$1" "$MSB_MIN_VERSION" || return 1
+  msb_version_blocked "$1" && return 1
+  [ "$1" = "$MSB_PINNED_VERSION" ] || version_ge "0.7.7" "$1"
 }
 
 msb_version_final() {
@@ -1137,50 +1141,40 @@ recover_migrated_catalog() {
 # upgrade to the fixed release and retry FIRST, because a blocked-version database
 # can upgrade directly with no downgrade to 0.6 needed.
 #
-# The migration sets are additive — every migration an earlier 0.7.x applied is
-# also known to the fixed line — so the fixed binary opens an already-migrated
-# catalog directly. No rollback plan, no database backup dance, no
-# `affects_user_data` step, and none of the refusals a downgrade can hit (grouped
-# or duplicate snapshots).
-#
-# `msb self update` is still the right tool here when recovering from the blocked
-# range because it targets a release on or after the fixed threshold. The result is
-# checked, not assumed, so any future unsupported release still fails closed.
+# The historical fixed threshold remains 0.7.3. Recovery now selects exact 0.8.4
+# and crosses later migrations, requiring a consistent backup first (ADR-0077).
+# Native behavior remains unverified; floating latest is not an approved target.
 update_msb_to_fixed() {
   blocked_msb="$1"
   blocked_version="$2"
 
   step "msb $blocked_version can be fixed by moving forward, not back"
-  info "  msb $MSB_FIXED_VERSION carries the upstream cross-version compatibility fix, and it"
-  info "  reads the catalog msb $blocked_version already migrated — the migration sets are"
-  info "  additive, so nothing has to be rolled back and no sandbox state is"
-  info "  rewritten. This is safer than downgrading to msb $MSB_ROLLBACK_VERSION, which has to"
-  info "  revert migrations and can refuse outright if you have grouped snapshots."
+  info "  msb $MSB_FIXED_VERSION fixed the historical compatibility defect. The approved"
+  info "  install target is exact $MSB_PINNED_VERSION, not latest. This crosses newer catalog"
+  info "  migrations: stop all writers and take a consistent MSB_HOME backup first."
+  warn "  Native 0.8.4 behavior is unverified; see ADR-0077."
 
-  if ! confirm "  Run 'msb self update' to move to msb $MSB_FIXED_VERSION now?"; then
+  if ! confirm "  Backup complete? Install exact msb $MSB_PINNED_VERSION now?"; then
     return 1
   fi
 
   if [ "$DRY_RUN" -eq 1 ]; then
-    printf '  [dry-run] %s self update\n' "$blocked_msb"
+    printf '  [dry-run] install exact msb %s from verified bundle\n' "$MSB_PINNED_VERSION"
     return 0
   fi
 
-  "$blocked_msb" self update </dev/null || {
-    warn "  'msb self update' did not complete; msb's message above is authoritative."
+  install_msb_pinned || {
+    warn "  Exact msb $MSB_PINNED_VERSION installation did not complete."
     return 1
   }
 
-  # Trust nothing: `self update` targets whatever is newest, so confirm we landed
-  # on a version this installer actually accepts before calling it a success.
+  # Confirm the active binary is the exact approved target, not a shadowing copy.
   hash -r 2>/dev/null || true
   updated="$(command -v msb 2>/dev/null || true)"
   updated_version=""
   [ -n "$updated" ] && updated_version=$(msb_version_of "$updated")
-  if [ -z "$updated_version" ] || ! msb_version_final "$updated_version" \
-     || msb_version_blocked "$updated_version" \
-     || ! version_ge "$updated_version" "$MSB_MIN_VERSION"; then
-    warn "  After 'msb self update' the active msb is ${updated_version:-unreadable}, which acq"
+  if [ "$updated_version" != "$MSB_PINNED_VERSION" ]; then
+    warn "  After exact installation the active msb is ${updated_version:-unreadable}, which acq"
     warn "  does not accept. Falling back to the pinned msb $MSB_PINNED_VERSION path."
     return 1
   fi
@@ -1278,13 +1272,18 @@ points at an msb final release, then re-run this installer."
   fi
   if ! version_ge "$ver" "$MSB_MIN_VERSION"; then
     die "active msb is still too old: $ver at $active.
-Use msb $MSB_PINNED_VERSION, or upgrade to msb $MSB_FIXED_VERSION or newer."
+Use exact msb $MSB_PINNED_VERSION after a consistent backup."
   fi
   if msb_version_blocked "$ver"; then
     die "active msb is still blocked version $ver at $active.
 A supported msb was installed, but another msb is shadowing it on PATH. Remove
 the stale copy (if it is Homebrew's: brew uninstall $MSB_BREW_UPSTREAM_FORMULA) or put
 $BIN_DIR earlier in PATH, then re-run this installer."
+  fi
+  if ! msb_version_supported "$ver"; then
+    die "Untested msb $ver; catalog was not opened. Read-only diagnostic: msb --version.
+Do not auto-downgrade a migrated home. Restore a consistent pre-upgrade backup with
+its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
   fi
   ok "  Active msb is $ver ($active)."
 }
@@ -1312,18 +1311,11 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
   [ -n "$active_msb" ] && active_msb_version=$(msb_version_of "$active_msb")
 
   if [ -n "$active_msb" ] && { [ -z "$active_msb_version" ] || ! msb_version_final "$active_msb_version"; }; then
-    step "The active msb version is not a supported final release"
-    warn "  Found msb at $active_msb, but its version output was not a supported final release."
-    warn "  Install msb $MSB_PINNED_VERSION so acq can verify a supported version."
-    if confirm "  Install/downgrade msb to $MSB_PINNED_VERSION now?"; then
-      if replace_active_msb "$active_msb" "$active_msb_version"; then
-        verify_active_msb_supported
-      else
-        INSTALL_MSB=0
-      fi
-    else
-      INSTALL_MSB=0
-    fi
+    warn "  Unknown or non-final active msb; leaving binary and catalog untouched."
+    warn "  Read-only diagnostic: msb --version. Do not downgrade a migrated home."
+    warn "  Restore a consistent pre-upgrade backup with its matching binary, or use"
+    warn "  the migrating binary for upstream-supported recovery. See ADR-0077."
+    INSTALL_MSB=0
   elif [ -n "$active_msb" ] && ! version_ge "$active_msb_version" "$MSB_MIN_VERSION"; then
     step "The active msb version is too old"
     warn "  Found msb $active_msb_version at $active_msb. acq requires msb >= $MSB_MIN_VERSION."
@@ -1354,6 +1346,12 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
     else
       INSTALL_MSB=0
     fi
+  elif [ -n "$active_msb" ] && ! msb_version_supported "$active_msb_version"; then
+    warn "  Untested msb $active_msb_version; leaving binary and catalog untouched."
+    warn "  Read-only diagnostic: msb --version. Do not auto-downgrade a migrated home."
+    warn "  Restore a consistent pre-upgrade backup with its matching binary, or use"
+    warn "  the migrating binary for upstream-supported recovery. See ADR-0077."
+    INSTALL_MSB=0
   elif [ -n "$active_msb" ]; then
     ok "  msb is already installed ($active_msb${active_msb_version:+, v$active_msb_version})."
   else
@@ -1376,12 +1374,10 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
       info  "    brew install $MSB_BREW_FORMULA"
     fi
     info  "    ./scripts/verify-msb-pin --install   # verified pinned release bundle"
-    info  "  Do NOT use 'curl -fsSL https://install.microsandbox.dev | sh' to install a"
-    info  "  specific version: it always resolves to the newest release, and every"
-    info  "  release publishes a byte-identical copy, so a versioned asset URL is not"
-    info  "  a pin. Use msb $MSB_PINNED_VERSION, or msb $MSB_FIXED_VERSION or newer."
-    info  "  ('msb self update' targets the newest release; acq re-checks that it lands"
-    info  "  on msb $MSB_FIXED_VERSION or newer before accepting it.)"
+    info  "  Upstream installers require explicit --version selection; an asset URL is"
+    info  "  not a pin. Use exact msb $MSB_PINNED_VERSION, not floating self update."
+    info  "  Stop writers and back up MSB_HOME consistently first. Native behavior is"
+    info  "  unverified; do not auto-downgrade a migrated home. See ADR-0077."
   fi
 fi
 
@@ -1900,6 +1896,8 @@ msb_version_supported() {
   printf '%s\n' "$1" | awk '
     /^[0-9]+\.[0-9]+\.[0-9]+$/ {
       split($0, v, ".")
+      if ($0 == "0.8.4") exit 0
+      if (v[1] > 0 || v[2] > 7 || (v[2] == 7 && v[3] > 7)) exit 1
       if (v[1] == 0 && v[2] == 7 && v[3] <= 2) exit 1
       if (v[1] > 0 || v[2] > 6 || (v[2] == 6 && v[3] >= 9)) exit 0
       exit 1
@@ -1920,18 +1918,18 @@ install_pinned_msb() (
   is_abs_path "$msb_root" || die "MSB_HOME must be absolute"
   # The digests are pinned here rather than read from the release's own
   # checksums.sha256, so a tampered download host cannot supply both a bundle and
-  # a matching checksum. They were checked against the v0.7.7 release's
+  # a matching checksum. They were checked against the v0.8.4 release's
   # checksums.sha256 and GitHub's asset digests; update them with the version.
   case "$KEY" in
     linux-x86_64) bundle=microsandbox-linux-x86_64.tar.gz
-      expected=b3cc4a5e3f52dfdd938a6f67ac4a9a959ddfe304bab56de4964044b8613f01bb ;;
+      expected=1061fdaff3012ce365ba9bbaf2efeb065d2f0eb9666e4e91253412f9b18533c0 ;;
     linux-aarch64) bundle=microsandbox-linux-aarch64.tar.gz
-      expected=8997b1ea76de58689fb6d0fa7b32af6fbe8cbc24612da40b168a5b433c7d8318 ;;
+      expected=f5fde4a34c49e47aa4261787aab103fcb091023eec2c8992afb1bf8f36918472 ;;
     macos-arm64) bundle=microsandbox-darwin-aarch64.tar.gz
-      expected=eed5faa16217ad375ad9a4eb5e819656baeab8ccde0d3ab7e79c4af49319d403 ;;
+      expected=2fb3b4ef8f7b5564f9558f2e93a647f3aee23ed20eb63558717bd0509ee8f569 ;;
     *) die "no pinned msb bundle for $KEY; see docs/howto/msb.md" ;;
   esac
-  base=https://github.com/superradcompany/microsandbox/releases/download/v0.7.7
+  base=https://github.com/superradcompany/microsandbox/releases/download/v0.8.4
   msb_tmp=$(mktemp -d "$tmp_base/acq-msb.XXXXXXXX")
   trap 'rm -rf "$msb_tmp"' EXIT
   trap 'exit 130' INT
@@ -1979,7 +1977,7 @@ publish_pinned_msb() {
       warn "  leaving existing $BIN_DIR/$name alone"
     else ln -s "$msb_root/bin/$name" "$BIN_DIR/$name"; fi
   done
-  ok "  installed pinned msb 0.7.7 into $msb_root"
+  ok "  installed pinned msb 0.8.4 into $msb_root"
 }
 
 report_virtualization() {

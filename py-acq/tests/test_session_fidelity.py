@@ -44,7 +44,7 @@ def record(**fields):
 
 
 if args[:1] == ["--version"]:
-    print("msb 0.7.11")
+    print("msb 0.7.7")
 elif args[:1] == ["version"]:
     print("sbx version 0.51.0")
 elif args[:1] in (["list"], ["ls"]):

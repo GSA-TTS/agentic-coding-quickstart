@@ -1391,6 +1391,7 @@ EOF
 # with TERM. This handshake avoids racing child registration under Bash 3.2.
   cat > "$msb_bin" << 'MSB_SLOW'
 #!/bin/sh
+[ "${1:-}" = --version ] && { echo 'msb 0.7.7'; exit 0; }
 # Ignore the first TERM from signal_children; stay alive 2s then exit naturally.
 trap '' TERM
 printf '%s\n' "$$" > "$MSB_PID_FILE"
@@ -1498,6 +1499,7 @@ EOF
 #!/bin/sh
 # Only slow down for 'create'; answer 'list' immediately (needed by _acq_msb_confirm_absent).
 case "${1:-}" in
+  --version) echo 'msb 0.7.7'; exit 0 ;;
   create)
     trap '' TERM
     printf '%s\n' "$$" > "$MSB_PID_FILE"
