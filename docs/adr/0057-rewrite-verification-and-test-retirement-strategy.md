@@ -1,5 +1,8 @@
 ---
 title: "Rewrite verification and test-retirement strategy"
+description: "Evidence tiers and retirement of implementation-specific tests"
+tier: 1
+last_updated: 2026-12-03
 status: accepted
 date: 2026-11-01
 decision_makers: ["Bret Mogilefsky"]
@@ -24,6 +27,10 @@ that survives further rewrites, and forbids mocks or coverage percentages
 from standing in for live qualification of host enforcement.
 
 ## Decision
+
+Historical policy note (2026-12-03): the per-PR Tier-3 transcript requirement below
+is superseded by [ADR-0062](0062-live-cross-platform-qualification-matrix-and-transcript.md).
+That ADR is the authority for qualification boundaries; the test-tier strategy is unchanged.
 
 Contract oracles are proven only by driving the shipped CLI as a
 subprocess; in-process Bash assertions are implementation detail, never

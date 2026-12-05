@@ -1,34 +1,31 @@
-# Tier-3 release gate (ADR-0062): every claimed platform/backend cell must hold a
-# current green live transcript in docs/qualification-ledger.json, or an unexpired
-# maintainer waiver. Evaluated from the committed ledger alone on a hosted runner,
-# so no live run happens here and merging a release PR needs no manual step when
-# every cell is current.
+# Check Python release readiness from the committed qualification ledger.
+# Each claimed platform/backend cell needs current passing evidence or an
+# unexpired maintainer waiver. This job evaluates recorded evidence; it does not
+# run live backend qualification.
 #
-# It also runs weekly, so a cell that ages past 90 days is reported before the next
-# release PR instead of at it.
+# Run manually, through a reusable-workflow call, or monthly to monitor evidence
+# currency on the default branch. Monthly results are advisory warnings, not
+# release-candidate qualification. No development-PR or push triggers; this is
+# not a required PR check or a Bash release gate.
 #
-# Note: a PR opened by release-please with the default GITHUB_TOKEN does not
-# trigger pull_request workflows (GitHub's recursion guard), so this check does not
-# appear on the release PR until release-please is given a PAT or GitHub App token.
-# Do not make it a required status check before then; see
+# The release candidate supplies both the ledger and the evaluator's rules, so
+# it can weaken those rules and make its own run green. Success is advisory,
+# not independent publication authorization. A future publisher must establish
+# reviewed, accepted-main provenance and require success for the exact candidate
+# before tagging or publication. Policy: ADR-0062; operating instructions:
 # docs/howto/qualification.md.
 
 name: Tier-3 release gate
 
 on:
-  pull_request:
-    branches:
-      - main
-  push:
-    branches:
-      - main
-  schedule:
-    - cron: '17 6 * * 1'
+  workflow_call:
   workflow_dispatch:
+  schedule:
+    - cron: '17 6 1 * *' # First of each month at 06:17 UTC.
 
 concurrency:
-  group: tier3-release-gate-${{ github.head_ref || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: tier3-release-gate-${{ github.sha }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -41,8 +38,10 @@ jobs:
     steps:
       # Full history: the gate diffs each transcript's recorded revision against
       # HEAD to see whether the Tier-3 surface changed since it was recorded.
+      # For reusable calls, github.sha is the caller's commit, not this workflow's @ref.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -50,26 +49,14 @@ jobs:
         with:
           python-version: '3.12'
 
-      # The gate's rules (the claimed cells, the Tier-3 surface and its carve-outs,
-      # the ledger entry checks) are code in qualification/. On a pull request they
-      # come from the base branch, never from the PR under test, so a PR cannot loosen
-      # the rules it is judged by. The ledger and the git history are still the PR's.
-      - name: Check out the base branch's gate rules
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git worktree add --detach "$RUNNER_TEMP/gate-rules" "$BASE_SHA"
-
-      # -P keeps the working directory (the PR's checkout) off sys.path, so the
-      # qualification package is imported only from PYTHONPATH.
+      # Import the evaluator from this candidate's checkout via PYTHONPATH.
+      # -P removes Python's implicit working-directory import path; it does not
+      # isolate the evaluator from the candidate. Preserve its exit status after
+      # writing the report to the job summary, so blocked evidence fails the job.
       - name: Evaluate the gate
         run: |
-          rules="$GITHUB_WORKSPACE"
-          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
-            rules="$RUNNER_TEMP/gate-rules"
-          fi
           rc=0
-          PYTHONPATH="$rules" python -P -m qualification.gate check > gate.md 2>&1 || rc=$?
+          PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.gate check > gate.md 2>&1 || rc=$?
           cat gate.md
           {
             echo '### Tier-3 release gate'

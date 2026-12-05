@@ -1,3 +1,11 @@
+---
+title: "Glossary"
+description: "Canonical terms for acq compatibility and verification decisions"
+status: canonical
+tier: 2
+last_updated: "2026-12-03"
+---
+
 # Glossary
 
 Canonical terms settled by the acq v1 wayfinding decisions. Definitions are
@@ -93,7 +101,7 @@ records were merged to the most complete definition rather than kept twice.
 
 - **Test vector** — one immutable, self-describing JSON record of a single CLI invocation and its expected observable result, plus the isolation it requires. Data, never behaviour. *(Source: ADR-0057, ADR-0061)*
 
-- **Tier 1 / Tier 2 / Tier 3** — fast subprocess gate (CI) / implementation unit+integration (CI, non-contract) / live cross-platform acceptance (release gate, PR gate for security oracles). *(Source: ADR-0057)*
+- **Tier 1 / Tier 2 / Tier 3** — fast subprocess gate (CI) / implementation unit+integration (CI, non-contract) / live cross-platform acceptance. Qualification boundaries are defined by [ADR-0062](docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md). *(Source: ADR-0057)*
 
 - **Unqualified** — a cell deliberately not claimed (no transcript is expected or counted against it). *(Source: ADR-0062)*
 

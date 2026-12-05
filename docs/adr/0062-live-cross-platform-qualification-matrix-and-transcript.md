@@ -1,7 +1,10 @@
 ---
 title: "Live cross-platform qualification matrix and transcript"
+description: "Qualification evidence and trust boundary for Python release readiness"
+tier: 1
 status: accepted
 date: 2026-11-02
+last_updated: 2026-12-03
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["CA-2", "CA-7", "SA-11"]
@@ -17,12 +20,36 @@ supersedes: []
 
 The verification strategy settled that host-enforcement oracles require a
 green live transcript against real MSB/SBX, real microVMs, and a native
-Windows host, gating release and gating any PR that touches a security oracle.
+Windows host, establishing release readiness for the Python-based ACQ.
 It left the exact oracle list, the qualified platform/backend matrix, the
 transcript contents and durability, and the BLOCKED/staleness/flakiness
 handling open.
 
+Evidence is recorded at a revision already on `main`. Requiring fresh evidence
+before a surface-changing PR merges prevents the merge-then-qualify sequence;
+running the ledger gate on every PR, push and weekly instead reports red during
+normal development without establishing a reliable publication control.
+ADR-0053 also keeps Python qualification independent of Bash stable releases.
+
 ## Decision
+
+Tier-3 qualification is a Python release-readiness gate, not a development-PR
+merge gate. Keep offline evaluator tests in PR CI and invoke the committed-ledger
+gate manually or as a reusable workflow, with monthly advisory currency monitoring
+on the default branch. Before Python tagging or publication,
+the publisher must evaluate the exact reviewed, accepted-main candidate using
+the reviewed rules at that revision and require a green result. A changed
+candidate requires another evaluation. Manual success alone does not authorize
+publication; no Python publisher is activated by this decision.
+
+Candidate-owned evaluation is advisory: a candidate can weaken its evaluator,
+matrix or ledger and make its own run green. It is not an independent publication
+control. A separately reviewed publisher must verify protected-main acceptance
+and review of the rules and evidence, bind evaluation and assets to the exact
+immutable candidate SHA, and require success before tagging or publication.
+Changed candidates require re-evaluation and explicit human authorization of
+the exact bytes; publication credentials must stay outside the evaluator job.
+Reusable calls evaluate the caller's `github.sha`, not the workflow's `@ref`.
 
 Six oracles require Tier 3 (everything else stays Tier 1): the
 host-enforced read-only trusted-config mount (ADR-0035/ADR-0037); secret
@@ -48,15 +75,17 @@ and a PASS/FAIL/BLOCKED verdict with the canonical one-pasteable signature
 line already emitted by `scripts/qualify-msb-ro-mount`:
 `RESULT <PASS|FAIL|BLOCKED> msb=<ver> image=<image> host=<os arch>
 rev=<sha> dir=<abs path>` (the backend token generalises `msb=` to `sbx=`
-for sbx cells). Transcripts are attached to the release and, for a PR
-touching the Tier-3 surface, to that PR as artifacts with attestations where
-available; they are not committed.
+for sbx cells). Transcripts are attached to the Python release as artifacts with
+attestations where available and inlined in the ledger PR for evidence review;
+they are not committed. Ordinary surface-changing PRs need not attach fresh
+transcripts before merge.
 
 BLOCKED is a first-class recorded outcome, never a pass, distinct from an
-unqualified (unclaimed) cell. The release gate is every qualified cell
-holding a green current transcript; a PR touching the Tier-3 surface (below)
-attaches a fresh transcript; the developer owns and runs the fleet. An unavailable
-qualified cell records blocked and holds the gate.
+unqualified (unclaimed) cell. Python release readiness requires every qualified
+cell to hold a green current transcript or an unexpired maintainer waiver.
+Surface changes invalidate evidence for publication, not development merges;
+the developer owns and runs the fleet after the candidate is on `main`.
+An unavailable qualified cell records blocked and holds the publication gate.
 
 A transcript is *current* while all of the following hold; otherwise it is
 stale and the cell is blocked until regenerated:
@@ -135,15 +164,35 @@ a tracking issue plus KNOWN_FAILURE_MODES, never softened. (Within one run
 these fields are fixed, so the rule detects genuinely nondeterministic
 results.)
 
+## Considered Alternatives
+
+- Retain the PR-wide gate: rejected because evidence recorded on accepted `main`
+  cannot reliably qualify a surface-changing PR before it merges.
+- Attach the gate to Bash release-please: rejected because it couples the
+  independent Bash and Python channels contrary to ADR-0053.
+- Use manual or reusable release-readiness evaluation: chosen because it supports
+  merge-then-qualify while preserving a required green gate before Python
+  publication. Publication enforcement still needs separately reviewed wiring.
+
 ## Consequences
 
-A release cannot be declared ready without a green current transcript (or an
-unexpired waiver) on every qualified cell, and a Tier-3 surface change cannot merge without fresh live
-evidence. Both hold only where the `Tier-3 release gate` check is required on `main`
-and code-owner review is enforced (`docs/howto/release-gate-setup.md`); without those
-repository settings the gate reports but does not block. A release that changes none of the Tier-3 surface needs no new live
-run, which lets the release gate be evaluated automatically from existing
-transcripts. A claimed cell may carry a dated, reasoned waiver in the ledger,
+A Python release cannot be declared ready without a green current transcript
+(or an unexpired waiver) on every qualified cell. Enforcement requires a future
+Python publisher to depend on a successful gate invocation before creating a
+tag or Release, with code-owner review protecting the ledger and rules. The
+gate must not be required as a development-PR status check; any existing
+requirement must be removed before the workflow change merges. Bash stable
+releases remain independent. See `docs/howto/release-gate-setup.md`.
+
+Stale evidence produces monthly advisory warnings rather than weekly, push or
+PR-level reports. Monthly monitoring can leave expired evidence unnoticed for
+about a month; mandatory exact-candidate evaluation before publication remains
+the safety boundary. Before retiring weekly monitoring, the team should nominate
+a monitoring operator and confirm monthly review plus review before each Python
+publication candidate (see Links / tracking for ownership acceptance).
+A Python candidate
+that changes none of the Tier-3 surface needs no new live run, so the gate can
+evaluate existing transcripts. A claimed cell may carry a dated, reasoned waiver in the ledger,
 which lowers the bar: the gate reports it as waived and blocks again once it
 expires. Cells that cannot reach a verdict are visible as blocked,
 not silently dropped. The repository does not accumulate transcript files;
@@ -153,14 +202,17 @@ attestations.
 ## Verification
 
 The matrix and the reproduction rule are themselves asserted by the
-transcripts they govern: a green current transcript per qualified cell at
-release, and a fresh transcript on any PR touching the Tier-3 surface.
+transcripts they govern: a green current transcript per qualified cell before
+Python publication, regenerated after a Tier-3 surface change lands on `main`.
 `qualification.is_current` and `touches_surface` implement the currency test and
 are covered by `py-acq/tests/test_qualification.py`. The ledger
 (`docs/qualification-ledger.json`) records each run as metadata plus the SHA-256
 of its `transcript.json`; `python -m qualification.gate check` evaluates the
-release gate from it, and the `Tier-3 release gate` workflow runs that on every
-PR, every push to `main`, and weekly. The ledger may carry dated, reasoned
+release gate from it. The `Tier-3 release gate` workflow runs by manual
+dispatch, reusable-workflow invocation, or monthly advisory monitoring, checking out the invocation's commit
+with full history. Offline evaluator and workflow-contract tests remain in
+ordinary PR CI (`py-acq/tests/test_qualification_gate.py` and
+`py-acq/tests/test_tier3_workflow.py`). The ledger may carry dated, reasoned
 waivers for a claimed cell that has no current transcript; a waiver lowers the
 bar, is reported as such, and blocks again once it expires. The ledger is
 self-reported and committed, so its integrity is chiefly a review control
@@ -183,11 +235,12 @@ what that review has to catch, but none of them proves a run happened:
   counts only if it is field-for-field one of the legacy entries listed in
   `qualification/ledger.py`, and that exemption ends on 2027-02-06
   (`binding_problem`).
-- On a pull request the `Tier-3 release gate` workflow runs `qualification/` from
-  the base branch, not the PR under test, so a PR cannot change the claimed cells,
-  the surface or its carve-outs, or the gate itself and be judged by its own
-  version; loosening any of them takes a separate PR, which CODEOWNERS sends to an
-  admin.
+- The workflow evaluates `qualification/` from the candidate revision, not a
+  separate base-branch checkout. The publisher must establish that the candidate
+  and its gate rules are reviewed and accepted on `main`; running unreviewed
+  candidate-owned rules is not publication authorization. CODEOWNERS sends
+  changes to the ledger, rules and oracles to an admin where repository policy
+  enforces that review.
 
 A fabricated transcript, or a hand-written entry that satisfies the gate's checks,
 is caught only by that admin review together with an audit of the evidence. The
@@ -230,6 +283,9 @@ be recorded at a commit that is on `main`.
 
 ## Correction (2026-11-09): the CODEOWNERS review is not enforced on this fork
 
+Historical note: this describes the retired fork at the time of the correction,
+not the current upstream repository or the release-readiness trigger policy.
+
 The Verification section says CODEOWNERS requires an admin's review of
 `docs/qualification-ledger.json`, of `qualification/` and of the two committed
 oracles, and that a PR loosening the gate is sent to an admin. That holds only
@@ -247,7 +303,7 @@ each ledger PR and auditing its inlined transcripts
 that review. The technical checks listed above are unchanged.
 `docs/howto/release-gate-setup.md` (step 3) gives the settings that would make
 the review binding, and ADR-0063's enforcement-status note records what the
-repository enforces today.
+repository enforced at that time.
 
 ## Amendment (2026-11-13): an msb run is isolated from the operator's msb state
 
@@ -284,3 +340,19 @@ name the same one github.com repository; any other `GSA-TTS` repository is refus
 checkout is never touched; and HEAD must be on that remote's `main`. The ledger's integrity
 still rests on review of the ledger PR (CODEOWNERS, `docs/howto/release-gate-setup.md`);
 this amendment changes where the branch is pushed, not who reviews the PR.
+
+## Decision update (2026-12-03): Python release readiness
+
+The final release-readiness decision is incorporated into Context, Decision,
+Considered Alternatives, Consequences and Verification above. It replaces the
+original PR-wide gate and base-branch rule checkout, and replaces weekly monitoring
+with monthly advisory reporting; the qualification matrix,
+currency rules and evidence-review requirements are unchanged. Operating details
+are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
+
+## Links / tracking
+
+- [Python publication authorization](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/742)
+  tracks exact-candidate evaluation and human approval before tagging or publication.
+- [Replacement currency monitoring](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/796)
+  tracks operator acceptance and review of the monthly advisory warnings.

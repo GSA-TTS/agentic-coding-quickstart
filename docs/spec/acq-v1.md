@@ -1,3 +1,11 @@
+---
+title: "Python acq v1 replacement specification"
+description: "Compatibility requirements synthesized from the wayfinding decisions"
+status: draft
+tier: 2
+last_updated: "2026-12-03"
+---
+
 # Specification — Python `acq` v1 replacement
 
 > Status: merged to `main` on 2026-11-02. **Human approval of the user stories
@@ -100,7 +108,7 @@ there, and no test reaches into implementation internals for contract evidence.
 ## Testing Decisions
 
 - Contract evidence comes only from the CLI subprocess boundary; Tier-2 implementation tests may exist but never count as contract evidence.
-- Fast coverage is Tier-1 vectors (offline, CI); unit and integration are Tier-2 (non-contract); live qualification is Tier-3 with recorded transcripts, gating releases and security-touching PRs.
+- Fast coverage is Tier-1 vectors (offline, CI); unit and integration are Tier-2 (non-contract); live qualification is Tier-3 with recorded transcripts. [ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md) defines its qualification boundaries.
 - Backend-specific behaviour is proven only through the CLI (Tier-1 conformance with stubbed backends, Tier-3 live with real backends); adapter-level unit tests in isolation are permitted as Tier-2 implementation detail and never count as contract evidence.
 - Coverage percentages and mock/stub counts are never evidence of done; a command is done when its contract vectors pass and its Tier-3 oracles hold a green transcript where required.
 - Tests encoding a DROP-classified behaviour retire on touch, citing the contract row.
