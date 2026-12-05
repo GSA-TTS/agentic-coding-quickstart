@@ -1,0 +1,68 @@
+---
+title: "Exact MSB Admission Before Catalog Access"
+description: "Bound MSB admission and select exact 0.8.4 artifacts without floating recovery"
+status: proposed
+tier: 2
+date: 2026-12-05
+decision_makers: ["Bret Mogilefsky"]
+category: architecture
+nist_controls: ["CM-3", "SA-11", "SI-17", "SR-11"]
+impact_level: low
+ato_relevance: no
+risk_treatment: mitigate
+---
+
+# ADR-0077: Exact MSB Admission Before Catalog Access
+
+## Context and Problem Statement
+
+The floor-and-defect-window policy in [ADR-0032](0032-msb-version-policy-and-migration-recovery.md)
+admits unknown future migration behavior. Catalog access itself can migrate a
+home, even for a listing. The catalog boundary begins at 0.7.11; 0.7.12 adds
+protected state that can refuse down-migration. A binary rollback is not a
+host-state rollback.
+
+## Decision Drivers
+
+- Refuse before catalog access, including direct Python adapter calls.
+- Preserve historical admission without silently accepting new migration releases.
+- Select exact artifacts and avoid executing downloaded installers.
+
+## Considered Options
+
+1. Keep a floor only: admits untested future catalogs.
+2. Admit all 0.8.x through a numeric ceiling: incorrectly implies intermediate releases were tested.
+3. Preserve historical admission through 0.7.7 and add exact 0.8.4: selected by the maintainer.
+
+## Decision Outcome
+
+Retain final 0.6.9 through 0.7.7, excluding known-defective 0.7.0–0.7.2.
+Add exact final 0.8.4, not all 0.8.x. Bash and Python distinguish untested
+versions from known-defective migration releases before catalog-opening calls.
+Direct Python captured and foreground calls also check the gate.
+
+Both installer families select the 0.8.4 bundles. Their pinned hashes were
+cross-checked against GitHub's release asset digests and `checksums.sha256`.
+Historical 0.7.3 remains the defect-fix threshold and 0.6.18 the rollback target;
+floating `msb self update` is not an exact recovery mechanism. Upstream installers
+support explicit version selection since 0.7.15, but acq retains verified bundles.
+
+**0.8.4 behavior is unverified on native macOS, Windows, and Linux hosts.**
+Admission is a maintainer-selected candidate, not qualification evidence. Existing
+ledger entries and historical transcripts are unchanged. Offline tests prove
+selection and refusal wiring, not migration, runtime, firmware, or VM behavior.
+
+## Consequences
+
+Untested versions fail closed with `msb --version` as a non-catalog diagnostic.
+There is no automatic downgrade of a migrated home. Stop all writers and take a
+consistent backup of the MSB home before the first catalog-opening command with
+0.8.4. Recovery means restoring a consistent pre-upgrade backup with its matching
+binary, or using the migrating binary's upstream-supported recovery. macOS may
+require guided `msb self repair --sandbox NAME`; old-layout VMs across homes may
+need stopping. Linux and Windows migration occurs on the next stopped start.
+
+The separate Homebrew formula must carry the same version and three platform
+digests before coordinated distribution. Moving the pin later cannot roll back
+already-migrated host state. New releases require an explicit admission change
+and fresh native qualification evidence.

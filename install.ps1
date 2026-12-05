@@ -67,7 +67,7 @@ $PackageName = "acq-windows-x64.zip"
 # line cannot read. 0.7.3 carries the upstream compatibility fix; acq installs a
 # newer fixed release by default. See ADR-0032.
 $MsbMinVersion = "0.6.9"
-$MsbPinnedVersion = "0.7.7"
+$MsbPinnedVersion = "0.8.4"
 $MsbRollbackVersion = "0.6.18"
 $MsbBlockedVersionMin = "0.7.0"
 $MsbBlockedVersionMax = "0.7.2"
@@ -333,6 +333,14 @@ function Test-MsbVersionFinal {
     return -not ($MsbVersion -match '[-+]')
 }
 
+function Test-MsbVersion {
+    param([string]$Text)
+    if ($Text -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { return $false }
+    if ((Compare-MsbVersion -Left $Text -Right $MsbMinVersion) -lt 0) { return $false }
+    if (Test-MsbVersionBlocked -MsbVersion $Text) { return $false }
+    return ($Text -eq $MsbPinnedVersion -or (Compare-MsbVersion -Left $Text -Right '0.7.7') -le 0)
+}
+
 function Get-MsbVersion {
     param([Parameter(Mandatory = $true)][string]$MsbPath)
 
@@ -496,6 +504,9 @@ function Assert-MsbSupported {
     if (Test-MsbVersionBlocked -MsbVersion $found) {
         throw "$Context, but the active msb is $found at $($msb.Source), which acq refuses (msb $MsbBlockedVersionMin-$MsbBlockedVersionMax migrate 0.6.x sandbox state one-way). Another msb may be earlier on PATH."
     }
+    if (-not (Test-MsbVersion $found)) {
+        throw "Untested msb $found; catalog was not opened. Read-only diagnostic: msb --version. Do not auto-downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
+    }
 
     Write-Host "  Active msb is $found ($($msb.Source))."
 }
@@ -537,14 +548,7 @@ function Ensure-Msb {
         $found = Get-MsbVersion -MsbPath $msb.Source
 
         if ((-not $found) -or (-not (Test-MsbVersionFinal -MsbVersion $found))) {
-            Write-Step "The active msb version is not a supported final release"
-            Write-Warn "Found msb at $($msb.Source), but its version output was not a supported final release."
-            if (-not (Confirm-Action "Install msb $MsbPinnedVersion now?")) {
-                throw "acq needs an msb final release it can verify. Install msb $MsbPinnedVersion, then re-run this installer."
-            }
-            Install-MsbPinned -MsbVersion $MsbPinnedVersion
-            Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed"
-            return
+            throw "Unknown or non-final active msb; binary and catalog untouched. Read-only diagnostic: msb --version. Do not downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
         }
 
         if ((Compare-MsbVersion -Left $found -Right $MsbMinVersion) -lt 0) {
@@ -567,26 +571,19 @@ function Ensure-Msb {
             Write-Step "The active msb version is blocked"
             Write-Warn "Found msb $found at $($msb.Source)."
             Write-Warn "acq refuses msb $MsbBlockedVersionMin-$MsbBlockedVersionMax because those releases migrate 0.6.x sandbox state one-way, into a form the 0.6.x line cannot read."
-            Write-Host "  Moving forward to msb $MsbFixedVersion fixes this without rolling anything back: it"
-            Write-Host "  reads sandbox state this msb already migrated, so no state is rewritten."
-            Write-Host "  'msb self update' targets the newest release; acq re-checks that it lands on $MsbFixedVersion or newer."
+            Write-Host "  $MsbFixedVersion fixed the historical defect; the approved target is exact $MsbPinnedVersion."
+            Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 is unverified."
 
-            if (-not (Confirm-Action "Run 'msb self update' to move to msb $MsbFixedVersion now?")) {
-                throw "acq refuses msb $found. Run 'msb self update' (or install msb $MsbPinnedVersion), then re-run this installer. If you roll back instead, run 'msb self downgrade $MsbRollbackVersion' with THIS msb first - an older msb cannot roll back these migrations, and a failed attempt blocks later catalog-opening msb commands."
+            if (-not (Confirm-Action "Backup complete? Install exact msb $MsbPinnedVersion now?")) {
+                throw "acq refuses msb $found. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0077."
             }
 
-            Invoke-InstallCommand "msb self update" {
-                & $msb.Source self update
-                if ($LASTEXITCODE -ne 0) {
-                    throw "'msb self update' did not complete. Its output above is authoritative."
-                }
-            }
-            # Verify rather than assume: 'self update' targets whatever is newest,
-            # and acq must still reject unsupported results.
-            Assert-MsbSupported -Context "'msb self update' completed"
+            Install-MsbPinned -MsbVersion $MsbPinnedVersion
+            Assert-MsbSupported -Context "exact msb $MsbPinnedVersion installation completed"
             return
         }
 
+        Assert-MsbSupported -Context "existing msb was probed without opening the catalog"
         Write-Host "  msb: $($msb.Source) (v$found)"
         return
     }
@@ -1052,6 +1049,8 @@ function Test-MsbVersion {
     if ($Text -notmatch '(?<![0-9])([0-9]+)\.([0-9]+)\.([0-9]+)(?=\s|$)') { return $false }
     try { $major = [uint64]$Matches[1]; $minor = [uint64]$Matches[2]; $patch = [uint64]$Matches[3] }
     catch { return $false }
+    if ($major -eq 0 -and $minor -eq 8 -and $patch -eq 4) { return $true }
+    if ($major -gt 0 -or $minor -gt 7 -or ($minor -eq 7 -and $patch -gt 7)) { return $false }
     if ($major -eq 0 -and $minor -eq 7 -and $patch -le 2) { return $false }
     return ($major -gt 0 -or $minor -gt 6 -or ($minor -eq 6 -and $patch -ge 9))
 }
@@ -1086,8 +1085,8 @@ namespace AcqInstaller {
 
 function Install-PinnedMsb {
     # Same pin and verified bundle layout as ADR-0032 and install.sh. Never
-    # execute the upstream installer, which resolves to the newest release.
-    $base = 'https://github.com/superradcompany/microsandbox/releases/download/v0.7.7'
+    # execute the upstream installer; a URL alone does not select a version.
+    $base = 'https://github.com/superradcompany/microsandbox/releases/download/v0.8.4'
     $bundle = 'microsandbox-windows-x86_64.zip'
     $root = $env:MSB_HOME
     if (-not $root) { $root = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.microsandbox' }
@@ -1098,8 +1097,8 @@ function Install-PinnedMsb {
         $zip = Join-Path $scratch $bundle
         # Pinned here, not read from the release's checksums.sha256, so a tampered
         # download host cannot supply both a bundle and a matching checksum.
-        # Checked against v0.7.7's checksums.sha256 and GitHub's asset digest.
-        $expected = 'ae526aa2d7bfc230a6e9149d2b7483ac0992462c221a8add85d1429a005575e0'
+        # Checked against v0.8.4's checksums.sha256 and GitHub's asset digest.
+        $expected = '97172418b06260fde15eb3e40fa1de20e89407af9f7d86ee7abc4ed548ecf376'
         Invoke-WebRequest -Uri "$base/$bundle" -OutFile $zip
         if (-not $expected -or (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ine $expected) {
             throw "pinned msb checksum mismatch"
@@ -1135,7 +1134,7 @@ function Publish-PinnedMsb {
     Copy-Item -LiteralPath (Join-Path $Extract 'msb.exe') -Destination (Join-Path $bin 'msb.exe') -Force
     Copy-Item -LiteralPath (Join-Path $Extract 'msb.exe') -Destination (Join-Path $bin 'microsandbox.exe') -Force
     Copy-Item -LiteralPath (Join-Path $Extract 'libkrunfw.dll') -Destination $lib -Force
-    Write-Host "  installed pinned msb 0.7.7 into $Root"
+    Write-Host "  installed pinned msb 0.8.4 into $Root"
     Add-UserPath -Directory $bin
 }
 

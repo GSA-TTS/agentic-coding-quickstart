@@ -13,6 +13,12 @@ supersedes: ["0026"]
 
 # ADR-0032: msb Version Policy and Sandbox-State Migration Recovery
 
+> **Current amendment:** [ADR-0077](0077-exact-msb-admission-before-catalog-access.md)
+> bounds historical admission at 0.7.7 and adds exact 0.8.4. Native 0.8.4
+> behavior is unverified; the historical evidence below does not qualify it.
+> Upstream installers support explicit version selection since 0.7.15. Recovery
+> now installs exact 0.8.4 after a consistent backup, not floating latest.
+
 ## Context and Problem Statement
 
 `msb` (microsandbox) keeps its sandbox catalog in a versioned database under
@@ -51,15 +57,15 @@ Three separate questions had to be answered:
    distribution channel can install anything but the newest release?
 3. **What does `acq` do for a host that is already stranded?**
 
-### The distribution channels cannot express a pin
+### Historical distribution limitations
 
-Both upstream install vectors resolve the version at run time:
+At the time of the original decision, upstream install vectors resolved the version at run time:
 
 - `curl -fsSL https://install.microsandbox.dev | sh` takes no version argument
   and reads `releases/latest`.
 - Every release additionally publishes `install.sh` as a release asset, and
   those copies are **byte-identical** — so
-  `.../releases/download/v0.7.7/install.sh` *looks* like a pin and installs
+  a versioned script URL *looks* like a pin and installs
   whatever is newest. An earlier revision of this work used exactly that URL and
   was wrong to.
 - `superradcompany/tap/microsandbox` (Homebrew) tracks the newest release by
@@ -67,8 +73,8 @@ Both upstream install vectors resolve the version at run time:
 - `msb self update` targets the newest release; upstream confirms it "cannot
   select a specific version."
 
-So a version policy is unenforceable through the upstream channels. `acq` must
-place the artifact itself.
+Since 0.7.15 upstream installers support explicit selection. acq retains direct
+verified artifacts to avoid executing downloaded code; an asset URL alone is not a selector.
 
 ### Rolling back is ordering-sensitive, and the wrong order wedges the install
 
@@ -151,8 +157,9 @@ a recoverable version mismatch into an apparent brick.
 
 ### 1. Version policy
 
-`acq` accepts `msb >= 0.6.9`, **refuses `0.7.0`–`0.7.2`**, and accepts
-`0.7.3` or newer. The floor is unchanged and independently motivated
+The historical policy accepted `msb >= 0.6.9`, **refused `0.7.0`–`0.7.2`**, and accepted
+`0.7.3` or newer. ADR-0077 now bounds this at 0.7.7 and admits exact 0.8.4.
+The floor is unchanged and independently motivated
 (`--net-rule` grammar, `--trust-host-cas`, `--secret`, `--net-default-egress`,
 the release-build `allow@dns` parser fix; see
 [ADR-0011](0011-msb-backend-and-neutral-kits.md) and
@@ -182,7 +189,7 @@ parity, even though on `sbx` the two currently do the same work.
 
 ### 2. Installing a specific version
 
-`install.sh` installs the pinned **0.7.7** when it must install or repair
+`install.sh` installs the pinned **0.8.4** when it must install or repair
 `msb`, by fetching the release bundle and verifying it against that release's
 published `checksums.sha256`. The `libkrunfw` filename and ABI are derived
 **from the artifact**, never hardcoded — a hardcoded name is precisely the bug
@@ -221,9 +228,9 @@ fail-closed parsing.
 
 ### 3. Recovery, forward first
 
-For a blocked `msb` that has **already** migrated the catalog, `acq` offers
-`msb self update` (the fixed line) **first**, and falls back to the rollback
-only if that is declined or does not land on an accepted version.
+For a blocked `msb` that has **already** migrated the catalog, the legacy installer
+offers exact 0.8.4 installation after stopping writers and taking a consistent backup.
+The following migration observations apply only to the historical 0.7.3 recovery.
 
 Forward is strictly safer, and that is verifiable rather than assumed. The
 applied-migration lists are strict prefixes of one another — 0.6.18 has 25,
@@ -241,12 +248,10 @@ v0.7.0–v0.7.2 reports unsupported persisted sandbox configuration, upgrade to
 v0.7.3 and retry first. A v0.7.2 database can upgrade directly; no downgrade to
 v0.6 is needed."
 
-`msb self update` is still the right tool here because it targets a release at or
-after the fixed threshold. The result is **re-checked** rather than assumed — if
-upstream ships something newer that `acq` does not accept, the post-update
-version check catches it and falls back to the pin.
+`msb self update` targets latest and is no longer used for exact recovery.
+The installer checks that the active binary reports exact 0.8.4 after installation.
 
-The install pin is now **0.7.7** for a fresh install. That is separate from the
+The install pin is now **0.8.4** for a fresh install. That is separate from the
 rollback target: if a blocked 0.7.0-0.7.2 binary already migrated a catalog and
 the user chooses rollback instead of forward recovery, `msb self downgrade` still
 targets **0.6.18**, the newest 0.6.x catalog format.
@@ -301,8 +306,8 @@ script isolating only `MSB_HOME` silently replaces the caller's real `msb` link
 the other `verify-*` scripts it needs no virtualization and can run inside a
 sandbox.
 
-It covers: the unpinnable upstream installer and its byte-identical per-release
-copies; the pinned bundle install; the stranding reproduction; the forward
+It inspects the upstream exact-version selector without executing that script,
+then exercises the pinned bundle install; the stranding reproduction; the forward
 recovery; the correctly-ordered rollback; the wrong-order wedge and its escape;
 the snapshot-group downgrade refusal; and the keg-only formula layout.
 
@@ -314,7 +319,7 @@ the snapshot-group downgrade refusal; and the keg-only formula layout.
   Windows is no longer a hole in the policy; the distribution claims are
   verified live rather than asserted.
 - **Negative / trade-off:** the version policy is duplicated in four files, and
-  only the Windows copy is drift-tested. Fresh installs now land on 0.7.7, while
+  the exact-pin lockstep tests cover both installer families. Fresh installs select 0.8.4, while
   rollback guidance still needs 0.6.18 as a distinct state-recovery target.
 - **Negative:** `install.sh` executes no upstream code, but it does download
   release artifacts from GitHub; the checksum is fetched from the same release,

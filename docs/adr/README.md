@@ -8,6 +8,8 @@ last_updated: "2026-12-10"
 
 # Architecture decision records
 
+- [ADR-0077: Exact MSB Admission Before Catalog Access](0077-exact-msb-admission-before-catalog-access.md) — proposed; native 0.8.4 unverified.
+
 All recorded decisions use numeric canonical identifiers. The
 [historical identifier crosswalk](HISTORICAL-IDS.md) resolves imported fork links.
 Status is recorded in each ADR; renumbering preserves that status and does not
