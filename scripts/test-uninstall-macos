@@ -16,13 +16,14 @@ LIB="$SELF_DIR/uninstall-acceptance-lib.sh"
 
 usage() {
   cat <<'USAGE'
-Usage: scripts/test-uninstall-macos --subject DIR --out DIR [--homebrew] [--expect-sha SHA]
+Usage: scripts/test-uninstall-macos --subject DIR --out DIR [--homebrew|--no-homebrew] [--expect-sha SHA]
 
 Run the macOS acceptance stages for the guided uninstaller found in the checkout
 DIR (it must contain scripts/build-uninstaller). Results go to --out:
 results.tsv, results.json, summary.md, not-exercised.txt, uninstall.command, logs/.
 
-  --homebrew        also run the Homebrew stage (installs real formulae)
+  --homebrew        run the Homebrew stage (default; installs real formulae)
+  --no-homebrew     explicitly skip Homebrew (NOT-EXERCISED)
   --expect-sha SHA  fail unless DIR's HEAD is exactly this commit
 
 Refuses to run unless CI=true, GITHUB_ACTIONS=true, RUNNER_ENVIRONMENT=github-hosted
@@ -39,7 +40,7 @@ refuse() {
 }
 
 parse_args() {
-  SUBJECT=''; OUT=''; RUN_HOMEBREW=0; EXPECT_SHA=''
+  SUBJECT=''; OUT=''; RUN_HOMEBREW=1; EXPECT_SHA=''
   while [ "$#" -gt 0 ]; do
     case "$1" in
       -h|--help) usage; exit 0 ;;
@@ -47,6 +48,7 @@ parse_args() {
       --out) [ "$#" -ge 2 ] || arg_error '--out needs a directory'; OUT=$2; shift 2 ;;
       --expect-sha) [ "$#" -ge 2 ] || arg_error '--expect-sha needs a commit'; EXPECT_SHA=$2; shift 2 ;;
       --homebrew) RUN_HOMEBREW=1; shift ;;
+      --no-homebrew) RUN_HOMEBREW=0; shift ;;
       *) arg_error "unknown argument: $1" ;;
     esac
   done
@@ -96,14 +98,14 @@ expect_no_out() {
 run_stage() {
   local name=$1 fn=$2 rc status
   if [ "$BLOCKED" = 1 ]; then record "$name" BLOCKED 'an earlier stage failed'; return 0; fi
-  CURRENT_STAGE=$name; STAGE_FAILS=''; STAGE_NOTEX=''
+   CURRENT_STAGE=$name; STAGE_FAILS=''; STAGE_NOTEX=''; STAGE_DETAIL=''
   "$fn"; rc=$?
   if [ "$rc" -ne 0 ] || [ -n "$STAGE_FAILS" ]; then
     status=FAIL; record "$name" FAIL "${STAGE_FAILS:-stage returned $rc}"; ANY_FAIL=1; BLOCKED=1
   elif [ -n "$STAGE_NOTEX" ]; then
     status=NOT-EXERCISED; record "$name" NOT-EXERCISED "$STAGE_NOTEX"
   else
-    status=PASS; record "$name" PASS ''
+    status=PASS; record "$name" PASS "$STAGE_DETAIL"
   fi
   CURRENT_STAGE=''
   printf 'stage %-24s %s\n' "$name" "$status"
@@ -129,6 +131,7 @@ remove_work() {
 cleanup() {
   if [ "$CLEANED" = 1 ]; then [ -z "$CLEANUP_FAILS" ]; return; fi
   CLEANED=1
+  brew_cleanup || true
   [ -z "$FAKE_HOME" ] || keychain_destroy || true
   remove_work || true
   [ -z "$CLEANUP_FAILS" ]
@@ -290,6 +293,161 @@ stage_homebrew() {
   brew_stage
 }
 
+# Real repositories, including the shared config reached through a linked worktree.
+fixture_git() { env -i PATH="$BASE_PATH" HOME="$FAKE_HOME" GIT_CONFIG_NOSYSTEM=1 git "$@"; }
+
+clone_fixture() {
+  local repo=$FAKE_HOME/projects/remote-original linked=$FAKE_HOME/projects/remote-linked
+  local name origin scratch
+  mkdir -p "$repo" || return 1
+  fixture_git init -q "$repo" || return 1
+  printf 'project contents\n' > "$repo/keep.txt"
+  fixture_git -C "$repo" add keep.txt && fixture_git -C "$repo" -c user.name=Acceptance -c user.email=acceptance@example.invalid \
+    -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm fixture || return 1
+  fixture_git -C "$repo" worktree add -q "$linked" -b acceptance-linked || return 1
+  fixture_git -C "$repo" remote add unrelated "$WORK/unrelated" || return 1
+  for name in original linked example.dev; do
+    origin=$repo; [ "$name" != linked ] || origin=$linked
+    scratch=$FAKE_HOME/.local/state/acq/clones/$name/project
+    mkdir -p "$scratch/.git" || return 1
+    printf '%s\n' "$origin" > "${scratch%/project}/.origin"
+    fixture_git -C "$origin" remote add "sandbox-$name" "$scratch" || return 1
+  done
+  fixture_git -C "$repo" remote add sandbox-exampleXdev "$WORK/lookalike" || return 1
+}
+
+clone_assert() {
+  local repo name clones=$FAKE_HOME/.local/state/acq/clones
+  check 'clone tree still present' path_missing "$clones"
+  for name in original linked example.dev; do
+    check "clone $name still present" path_missing "$clones/$name"
+    check "clone $name .origin still present" path_missing "$clones/$name/.origin"
+  done
+  for repo in "$FAKE_HOME/projects/remote-original" "$FAKE_HOME/projects/remote-linked"; do
+    for name in original linked example.dev; do
+      fixture_git -C "$repo" config --get "remote.sandbox-$name.url" >/dev/null 2>&1
+      [ $? = 1 ] || fail_note "owned remote $name retained or Git read failed"
+    done
+    check 'unrelated remote changed' test "$(fixture_git -C "$repo" remote get-url unrelated)" = "$WORK/unrelated"
+    check 'dotted-name lookalike changed' test "$(fixture_git -C "$repo" remote get-url sandbox-exampleXdev)" = "$WORK/lookalike"
+    check 'project contents changed' test "$(cat "$repo/keep.txt")" = 'project contents'
+  done
+}
+
+stage_clone_remotes() {
+  local repo=$FAKE_HOME/projects/remote-original scratch
+  clone_fixture || { fail_note 'cannot build Git clone/worktree fixture'; return 0; }
+  wiz_pipe clone-remotes --yes
+  check 'clone removal failed' test "$WZ_RC" = 0
+  clone_assert
+  wiz_pipe clone-repeat --yes
+  check 'repeated clone removal failed' test "$WZ_RC" = 0
+  clone_assert
+  # An absent dotted remote must not match the surviving lookalike.
+  scratch=$FAKE_HOME/.local/state/acq/clones/example.dev/project
+  mkdir -p "$scratch/.git" || return 1
+  printf '%s\n' "$repo" > "${scratch%/project}/.origin"
+  wiz_pipe clone-dotted-absent --yes
+  check 'absent dotted remote matched lookalike' test "$WZ_RC" = 0
+  clone_assert
+  mkdir -p "$scratch/.git" || return 1
+  printf '%s\n' "$repo" > "${scratch%/project}/.origin"
+  fixture_git -C "$repo" remote add sandbox-example.dev "$WORK/changed" || return 1
+  local before
+  before=$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq")
+  wiz_pipe clone-changed --yes
+  check 'changed remote was accepted' test "$WZ_RC" != 0
+  expect_out 'temporary remote was changed' "$WZ_ERR"
+  check 'refused clone tree was removed' test -d "${scratch%/project}"
+  check 'refused clone project was removed' test -d "$scratch"
+  check 'refused clone .origin was removed' test -f "${scratch%/project}/.origin"
+  check 'changed remote or project was modified' test "$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq")" = "$before"
+  fixture_git -C "$repo" remote remove sandbox-example.dev || return 1
+  wiz_pipe clone-retry --yes
+  check 'clone retry failed' test "$WZ_RC" = 0
+  clone_assert
+  STAGE_DETAIL='Real Git original/shared linked-worktree config; matching remotes, clone tree and .origin records removed, dotted lookalike and projects preserved; changed URL refused with clone retained; repeat and retry succeeded.'
+}
+
+npm_run() {
+  local label=$1; shift
+  python3 "$HELPER" run "$OUT/logs/$label.out" 300 --no-tty -- "${NENV[@]}" "$NPM" "$@"
+}
+
+npm_prepare() {
+  NPM=$(command -v npm) && NODE=$(command -v node) || return 1
+  NPM_PREFIX=$WORK/npm-prefix
+  mkdir -p "$NPM_PREFIX" "$WORK/npm-cache" "$WORK/npm-pack" "$WORK/npm-tools" "$WORK/npm-unrelated" || return 1
+  : > "$WORK/npm-userconfig"; : > "$WORK/npm-globalconfig"
+  NENV=(env -i "HOME=$FAKE_HOME" "PATH=$(dirname "$NODE"):$BASE_PATH" \
+    "npm_config_prefix=$NPM_PREFIX" "npm_config_cache=$WORK/npm-cache" \
+    "npm_config_userconfig=$WORK/npm-userconfig" "npm_config_globalconfig=$WORK/npm-globalconfig" \
+    npm_config_ignore_scripts=true npm_config_audit=false npm_config_fund=false)
+  npm_run npm-pack pack "$SUBJECT" --ignore-scripts --pack-destination "$WORK/npm-pack" || return 1
+  local tarballs=("$WORK/npm-pack/"*.tgz)
+  [ "${#tarballs[@]}" = 1 ] && [ -f "${tarballs[0]}" ] || return 1
+  npm_run npm-install install -g --ignore-scripts --prefix "$NPM_PREFIX" "${tarballs[0]}" || return 1
+  printf '{"name":"acq-accept-unrelated","version":"1.0.0"}\n' > "$WORK/npm-unrelated/package.json"
+  npm_run npm-unrelated install -g --ignore-scripts --prefix "$NPM_PREFIX" "$WORK/npm-unrelated" || return 1
+  # Only node/npm are exposed, not the runner's global acq/msb executables.
+  ln -s "$NODE" "$WORK/npm-tools/node" && ln -s "$NPM" "$WORK/npm-tools/npm" || return 1
+  set_wenv "$WORK/shims:$WORK/npm-tools:$BASE_PATH"
+  WENV+=("npm_config_prefix=$NPM_PREFIX" "npm_config_cache=$WORK/npm-cache" \
+    "npm_config_userconfig=$WORK/npm-userconfig" "npm_config_globalconfig=$WORK/npm-globalconfig" \
+    npm_config_ignore_scripts=true npm_config_audit=false npm_config_fund=false)
+  npm_run npm-root root -g || return 1
+  [ "$(cat "$OUT/logs/npm-root.out")" = "$NPM_PREFIX/lib/node_modules" ]
+}
+
+stage_npm_removal() {
+  if ! command -v npm >/dev/null || ! command -v node >/dev/null; then
+    STAGE_NOTEX='Node/npm unavailable; isolated npm stage not run'; return 0
+  fi
+  npm_prepare || { fail_note 'isolated npm pack/install failed'; set_wenv "$WORK/shims:$BASE_PATH"; return 0; }
+  local unrelated before_node before_npm
+  unrelated=$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")
+  before_node=$("$NODE" --version); before_npm=$("${NENV[@]}" "$NPM" --version)
+  check 'packed ACQ package not installed' test -f "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart/package.json"
+  wiz_pipe npm-removal --yes
+  check 'npm removal failed' test "$WZ_RC" = 0
+  expect_out 'npm package: @gsa-tts/agentic-coding-quickstart' "$WZ_OUT"
+  check 'npm package remains' path_missing "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart"
+  check 'unrelated global package changed' test "$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")" = "$unrelated"
+  check 'Node changed' test "$("$NODE" --version)" = "$before_node"
+  check 'npm changed' test "$("${NENV[@]}" "$NPM" --version)" = "$before_npm"
+  set_wenv "$WORK/shims:$BASE_PATH"
+  STAGE_DETAIL='Subject checkout packed tarball, isolated global prefix/cache/config, --ignore-scripts; ACQ removed, Node/npm and unrelated package preserved. Does not qualify published-package install/postinstall.'
+}
+
+stage_sbx_installed_refusal() {
+  local before
+  seed_files 0 && keychain_add_items || return 1
+  before=$(seeded_manifest)
+  mkdir -p "$WORK/sbx-shim" || return 1
+  cat > "$WORK/sbx-shim/sbx" <<'SHIM'
+#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/sbx-shim-called"
+case "$1" in version|--version) echo 'sbx acceptance FAKE' ;; ls) : ;; *) exit 99 ;; esac
+SHIM
+  chmod 0755 "$WORK/sbx-shim/sbx" || return 1
+  set_wenv "$WORK/shims:$WORK/sbx-shim:$BASE_PATH"
+  "${WENV[@]}" sbx version && "${WENV[@]}" sbx ls || return 1
+  local calls
+  calls=$(cat "$FAKE_HOME/sbx-shim-called")
+  wiz_pipe sbx-installed --yes --confirm-no-sbx-sandboxes
+  check 'installed SBX was not refused' test "$WZ_RC" != 0
+  expect_out 'SBX is installed' "$WZ_ERR"
+  check 'SBX refusal changed files' test "$(seeded_manifest)" = "$before"
+  check 'SBX refusal removed credential' test "$(kc_status)" = 0
+  check 'wizard invoked SBX' test "$(cat "$FAKE_HOME/sbx-shim-called")" = "$calls"
+  set_wenv "$WORK/shims:$BASE_PATH"
+  BEFORE_PROTECTED=$(protected_manifest)
+  wiz_pipe sbx-absent-retry --yes
+  check 'retry without shim failed' test "$WZ_RC" = 0
+  assert_removed sbx-absent-retry
+  STAGE_DETAIL='Installed-SBX refusal against an obvious version/empty-ls shim, not real SBX; no destructive command or file removal; normal retry without shim succeeded.'
+}
+
 run_all() {
   run_stage preflight stage_preflight
   run_stage build stage_build
@@ -300,6 +458,10 @@ run_all() {
   run_stage repeat stage_repeat
   run_stage sbx-record-refusal stage_sbx_refusal
   run_stage sbx-record-removal stage_sbx_removal
+  run_stage clone-remotes stage_clone_remotes
+  run_stage npm-removal stage_npm_removal
+  run_stage sbx-installed-refusal stage_sbx_installed_refusal
+  run_stage keychain-os-denial stage_keychain_os_denial
   run_stage homebrew stage_homebrew
 }
 
@@ -331,13 +493,10 @@ main() {
   [ "$ANY_FAIL" = 0 ]
 }
 
-REQUIRED_STAGES='preflight,build,seed,preview,cancel,destructive,repeat,sbx-record-refusal,sbx-record-removal'
-NOT_EXERCISED_TEXT='real MSB sandboxes (running or stopped); GitHub documents nested virtualization as unsupported on arm64 macOS runners and says nothing for Intel, so none is attempted
-Keychain denial and retry (needs an interactive permission prompt)
+REQUIRED_STAGES='preflight,build,seed,preview,cancel,destructive,repeat,sbx-record-refusal,sbx-record-removal,clone-remotes,npm-removal,sbx-installed-refusal,keychain-os-denial'
+NOT_EXERCISED_TEXT='real MSB sandboxes (running or stopped); GitHub documents nested virtualization as unsupported on arm64 macOS runners, so none is attempted
+human Keychain Deny/Allow permission prompt (OS-enforced write denial is a separate check)
 forwarding-process refusal and retry across a reboot
-temporary clone remote cleanup
-npm package removal (npm is kept off the wizard PATH)
-refusal when SBX is installed
 opening a browser-downloaded uninstall.command (Gatekeeper and quarantine)'
 
 # Sourcing (the offline tests load the stage functions) defines them and runs nothing.

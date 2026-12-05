@@ -127,11 +127,19 @@ check_no_privilege_words() {
   [ -z "$hits" ] || { echo 'privilege escalation word present'; return 1; }
 }
 
+check_homebrew_default() {
+  need_file "$1" || return 1
+  awk '/^      homebrew:$/ {on=1; next} on && /^      [a-z]+:$/ {on=0}
+    on && /type: boolean/ {boolean=1} on && /default: true/ {enabled=1}
+    END {exit !(boolean && enabled)}' "$1" || return 1
+  grep -Fq 'extra=(--no-homebrew)' "$1" && grep -Fq 'extra=(--homebrew)' "$1"
+}
+
 all_workflow_checks() {
   local f=$1 check
   for check in check_trigger_only_dispatch check_empty_top_permissions check_job_permissions_read_only \
     check_actions_pinned check_checkouts_drop_credentials check_no_expressions_in_run \
-    check_ref_input_only_via_env_or_with check_no_privilege_words; do
+    check_ref_input_only_via_env_or_with check_no_privilege_words check_homebrew_default; do
     "$check" "$f" >"$SCRATCH/out" 2>&1 || { printf '%s: %s\n' "$check" "$(cat "$SCRATCH/out")"; return 1; }
   done
 }
@@ -151,6 +159,25 @@ mutate_after() { # name exact-line-to-find text-to-insert-after-its-first-occurr
 
 @test "workflow: passes every structural check" {
   run all_workflow_checks "$REPO_ROOT/$WORKFLOW_REL"
+  assert_success
+}
+
+@test "workflow mutation: Homebrew disabled by default or missing opt-out is caught" {
+  mutate homebrew 's/default: true/default: false/'
+  run check_homebrew_default "$SCRATCH/mutant.yml"
+  assert_failure
+  mutate optout 's/extra=(--no-homebrew)/extra=()/'
+  run check_homebrew_default "$SCRATCH/mutant.yml"
+  assert_failure
+}
+
+@test "harness: Homebrew defaults on but can be explicitly disabled without running stages" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"
+    parse_args --subject subject --out out; [ "$RUN_HOMEBREW" = 1 ] || exit 1
+    parse_args --subject subject --out out --no-homebrew; [ "$RUN_HOMEBREW" = 0 ] || exit 1
+    parse_args --subject subject --out out --no-homebrew --homebrew; [ "$RUN_HOMEBREW" = 1 ]
+  ' _ "$REPO_ROOT"
   assert_success
 }
 
@@ -406,7 +433,7 @@ run_route() {
       keychain_add_items() { return 0; }
       seed_files() { return 0; }
       reseed_with_sbx_record() { return 0; }
-      brew_prepare() { return 0; }
+      brew_prepare() { : > "$OUT/logs/brew-before.out"; return 0; }
       brew_listed() { return 1; }
       BEFORE_SEEDED=; BEFORE_PROTECTED=
       STAGE_FAILS=
@@ -1062,4 +1089,212 @@ report() { # tsv-content require -> runs helper report; outputs go to $SCRATCH
   assert_failure
   run report '' a
   assert_failure
+}
+
+@test "harness: new required stages run after record removal and before Homebrew" {
+  local order
+  order=$(sed -n '/^run_all() {/,/^}/p' "$REPO_ROOT/$SCRIPT_REL" | awk '/run_stage/ {print $2}')
+  case "$order" in *$'sbx-record-removal\nclone-remotes\nnpm-removal\nsbx-installed-refusal\nkeychain-os-denial\nhomebrew') ;; *) fail "unexpected order: $order" ;; esac
+  local stage
+  for stage in clone-remotes npm-removal sbx-installed-refusal keychain-os-denial; do
+    grep -q "REQUIRED_STAGES=.*$stage" "$REPO_ROOT/$SCRIPT_REL"
+    run report "$stage\tNOT-EXERCISED\tunavailable\n" "$stage"
+    assert_failure
+    grep -q "$stage: unavailable" "$SCRATCH/r.md"
+    grep -q "$stage: unavailable" "$SCRATCH/r.json"
+  done
+}
+
+@test "helper: duplicate stages and unknown or blocked statuses cannot mask failures" {
+  run report 'a\tNOT-EXERCISED\tskipped\na\tPASS\t\n' a
+  assert_failure
+  run report 'a\tUNKNOWN\t\n' ''
+  assert_failure
+  run report 'a\tBLOCKED\t\n' ''
+  assert_failure
+}
+
+@test "harness: stage detail and NOT-EXERCISED remain distinct from PASS" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"
+    OUT=$2; : > "$OUT/results.tsv"
+    yes_stage() { STAGE_DETAIL="shim, not real SBX"; }
+    unavailable() { STAGE_NOTEX="unavailable"; }
+    failed() { STAGE_NOTEX="unavailable"; fail_note "failed assertion"; }
+    run_stage shim yes_stage; run_stage optional unavailable; run_stage failed failed
+    cat "$OUT/results.tsv"
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+  assert_output --partial "$(printf 'shim\tPASS\tshim, not real SBX')"
+  assert_output --partial "$(printf 'optional\tNOT-EXERCISED\tunavailable')"
+  assert_output --partial "$(printf 'failed\tFAIL\tfailed assertion')"
+}
+
+@test "harness: keychain flag mutation refuses a target outside the isolated directory" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    WORK=$2; FAKE_HOME=$WORK/home; KC=$WORK/login.keychain-db
+    keychain_only_ours() { return 0; }
+    chflags() { echo MUTATED; }
+    keychain_flags uchg
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_failure
+  refute_output --partial MUTATED
+}
+
+@test "harness: keychain cleanup clears all regular side files and refuses symlinks" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    WORK=$2; FAKE_HOME=$WORK/home; KC=$WORK/keychains/$KC_NAME
+    mkdir -p "$WORK/keychains"; touch "$KC" "$KC-db" "$KC.aux" "$WORK/keychains/.aux"
+    keychain_only_ours() { return 0; }
+    chflags() { printf "%s\n" "$*"; }
+    KC_FLAGS_USED=1; keychain_clear_flags || exit 1
+    ln -s "$WORK/outside" "$KC.link"
+    keychain_flags uchg && exit 2
+    rm "$KC.link"; touch "$WORK/outside"; ln -s "$WORK/outside" "$KC.link"
+    keychain_flags uchg && exit 2
+    rm "$KC.link"; keychain_remove_auxiliary
+    [ -z "$(ls "$WORK/keychains")" ]
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+  assert_output --partial '.aux'
+  assert_output --partial '-db'
+}
+
+@test "Homebrew: unexplained preparation failure is FAIL, unavailable is NOT-EXERCISED" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    OUT=$2; : > "$OUT/results.tsv"; RUN_HOMEBREW=1
+    brew_prepare() { return 1; }
+    run_stage homebrew stage_homebrew
+    cat "$OUT/results.tsv"
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+  assert_output --partial "$(printf 'homebrew\tFAIL\tHomebrew preparation failed')"
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    OUT=$2; : > "$OUT/results.tsv"; RUN_HOMEBREW=1
+    brew_prepare() { STAGE_NOTEX="formula unavailable"; return 1; }
+    run_stage homebrew stage_homebrew
+    cat "$OUT/results.tsv"
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+  assert_output --partial "$(printf 'homebrew\tNOT-EXERCISED\tformula unavailable')"
+}
+
+@test "Homebrew: existing unlinked and versioned subject formulae are protected" {
+  local formula
+  for formula in microsandbox microsandbox-acq@1.2 acq microsandbox-acq; do
+    run bash -c '
+      . "$1/scripts/test-uninstall-macos"; . "$LIB"
+      WORK=$2/work; FAKE_HOME=$WORK/home; OUT=$2/out; BASE_PATH=/usr/bin:/bin
+      mkdir -p "$OUT/logs" "$WORK/tools"
+      printf "#!/bin/sh\nexit 0\n" > "$WORK/tools/brew"; chmod +x "$WORK/tools/brew"
+      PATH=$WORK/tools:$PATH
+      FORMULA=$3
+      brew_run() { printf "%s\n" "$FORMULA" > "$OUT/logs/brew-before.out"; }
+      brew_prepare && exit 9
+      [ "${BREW_CLEANUP:-0}" = 0 ] || exit 10
+      printf "%s\n" "$STAGE_NOTEX"
+    ' _ "$REPO_ROOT" "$SCRATCH" "$formula"
+    assert_success
+    assert_output --partial 'already installed'
+  done
+}
+
+@test "Homebrew: cleanup disables autoremove and preserves unrelated formula list" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    BREW_CLEANUP=1; BREW=/fixture/brew; N=0
+    brew_listed() { N=$((N+1)); [ "$N" = 1 ]; }
+    brew_run() { printf "%s\n" "$*"; }
+    brew_cleanup
+  ' _ "$REPO_ROOT"
+  assert_success
+  assert_output --partial 'HOMEBREW_NO_AUTOREMOVE=1 /fixture/brew uninstall acq'
+  refute_output --partial 'uninstall unrelated'
+}
+
+@test "Keychain denial: seeded files must survive failure and be removed on retry" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    WORK=$2/work; FAKE_HOME=$WORK/home; OUT=$2/out
+    mkdir -p "$FAKE_HOME" "$OUT/logs"
+    seed_files() { seed_dirs && seed_links && seed_shell_rc; }
+    keychain_add_items() { return 0; }
+    keychain_target_safe() { return 0; }
+    keychain_flags() { return 0; }
+    keychain_clear_flags() { return 0; }
+    kc_status() { [ "$WZ_RC" = 0 ] && echo 44 || echo 0; }
+    wiz_pipe() {
+      WZ_ERR=$OUT/logs/err; WZ_OUT=$OUT/logs/out
+      if [ "$1" = keychain-denial ]; then
+        WZ_RC=1; printf "Keychain deletion was denied\n" > "$WZ_ERR"
+      else
+        WZ_RC=0
+        for root in $(seeded_roots); do rm -rf "$root"; done
+        rm "$FAKE_HOME/.local/bin/acq" "$FAKE_HOME/.local/bin/msb"
+        printf "# user line: keep me\nexport PATH=\"\$HOME/.local/bin:\$PATH\"\n" > "$FAKE_HOME/.zshrc"
+      fi
+    }
+    stage_keychain_os_denial
+    [ -z "$STAGE_FAILS" ] || { echo "$STAGE_FAILS"; exit 1; }
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+}
+
+run_clone_cleanup_case() { # retain|remove: real fixture Git and remote cleanup
+  cat > "$SCRATCH/clone-wizard" <<'WIZARD'
+#!/bin/bash
+. "$CLONE_FILES"
+uninstall_clones=$HOME/.local/state/acq/clones
+uninstall_clone_remotes || exit 1
+if [ "$CLONE_MODE" = remove ]; then rm -rf "$uninstall_clones" || exit 1; fi
+WIZARD
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    WORK=$2/work; FAKE_HOME=$WORK/home; OUT=$2/out
+    UNINSTALLER=$2/clone-wizard
+    mkdir -p "$FAKE_HOME" "$WORK/tmp" "$OUT/logs"
+    set_wenv /usr/bin:/bin
+    WENV+=("CLONE_FILES=$1/acq.backends/uninstall-files.sh" "CLONE_MODE=$3")
+    run_stage clone-remotes stage_clone_remotes
+    cat "$OUT/results.tsv"
+    [ "$ANY_FAIL" = 0 ]
+  ' _ "$REPO_ROOT" "$SCRATCH" "$1"
+}
+
+@test "clone cleanup: removing remotes but retaining clones makes the stage FAIL" {
+  run_clone_cleanup_case retain
+  assert_failure
+  assert_output --partial "$(printf 'clone-remotes\tFAIL\t')"
+  assert_output --partial 'clone tree still present'
+  local name
+  for name in original linked example.dev; do
+    [ -d "$SCRATCH/work/home/.local/state/acq/clones/$name/project" ]
+    [ -f "$SCRATCH/work/home/.local/state/acq/clones/$name/.origin" ]
+  done
+}
+
+@test "clone cleanup: removed clones pass with changed-URL refusal and retry intact" {
+  run_clone_cleanup_case remove
+  assert_success
+  assert_output --partial "$(printf 'clone-remotes\tPASS\t')"
+  [ ! -e "$SCRATCH/work/home/.local/state/acq/clones" ]
+}
+
+@test "harness: npm isolation and honest shim/tarball/denial limits are explicit" {
+  grep -q 'npm_config_prefix=$NPM_PREFIX' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'npm_config_globalconfig=$WORK/npm-globalconfig' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'npm_config_userconfig=$WORK/npm-userconfig' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'install -g --ignore-scripts --prefix' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'Does not qualify published-package install/postinstall' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'not real SBX' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'NOT a human Keychain Deny/Allow prompt' "$REPO_ROOT/$LIB_REL"
+  run bash -c '. "$1/scripts/test-uninstall-macos"; printf "%s\n" "$NOT_EXERCISED_TEXT"' _ "$REPO_ROOT"
+  assert_success
+  refute_output --partial Intel
+  refute_output --partial 'temporary clone remote cleanup'
+  assert_output --partial 'human Keychain Deny/Allow'
 }

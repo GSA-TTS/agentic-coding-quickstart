@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by scripts/test-uninstall-macos (ADR-0048). Not executable on its own.
-# Seeding, keychain, and wizard-runner helpers. Every destructive step acts on
-# FAKE_HOME, KC or WORK, which main creates only after the hosted-runner gate;
-# each helper fails fast if that gate has not run.
+# Synthetic fixture helpers; main creates WORK/HOME only after the hosted gate.
 # shellcheck disable=SC2034,SC2154
 
 KC_NAME=acq-uninstall-test.keychain-db
@@ -26,8 +24,7 @@ set_wenv() { # PATH
     "TMPDIR=$WORK/tmp" 'PS4=+TRACE ')
 }
 
-# Keychain commands run with no stdin and a deadline, so a permission prompt or a
-# locked keychain fails the stage instead of hanging the job.
+# Keychain commands have no stdin and a deadline to avoid hanging on prompts.
 sec_run() {
   local rc
   python3 "$HELPER" run "$WORK/sec.out" 60 --no-tty -- "$@"; rc=$?
@@ -42,17 +39,14 @@ kc_list_of() { "$@" list-keychains -d user 2>/dev/null | sed -e 's/^[[:space:]]*
 
 cleanup_fail() { CLEANUP_FAILS="${CLEANUP_FAILS}${CLEANUP_FAILS:+; }$1"; }
 
-# Like kc_list_of / kc_default_of, but fails when security itself fails, so an
-# unreadable state is never mistaken for an empty or unchanged one.
+# Fail closed when keychain state cannot be read.
 kc_read() { # runner subcommand
   local out
   out=$("$1" "$2" -d user 2>/dev/null) || return 1
   printf '%s\n' "$out" | sed -e 's/^[[:space:]]*"//' -e 's/"[[:space:]]*$//'
 }
 
-# The throwaway HOME may have no readable keychain state before the run (for example no
-# default keychain yet); that is recorded as such and nothing is compared for it. The
-# runner user's own state must be readable: keychain_create refuses to proceed otherwise.
+# Uninitialized fake HOME may be unreadable; runner state must be readable.
 UNREADABLE='<unreadable>'
 kc_read_or_unreadable() { kc_read "$@" || printf '%s\n' "$UNREADABLE"; }
 
@@ -71,12 +65,12 @@ keychain_create() {
   sec default-keychain -d user -s "$KC" || return 1
 }
 
-# macOS may print the search-list path through a different alias of the same
-# directory, so compare the file name, and require that it is the only entry.
+# Require the sole search-list entry to resolve to our temporary keychain.
 keychain_only_ours() {
   local list
   list=$(kc_list_of sec)
-  [ -n "$list" ] && [ "$(printf '%s\n' "$list" | wc -l | tr -d ' ')" = 1 ] && [ "${list##*/}" = "$KC_NAME" ]
+  [ -n "$list" ] && [ "$(printf '%s\n' "$list" | wc -l | tr -d ' ')" = 1 ] || return 1
+  python3 -c 'import os,sys; sys.exit(os.path.realpath(sys.argv[1]) != os.path.realpath(sys.argv[2]))' "$list" "$KC"
 }
 
 keychain_add_items() {
@@ -87,10 +81,7 @@ keychain_add_items() {
   sec set-generic-password-partition-list -S 'apple-tool:,apple:' -s acq-secret-store -k "$KC_PW" "$KC" >/dev/null 2>&1 || true
 }
 
-# Put back whatever search list and default keychain existed before, in whichever
-# environment changed them, then read the state back and compare it with the saved
-# original. A failed command and a state that still differs are both cleanup failures;
-# neither is swallowed. A state that already matches is left untouched.
+# Restore changed state; readback verification is separate. Do not rewrite unchanged state.
 keychain_restore() { # runner label original-list original-default
   local line rc=0
   local -a args=()
@@ -121,6 +112,7 @@ keychain_verify_restored() { # runner label original-list original-default
 keychain_destroy() {
   local rc=0
   [ -n "$KC" ] || return 0
+  keychain_clear_flags || { cleanup_fail 'temporary keychain flags could not be cleared'; rc=1; }
   if [ "$ORIG_SAVED" = 1 ]; then
     keychain_restore sec_real real "$ORIG_REAL_KCS" "$ORIG_REAL_DEF" || rc=1
     keychain_restore sec fake "$ORIG_FAKE_KCS" "$ORIG_FAKE_DEF" || rc=1
@@ -133,6 +125,7 @@ keychain_destroy() {
     keychain_verify_restored sec_real real "$ORIG_REAL_KCS" "$ORIG_REAL_DEF" || rc=1
     keychain_verify_restored sec fake "$ORIG_FAKE_KCS" "$ORIG_FAKE_DEF" || rc=1
   fi
+  keychain_remove_auxiliary || { cleanup_fail 'temporary keychain auxiliary files remain'; rc=1; }
   KC=''
   return "$rc"
 }
@@ -143,8 +136,7 @@ make_readonly_tree() {
   find "$1" -type f -exec chmod 0444 {} + && find "$1" -depth -type d -exec chmod 0555 {} +
 }
 
-# The earlier failure was "rm: Permission denied" on read-only generations. Prove
-# the fixture reproduces it with plain rm before trusting the wizard to cope.
+# Prove plain rm fails on read-only generations before trusting wizard removal.
 probe_readonly_reproduces() {
   make_readonly_tree "$WORK/probe" || return 1
   if rm -rf "$WORK/probe" >/dev/null 2>&1; then return 1; fi
@@ -218,9 +210,7 @@ wiz_pipe() { # label args...
   wizard_output_checks
 }
 
-# Interactive run on a pseudo-terminal. TTY_REPLIES holds "--reply EXPECT ANSWER"
-# triples; the standalone wizard's trailing "Press Return" pause is answered too.
-# No command trace here: it would echo prompt text before the prompt is shown.
+# TTY_REPLIES holds prompt/answer triples; no trace that could spoof a prompt.
 TTY_REPLIES=()
 wiz_tty() { # label args...
   local label=$1; shift
@@ -232,8 +222,7 @@ wiz_tty() { # label args...
   wizard_output_checks
 }
 
-# Every wizard route (preview, cancel, refusal, removal, Homebrew) ends here, so the
-# synthetic credential text cannot appear in either captured stream on any of them.
+# Every wizard route rejects synthetic credential text in either captured stream.
 no_credential_output() {
   local file
   for file in "$WZ_OUT" "$WZ_ERR"; do
@@ -254,6 +243,68 @@ no_sudo() {
 
 # ------------------------------------------------------------ Homebrew stage
 
+# Restrict every flag mutation to regular side files in the dedicated directory.
+keychain_target_safe() {
+  keychain_files_safe && keychain_only_ours
+}
+
+keychain_files_safe() {
+  [ "$KC" = "$WORK/keychains/$KC_NAME" ] && [ ! -L "$WORK" ] &&
+    [ ! -L "$WORK/keychains" ] && [ ! -L "$KC" ]
+}
+
+keychain_flags() {
+  local flag=$1 file
+  keychain_files_safe || return 1
+  for file in "$WORK/keychains"/* "$WORK/keychains"/.[!.]* "$WORK/keychains"/..?*; do
+    [ ! -L "$file" ] || return 1
+    [ -e "$file" ] || continue
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    chflags "$flag" "$file" || return 1
+  done
+}
+
+keychain_clear_flags() {
+  [ "${KC_FLAGS_USED:-0}" = 1 ] || return 0
+  keychain_flags nouchg
+}
+
+keychain_remove_auxiliary() {
+  [ "${KC_FLAGS_USED:-0}" = 1 ] || return 0
+  local file
+  keychain_files_safe || return 1
+  for file in "$WORK/keychains"/* "$WORK/keychains"/.[!.]* "$WORK/keychains"/..?*; do
+    [ ! -L "$file" ] || return 1
+    [ -e "$file" ] || continue
+    [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    rm -f "$file" || return 1
+    path_missing "$file" || return 1
+  done
+}
+
+stage_keychain_os_denial() {
+  seed_files 0 && keychain_add_items || return 1
+  local root
+  for root in $(seeded_roots); do check 'denial fixture missing' test -d "$root"; done
+  BEFORE_PROTECTED=$(protected_manifest)
+  keychain_target_safe || { fail_note 'denial target is not the isolated temporary keychain'; return 0; }
+  KC_FLAGS_USED=1
+  keychain_flags uchg || { fail_note 'cannot set immutable temporary-keychain flags'; return 0; }
+  local before
+  before=$(seeded_manifest)
+  wiz_pipe keychain-denial --yes
+  check 'immutable keychain deletion succeeded' test "$WZ_RC" != 0
+  expect_out 'Keychain deletion was denied' "$WZ_ERR"
+  check 'denial removed the item' test "$(kc_status)" = 0
+  check 'denial removed files' test "$(seeded_manifest)" = "$before"
+  keychain_target_safe && keychain_clear_flags || { fail_note 'cannot clear immutable temporary-keychain flags'; return 0; }
+  wiz_pipe keychain-denial-retry --yes
+  check 'keychain retry failed' test "$WZ_RC" = 0
+  check 'keychain retry retained the item' test "$(kc_status)" = 44
+  assert_removed keychain-denial-retry
+  STAGE_DETAIL='OS-enforced immutable-file write denial on synthetic temporary keychain, preserved item then successful retry; NOT a human Keychain Deny/Allow prompt.'
+}
+
 brew_run() { # label timeout args...
   local label=$1 limit=$2; shift 2
   python3 "$HELPER" run "$OUT/logs/$label.out" "$limit" --no-tty -- "${WENV[@]}" \
@@ -267,9 +318,7 @@ brew_listed() {
   return 1
 }
 
-# Only the acq formula is installed explicitly, so Homebrew records
-# microsandbox-acq as a dependency install: the case where uninstalling acq alone
-# can autoremove it and a later explicit uninstall fails with "No such keg".
+# Install acq explicitly and microsandbox-acq as its dependency to test removal order.
 brew_prepare() {
   local tool
   BREW=$(command -v brew || true)
@@ -281,13 +330,41 @@ brew_prepare() {
       STAGE_NOTEX="$tool is already on the runner PATH; the stage needs a clean slate"; return 1
     fi
   done
+  brew_run brew-before 120 brew list --formula || { STAGE_NOTEX='cannot inventory Homebrew'; return 1; }
+  if grep -Ex 'acq|microsandbox|microsandbox-acq|microsandbox-acq@[0-9].*' "$OUT/logs/brew-before.out" >/dev/null; then
+    STAGE_NOTEX='target Homebrew formula already installed; refusing to alter existing installation'; return 1
+  fi
+  BREW_CLEANUP=1
   for tool in acq microsandbox-acq; do brew_run "brew-trust-$tool" 120 brew trust --formula "GSA-TTS/tap/$tool" || true; done
   brew_run brew-tap 300 brew tap GSA-TTS/tap || { STAGE_NOTEX='brew tap GSA-TTS/tap failed (see brew-tap.out)'; return 1; }
   brew_run brew-install 900 brew install GSA-TTS/tap/acq ||
     { STAGE_NOTEX='brew install GSA-TTS/tap/acq failed (see brew-install.out)'; return 1; }
   brew_listed acq && brew_listed microsandbox-acq ||
     { STAGE_NOTEX='acq and its microsandbox-acq dependency are not both listed after brew install'; return 1; }
-  set_wenv "$WORK/shims:$BREW_DIR:$BASE_PATH"
+  # Expose brew and its subject launchers, never unrelated global npm commands.
+  mkdir -p "$WORK/brew-tools" || return 1
+  ln -s "$BREW" "$WORK/brew-tools/brew" || return 1
+  for tool in acq msb microsandbox; do
+    [ ! -x "$BREW_DIR/$tool" ] || ln -s "$BREW_DIR/$tool" "$WORK/brew-tools/$tool" || return 1
+  done
+  set_wenv "$WORK/shims:$WORK/brew-tools:$BASE_PATH"
+}
+
+# A partial install must not leave target formulae behind on this disposable runner.
+brew_cleanup() {
+  [ "${BREW_CLEANUP:-0}" = 1 ] || return 0
+  local formula rc=0
+  for formula in acq microsandbox-acq; do
+    brew_listed "$formula"
+    case $? in
+      0) brew_run "brew-cleanup-$formula" 300 HOMEBREW_NO_AUTOREMOVE=1 "$BREW" uninstall "$formula" || rc=1 ;;
+      1) ;;
+      *) rc=1 ;;
+    esac
+    brew_listed "$formula"; [ $? = 1 ] || rc=1
+  done
+  [ "$rc" = 0 ] || cleanup_fail 'Homebrew target formula cleanup failed'
+  return "$rc"
 }
 
 brew_assert() {
@@ -302,10 +379,17 @@ brew_assert() {
     fail_note "wizard did not uninstall acq then microsandbox-acq explicitly (traced: ${uninstall_lines:-none})"
   [ "$(protected_manifest)" = "$BEFORE_PROTECTED" ] || fail_note 'original project or unrelated files changed'
   [ "$(kc_status)" = 44 ] || fail_note 'keychain item still present'
+  local formula
+  while IFS= read -r formula; do
+    [ -z "$formula" ] || brew_listed "$formula" || fail_note "preexisting Homebrew formula changed: $formula"
+  done < "$OUT/logs/brew-before.out"
 }
 
 brew_stage() {
-  brew_prepare || return 0
+  if ! brew_prepare; then
+    [ -n "$STAGE_NOTEX" ] || fail_note 'Homebrew preparation failed without an unavailability reason'
+    return 0
+  fi
   seed_files 0 && keychain_add_items || { fail_note 'cannot seed state for the Homebrew stage'; return 0; }
   BEFORE_PROTECTED=$(protected_manifest)
   wiz_pipe homebrew --yes
