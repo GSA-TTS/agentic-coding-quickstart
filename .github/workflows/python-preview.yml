@@ -1,0 +1,222 @@
+# Manual freeze then separately authorized publication (ADR-0075).
+# Freeze/test source C, merge its reviewed qualification ledger as L, publish C
+# from main L. Dispatch must equal C or descend with only a regular ledger edit.
+# Workflow-owned plain Git checks before checkout; Python repeats after checkout.
+name: Python preview
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Explicit 5.0.0-rc.N identity (N > 0)
+        required: true
+        type: string
+      source_sha:
+        description: Full main source SHA (dispatch may add only qualification ledger evidence)
+        required: true
+        type: string
+      publish:
+        description: Publish previously frozen bytes (default is no publication)
+        type: boolean
+        default: false
+      frozen_run:
+        description: Successful prior freeze run ID; required only for publishing
+        type: string
+        default: ''
+      manifest_sha256:
+        description: Native-tested frozen preview manifest SHA256
+        type: string
+        default: ''
+      confirmation:
+        description: Must be publish followed by the exact RC version
+        type: string
+        default: ''
+permissions: {}
+concurrency:
+  group: python-preview-${{ inputs.version }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Bind dispatch-owned builder before selecting source code
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          if test "$GITHUB_SHA" != "$SOURCE"; then
+            for variable in ${!GIT_@}; do unset "$variable"; done
+            export GIT_GRAFT_FILE=/dev/null
+            repo=$(mktemp -d)
+            git init --bare "$repo"
+            test ! -e "$repo/info/grafts"
+            git -C "$repo" fetch --no-tags "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/main:refs/heads/main
+            test "$(git -C "$repo" rev-parse --is-shallow-repository)" = false
+            git -C "$repo" --no-replace-objects merge-base --is-ancestor "$GITHUB_SHA" refs/heads/main
+            git -C "$repo" --no-replace-objects merge-base --is-ancestor "$SOURCE" "$GITHUB_SHA"
+            git -C "$repo" --no-replace-objects diff --no-ext-diff --no-textconv --no-renames --ignore-submodules=none --name-only -z "$SOURCE" "$GITHUB_SHA" -- > "$repo/delta"
+            printf 'docs/qualification-ledger.json\0' > "$repo/expected"
+            cmp "$repo/delta" "$repo/expected"
+            ledger_pattern=$'^100644 blob [0-9a-f]{40}\tdocs/qualification-ledger\\.json$'
+            for revision in "$SOURCE" "$GITHUB_SHA"; do
+              entry=$(git -C "$repo" --no-replace-objects ls-tree "$revision" -- docs/qualification-ledger.json)
+              [[ "$entry" =~ $ledger_pattern ]]
+            done
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Exact accepted main source and explicit version
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 -m scripts.preview_publisher source-guard --source-sha "$SOURCE" --ref "$GITHUB_REF"
+          python3 -c 'import os; from scripts.preview_publisher import identity; identity(os.environ["VERSION"], os.environ["SOURCE"], False)'
+  build:
+    needs: validate
+    if: ${{ inputs.publish == false }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-assets.yml
+    with:
+      ref: ${{ inputs.source_sha }}
+      version: ${{ inputs.version }}
+      sign: false
+  freeze:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Freeze hashes and generate offline routes
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 -m scripts.preview_publisher freeze dist --source-sha "$SOURCE" --version "$VERSION" --no-publish
+          python3 -m scripts.preview_publisher routes dist routes --source-sha "$SOURCE" --version "$VERSION" --no-publish
+          sha256sum dist/preview-manifest.json routes/route-manifest.json
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*
+            routes/route-manifest.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frozen-preview
+          path: |
+            dist/
+            routes/
+          if-no-files-found: error
+  publish:
+    needs: validate
+    if: ${{ inputs.publish == true && vars.ENABLE_PYTHON_PREVIEW_PUBLISH == 'true' && github.ref == 'refs/heads/main' }}
+    environment: python-preview-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify prior successful freeze run identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.frozen_run }}
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          python3 -c 'import os,re; assert re.fullmatch("[1-9][0-9]*",os.environ["RUN"])'
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > run.json
+          python3 -c 'import json,os; r=json.load(open("run.json")); assert r["conclusion"]=="success" and r["event"]=="workflow_dispatch" and r["head_branch"]=="main" and r["path"]==".github/workflows/python-preview.yml"'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frozen-preview
+          run-id: ${{ inputs.frozen_run }}
+          github-token: ${{ github.token }}
+          path: frozen
+      - name: Require exact-byte administrator approval and native evidence
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          PREVIEW_AUTHORIZED_MANIFEST_SHA256: ${{ vars.PREVIEW_AUTHORIZED_MANIFEST_SHA256 }}
+          PREVIEW_AUTHORIZED_ROUTES_SHA256: ${{ vars.PREVIEW_AUTHORIZED_ROUTES_SHA256 }}
+          PREVIEW_AUTHORIZED_EVIDENCE_SHA256: ${{ vars.PREVIEW_AUTHORIZED_EVIDENCE_SHA256 }}
+          PREVIEW_EVIDENCE_JSON: ${{ vars.PREVIEW_EVIDENCE_JSON }}
+          PREVIEW_APPROVED_SIGNING_POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+        run: |
+          python3 -c 'import os,pathlib; pathlib.Path("preview-evidence.json").write_text(os.environ["PREVIEW_EVIDENCE_JSON"])'
+           git --no-replace-objects show "$GITHUB_SHA":docs/qualification-ledger.json > current-ledger.json
+          python3 -m scripts.preview_publisher publish-gate frozen/dist --source-sha "$SOURCE" --version "$VERSION" --confirmation "$CONFIRMATION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json
+          python3 -m qualification.gate --ledger current-ledger.json check
+      - name: Verify frozen build attestations against the trusted workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for subject in frozen/dist/* frozen/routes/route-manifest.json; do
+            gh attestation verify "$subject" --repo GSA-TTS/agentic-coding-quickstart --signer-workflow GSA-TTS/agentic-coding-quickstart/.github/workflows/python-preview.yml --source-ref refs/heads/main --deny-self-hosted-runners
+          done
+      - name: Preflight all administrator write credentials
+        env:
+          PACKAGING: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
+          TAP: ${{ secrets.PREVIEW_TAP_TOKEN }}
+        run: |
+          test -n "$PACKAGING"
+          test -n "$TAP"
+      - name: Refuse GitHub identity collisions before writes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: python3 -m scripts.preview_collisions "$VERSION"
+      - name: Publish dedicated npm packaging tag
+        env:
+          GH_TOKEN: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          PREVIEW_AUTHORIZED_MANIFEST_SHA256: ${{ vars.PREVIEW_AUTHORIZED_MANIFEST_SHA256 }}
+          PREVIEW_AUTHORIZED_ROUTES_SHA256: ${{ vars.PREVIEW_AUTHORIZED_ROUTES_SHA256 }}
+          PREVIEW_AUTHORIZED_EVIDENCE_SHA256: ${{ vars.PREVIEW_AUTHORIZED_EVIDENCE_SHA256 }}
+          PREVIEW_APPROVED_SIGNING_POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+        run: |
+          test -n "$GH_TOKEN"
+          python3 -m scripts.preview_packaging publish frozen/dist --source-sha "$SOURCE" --version "$VERSION" --confirmation "$CONFIRMATION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json
+      - name: Create GitHub prerelease without changing latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          SOURCE: ${{ inputs.source_sha }}
+        run: |
+          gh release create "v$VERSION" frozen/dist/* frozen/routes/acq-python.rb frozen/routes/route-manifest.json frozen/routes/packaging.json frozen/routes/preview-npm.bundle frozen/routes/preview-npm-install.cjs --target "$SOURCE" --prerelease --latest=false --title "Python preview $VERSION" --notes "Explicit opt-in Python preview. Bash stable routes remain unchanged. Use preview-npm-install.cjs with a new separate prefix and the full commit in packaging.json."
+      - name: Activate separate Homebrew formula
+        env:
+          GH_TOKEN: ${{ secrets.PREVIEW_TAP_TOKEN }}
+        run: |
+          test -n "$GH_TOKEN"
+          python3 -m scripts.preview_tap frozen/routes/acq-python.rb

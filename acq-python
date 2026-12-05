@@ -111,7 +111,7 @@ fi
 # entry) and refuse interpreters older than the required 3.12, which may not
 # honour -P. The version probe runs isolated (-I) and imports only the builtin
 # sys module, so the probe itself cannot be hijacked.
-if ! "$py" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+if ! "$py" -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
   echo "acq-python: $py is not Python 3.12 or newer, which acq requires" >&2
   echo "            (set ACQ_RUNTIME, install the managed runtime, or put python3 >= 3.12 on PATH)" >&2
   exit 1
@@ -121,7 +121,7 @@ fi
 # relative entry in it (e.g. "PYTHONPATH=:/opt/x") would put the current
 # directory back on sys.path despite -P.
 if [ -d "$SELF_DIR/py-acq/src" ]; then
-  PYTHONPATH="$SELF_DIR/py-acq/src" exec "$py" -P -m acq_py "$@"
+  PYTHONPATH="$SELF_DIR/py-acq/src" exec "$py" -B -P -m acq_py "$@"
 fi
 unset PYTHONPATH
-exec "$py" -P -m acq_py "$@"
+exec "$py" -B -P -m acq_py "$@"
