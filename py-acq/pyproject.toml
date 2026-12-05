@@ -3,7 +3,7 @@
 # The release must be 77 or later, the first setuptools with PEP 639 metadata:
 # an SPDX `license` expression and `license-files` under [project]. CI builds the
 # wheel with this exact release, hash-locked in requirements-build.txt.
-requires = ["setuptools==80.9.0"]
+requires = ["setuptools==84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
