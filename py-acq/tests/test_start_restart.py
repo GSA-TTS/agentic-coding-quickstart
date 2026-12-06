@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from acq_py import cli, errors, kit_msb, kits, lock, msb, secretstore, security, state
+from fresh_fixture import qualified_session_fixture
 
 pytestmark = pytest.mark.provider_key  # creates msb sandboxes: needs a stored provider key
 
@@ -35,6 +36,7 @@ def _env(monkeypatch, tmp_path):
     monkeypatch.setenv("ACQ_SBX_INSTALLED", "0")
     monkeypatch.setenv("ACQ_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("MSB_HOME", str(tmp_path / "msb-home"))
+    qualified_session_fixture(monkeypatch)
     for name in ("USAI_API_KEY", "GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     (tmp_path / "ws").mkdir(exist_ok=True)
@@ -674,8 +676,17 @@ def test_start_and_restart_are_acq_verbs_not_passthrough():
 # ---------------------------------------------------------------------------
 
 def _launches(monkeypatch) -> list:
+    from acq_py import fresh_launch
+
     launched: list = []
-    monkeypatch.setattr(msb, "launch", lambda name, *a, **k: launched.append(name) or 0)
+    real_admit = fresh_launch.admit_legacy_locked
+
+    def admit(name, *args, **kwargs):
+        proc = real_admit(name, *args, **kwargs)
+        launched.append(name)
+        return proc
+
+    monkeypatch.setattr(fresh_launch, "admit_legacy_locked", admit)
     return launched
 
 
