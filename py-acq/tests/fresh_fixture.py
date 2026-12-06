@@ -60,6 +60,12 @@ def fresh_fixture(monkeypatch, tmp_path, *, real_ancestors=False):
     """Keep the real profile, generation, binding, transport and result gates."""
     if os.name != "posix":
         pytest.skip("fresh preparation is POSIX-only")
+    from acq_py import fresh_launch, msb_preparation
+
+    monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
+    monkeypatch.setattr(fresh_launch.sdk_guest_preparation, "run_preparation",
+                        lambda name, identity, recheck, target_home, target_id, **paths:
+                        msb_preparation.run_preparation(name, identity, **paths))
     monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")
     monkeypatch.setenv("ACQ_MSB_STUB_FRESH", "1")
     monkeypatch.setenv("ACQ_MSB_STUB_PREPARATION_STDOUT", json.dumps(
@@ -81,6 +87,9 @@ def fresh_fixture(monkeypatch, tmp_path, *, real_ancestors=False):
 def qualified_session_fixture(monkeypatch):
     """Opt in only session tests; never fabricate a provider preparation result."""
     from acq_py import _stub_msb
+    from acq_py import fresh_launch
+
+    monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
 
     monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")
     monkeypatch.setenv("ACQ_MSB_STUB_FRESH", "1")

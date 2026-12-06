@@ -154,6 +154,7 @@ scripts/refresh-kitbundle
 scripts/pytest_shard.py
 scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
+scripts/check-sdk-preparation-mutations
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml
