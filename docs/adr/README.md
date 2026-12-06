@@ -85,3 +85,4 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0053](0053-opt-in-python-prerelease-channel.md) | Use an isolated Python prerelease channel while Bash remains the default | approved |
 | [0076](0076-credential-revisions-and-applied-bindings.md) | Use opaque credential revisions and per-instance applied-binding records | proposed |
 | [0081](0081-github-release-pipeline.md) | Use one automated pipeline for ACQ releases and installation | approved |
+| [0078](0078-fresh-only-terminal-preparation.md) | Fresh-only terminal preparation and MSB session admission | proposed |
