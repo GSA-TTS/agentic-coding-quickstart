@@ -114,7 +114,7 @@ def _reap_host(proc: subprocess.Popen[bytes]) -> None:
 
 
 @contextmanager
-def _defer_spawn_termination() -> Iterator[None]:
+def _defer_spawn_termination(*, include_interrupt: bool = False) -> Iterator[None]:
     """Defer handler exceptions, not signals/masks, until Popen is registered.
 
     Delegating immediately preserves the CLI's repeat-signal grace clock. Caught
@@ -134,7 +134,10 @@ def _defer_spawn_termination() -> Iterator[None]:
 
     try:
         if threading.current_thread() is threading.main_thread():
-            for signum in (signal.SIGTERM, signal.SIGHUP):
+            watched: tuple[signal.Signals, ...] = (signal.SIGTERM, signal.SIGHUP)
+            if include_interrupt:
+                watched += (signal.SIGINT,)
+            for signum in watched:
                 previous = signal.getsignal(signum)
                 if callable(previous):
                     saved[signum] = previous

@@ -165,6 +165,7 @@ scripts/release_publish.py
 scripts/release_tools.py
 scripts/release_sbx_probe.py
 .github/workflows/python-release.yml
+scripts/check-sdk-preparation-mutations
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml
