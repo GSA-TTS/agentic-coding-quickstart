@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-12-08"
+last_updated: "2026-12-10"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", ".github/workflows/qualification-currency.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -168,7 +168,7 @@ musl libc, macOS x86_64 (Intel Mac, every backend), and sbx on Linux aarch64.
 
 | # | Oracle | What it proves | Host(s) it needs |
 |---|--------|----------------|------------------|
-| 1 | read-only trusted-config mount | in the cell's own guest the mount is `ro`, a write fails with EROFS and the host directory is unchanged; acq records the mount; the canary (run by the cell oracle) shows this msb keeps `:ro` against remounts | msb on KVM/HVF |
+| 1 | read-only trusted-config mount | outside Windows, the cell's own guest mount is `ro`, a write fails with EROFS, the host is unchanged and acq records the mount; on every msb host the canary shows msb keeps `:ro` against remounts (Windows qualifies only this host enforcement) | msb on Linux/macOS/Windows x64 |
 | 2 | secret binding and non-exposure | a credential bound before create shows up in the guest as a non-empty placeholder, the value is in neither the guest's environment nor PID 1's, and secret / provider-credential set/ls/rm never print it; swap-on-the-wire is not checked (see below) | msb and sbx |
 | 3 | real backend behaviour | create/ls/exec/rm boot contract and built-in kit apply (the committed cell oracle); attach and version fail-closed asserted elsewhere | msb and sbx |
 | 4 | offline completeness | network-blocked install + smoke | **blocked** (release automation) |
@@ -177,8 +177,8 @@ musl libc, macOS x86_64 (Intel Mac, every backend), and sbx on Linux aarch64.
 
 ### Oracle 1 — read-only trusted-config mount
 
-On msb cells the cell oracle checks, in the cell's **own** guest, the effect of the
-read-only trusted-config mount (ADR-0035/ADR-0059):
+On non-Windows msb cells the cell oracle checks, in the cell's **own** guest, the
+effect of the read-only trusted-config mount (ADR-0035/ADR-0059):
 
 - `/proc/mounts` lists `/var/lib/acq/host` (where acq mounts the sandbox's host-config
   directory) with the `ro` option;
@@ -188,13 +188,17 @@ read-only trusted-config mount (ADR-0035/ADR-0059):
   (`$XDG_STATE_HOME/acq/provenance/msb/<sandbox>.<checksum>.config`, the layout both
   implementations use) is byte-identical after the attempt.
 
-On Windows acq never requests this mount, because msb's Windows filesystem backend
-has not been reviewed for read-only enforcement (ADR-0066). The oracle reports that
-as `BLOCKED` with the reason, not `FAIL`: the windows-x64 msb cell cannot qualify until
-that review is done or the cell is waived.
+On Windows acq still does not request this mount (ADR-0066). The cell skips only
+the `ro_host_config` record check and `ro_effect` guest/host-directory check because
+there is no acq-requested mount to inspect. Instead it runs the same committed
+canary and reports its real result: PASS qualifies **msb's `:ro` host enforcement**,
+not acq's mount request; FAIL fails the cell; no conclusion or inability to run
+blocks it with the reason. The transcript names the canary and both skipped checks.
+This does not change acq's Windows platform gate or waive other controls.
 
-It also checks that acq's sandbox record declares the mount (`ro_host_config`, what
-acq's own fail-closed gate keys on), and runs the committed canary. The canary shows,
+Outside Windows it also checks that acq's sandbox record declares the mount
+(`ro_host_config`, what acq's own fail-closed gate keys on). All msb cells run the
+committed canary. The canary shows,
 in a sandbox of its own, that this msb keeps a `:ro` volume read-only even when the
 guest tries to remount it read-write; the cell oracle does not attempt a remount in its
 own guest. Canary exit `1` together with its `RESULT FAIL` line fails the cell; exit
@@ -409,8 +413,8 @@ Record the sequence and its observed refusal/recovery in the transcript.
 Ordinary-user (`principal_elevation: "ordinary_user"`) installation and
 hypervisor operation were demonstrated in the initial Windows x64 cell runs.
 Both Windows x64 cells still require a current `scripts/qualify-backend-cell`
-run under the explicit Python preview launcher (ADR-0053) and, for `msb`, the Windows
-sandbox-control review noted under Oracle 1 above.
+run under the explicit Python preview launcher (ADR-0053), including the canary
+result and bounded Windows MSB evidence described under Oracle 1 above.
 
 ---
 

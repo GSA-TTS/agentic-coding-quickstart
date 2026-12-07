@@ -226,10 +226,26 @@ The Verification section is met in part:
   still open; it needs live backends.
 - **Open:** the re-recorded Tier-3 `windows-x64` ledger entry (gate 5b).
 
+## Qualification amendment (2026-12-07): Windows MSB read-only canary
+
+The Windows MSB cell now runs `scripts/qualify-msb-ro-mount` instead of
+unconditionally blocking Oracle 1. Windows runs on msb 0.7.7 and 0.8.4 observed
+14 writes denied and an unchanged host directory (evidence linked below).
+The canary proves MSB's host-side `:ro` enforcement, not an acq mount request.
+It must report PASS; a canary FAIL fails the cell and an inconclusive run blocks it.
+
+The historical gate-3 entry above remains a record of the earlier exception.
+acq still does not request the trusted-config mount on Windows, so the cell skips
+only its `ro_host_config` record check and `ro_effect` guest/host-directory check
+there. Other platforms retain both checks. This bounded qualification decision
+does not change acq's platform gate or establish complete Windows control parity;
+see [the qualification guide](../howto/qualification.md#oracle-1--read-only-trusted-config-mount).
+
 ## Links
 
 - ADR-0059 (v1 replaces Bash), ADR-0060 (runtime ownership), ADR-0065
   (coexistence)
+- Windows MSB canary evidence (R6/R7): GSA-TTS/agentic-coding-quickstart#787
 - Credential gaps (closed): mogul/agentic-coding-quickstart#107
 - Kit, bootstrap and trusted-config gaps (closed): mogul/agentic-coding-quickstart#108
 - State, migration and lifecycle gaps (closed): mogul/agentic-coding-quickstart#109

@@ -381,13 +381,73 @@ def test_an_unreadable_pid1_environment_is_a_reported_gap(tmp_path, capsys):
     assert "/proc/1/environ is unreadable" in capsys.readouterr().err
 
 
-def test_windows_msb_reports_the_ro_mount_platform_exception_as_blocked(tmp_path, capsys):
-    # acq never asks for the mount on Windows, so the guest has none; that is a
-    # documented platform exception (BLOCKED), not a failure this run found.
-    c, _fake, _raw = cell(tmp_path, "msb", 0, windows=True, ro=False, mount_opts="", host_dir=False)
+@pytest.mark.parametrize("canary,exit_code,report", [
+    (0, 0, "PASS"),
+    (1, 1, "FAIL"),
+    (None, 2, "BLOCKED"),
+    (2, 2, "BLOCKED"),
+    ((0, ""), 2, "BLOCKED"),
+    ((1, ""), 2, "BLOCKED"),
+    ((0, CANARY_LINES[1]), 2, "BLOCKED"),
+    ((1, CANARY_LINES[0]), 2, "BLOCKED"),
+    ((2, "detail      : sandbox never became exec-ready\nRESULT BLOCKED msb=x\n"), 2, "BLOCKED"),
+])
+def test_windows_msb_reports_the_ro_mount_canary_result(tmp_path, capsys, canary, exit_code, report):
+    # Windows has no acq-requested mount: qualify msb's :ro enforcement only.
+    c, fake, raw = cell(tmp_path, "msb", canary, windows=True, ro=False, mount_opts="", host_dir=False)
+    calls = []
+    run_canary = c.canary
+    c.canary = lambda timeout: calls.append(timeout) or run_canary(timeout)
+    assert c.run() == exit_code
+    assert calls == [qbc.CANARY_TIMEOUT]
+    assert c.failures == (["ro-mount canary"] if report == "FAIL" else [])
+    assert c.blocked == (["ro-mount canary"] if report == "BLOCKED" else [])
+    assert not any(call[2] == "exec" and "ro=" in call[-1] for call in fake.calls)
+    assert raw.msb_removed == [c.names.canary_sandbox]
+    err = capsys.readouterr().err
+    assert f"{report}: ro-mount canary:" in err
+    assert "scripts/qualify-msb-ro-mount" in err
+    assert "msb's :ro host enforcement, not acq's mount request" in err
+    assert "skipped ro_host_config record check and ro_effect guest/host-directory check" in err
+    assert "acq does not request the read-only trusted-config mount on Windows" in err
+    assert c.names.value not in err
+    if report == "PASS":
+        assert "proves msb's :ro host enforcement" in err
+    if isinstance(canary, tuple) and "sandbox never" in canary[1]:
+        assert "sandbox never became exec-ready" in err
+    if canary is None:
+        assert "no usable bash, or it timed out" in err
+
+
+def test_windows_canary_blocked_reason_masks_the_secret(tmp_path, capsys):
+    c, _fake, _raw = cell(tmp_path, windows=True)
+    c.canary = lambda timeout: (2, f"detail      : cannot run {c.names.value}\nRESULT BLOCKED msb=x\n")
     assert c.run() == 2
-    assert c.failures == [] and c.blocked == ["ro mount"]
-    assert "not reviewed for read-only enforcement" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "cannot run <masked>" in err
+    assert c.names.value not in err
+
+
+def test_canary_runner_uses_resolved_bash_and_the_isolated_pinned_environment(tmp_path, monkeypatch):
+    names = qbc.make_names("msb", NONCE)
+    env = {"PATH": "/absolute/bin", "ACQ_SECRET_NO_LIVE_REFEED": "1", "QUALIFY_IMAGE": "ignored"}
+    calls = []
+    monkeypatch.setattr(qbc, "find_bash", lambda path: "/git/bin/bash.exe")
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return FakeBackend.done(0, CANARY_LINES[0])
+
+    monkeypatch.setattr(qbc, "run_process", run)
+    _acq, _raw, canary = qbc._step_runners(env, tmp_path, names)
+    assert canary(42) == (0, CANARY_LINES[0])
+    assert calls == [(["/git/bin/bash.exe", str(REPO_ROOT / "scripts/qualify-msb-ro-mount")], {
+        "env": qbc.canary_env(env, names), "timeout": 42,
+        "cwd": str(REPO_ROOT), "grace": qbc.CANARY_GRACE,
+    })]
+    monkeypatch.setattr(qbc, "find_bash", lambda path: None)
+    assert canary(42) == (None, "")
+    assert len(calls) == 1
 
 
 def test_provenance_root_matches_where_the_isolated_acq_keeps_it(tmp_path):
