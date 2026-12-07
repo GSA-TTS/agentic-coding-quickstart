@@ -92,3 +92,26 @@ def test_named_run_valid_stopped_profile_requires_explicit_start(monkeypatch, tm
     assert "box" not in msb.running_names()
     assert invoke(capsys, "start", "box")[0] == 0
     assert invoke(capsys, "run", "box")[0] == 0
+
+
+@pytest.mark.parametrize("unsupported", ["image", "kits"])
+def test_named_run_unsupported_profile_refuses_before_the_job_inventory(
+        monkeypatch, tmp_path, capsys, unsupported):
+    from acq_py import fresh_launch
+
+    setup(monkeypatch, tmp_path, capsys)
+    if unsupported == "image":
+        path = state.record_path("msb", "box")
+        record = json.loads(path.read_text())
+        record["image"] = "synthetic-unsupported-image"
+        path.write_text(json.dumps(record))
+    else:
+        kit_msb._cli_kits_path("box").write_text(
+            "schema=1\nextra=" + kitspec.builtin_kit_ref("git-ssh-sign") + "\n")
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("job inventory read before the profile refusal")
+
+    monkeypatch.setattr(fresh_launch, "_admission_attempts", forbidden)
+    rc, doc = invoke(capsys, "run", "box")
+    assert rc != 0 and "error" in doc, doc
