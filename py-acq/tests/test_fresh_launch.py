@@ -635,7 +635,8 @@ def test_start_negative_profile_precedes_resume_or_stop(selection, monkeypatch, 
     assert "error" in json.loads(capsys.readouterr().out)
 
 
-def test_legacy_named_run_refuses_fresh_record_before_resume(monkeypatch, capsys):
+def test_legacy_helper_excludes_fresh_record_not_public_named_run(monkeypatch, capsys):
+    """Public named run uses fresh admission; this helper is legacy-only."""
     record = {"agent": "opencode"}
     monkeypatch.setattr(kit_msb, "cli_kits_read", lambda *args, **kwargs: ([], []))
     monkeypatch.setattr(lifecycle.state, "record_read", lambda *args: record)

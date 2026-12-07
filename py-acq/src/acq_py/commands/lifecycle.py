@@ -1764,6 +1764,12 @@ def _run_prepare_locked(
         # Create-time only (ADR-0027): a re-attach does not re-mount.
         print(CLONE_REATTACH_NOTE.format(name=name), file=sys.stderr)
     kit_msb.cli_kits_read(name, backend=backend)  # validate persisted refs before reattach/heal changes
+    # Recorded profile and typed restrictions precede the resume-capable helper.
+    selected_record = state.record_read(backend, name)
+    if backend == "msb" and selected_record is not None and selected_record.get("agent") == "opencode":
+        if target != "opencode" or parsed.kit or opts.publish or opts.extras:
+            raise fresh_launch.terminal_refusal()
+        fresh_launch.existing_profile(name, selected_record)
     found, exit_code = _reattach_workspace(backend, name, workspace, emit_json)
     if found is None:
         return None, exit_code
@@ -1998,6 +2004,12 @@ def _run_msb_by_name(name: str, emit_json: bool, parsed) -> int:
                 if record is not None and record.get("agent") == "opencode":
                     if getattr(parsed, "kit", None) or getattr(parsed, "publish", None):
                         raise fresh_launch.terminal_refusal()
+                    fresh_launch.existing_profile(name, record)
+                    # Named sessions never implicitly resume fresh OpenCode.
+                    # Explicit start validates and prepares the stopped profile.
+                    readiness = session._session_readiness("msb", name, "run", emit_json)
+                    if readiness is not None:
+                        return readiness
                 else:
                     record, refusal = _by_name_locked("msb", name, emit_json)
                     if record is None:

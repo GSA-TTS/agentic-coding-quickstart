@@ -121,6 +121,11 @@ probe enters those public commands. Other agents and SBX retain their paths.
 Typed `run AGENT PATH --name NAME` must agree with an existing OpenCode host
 record; a different typed agent cannot heal or launch the recorded entrypoint
 through the legacy path. The check is repeated under the transaction lock.
+Named `acq run NAME` launches a running sandbox with a valid fresh OpenCode
+profile. An unsupported recorded image or kit selection is refused before any
+resume, credential re-feed or guest readiness probe, on typed and named routes.
+A stopped valid fresh sandbox is not implicitly resumed by named run: use
+`acq start NAME`, which validates the profile before resuming and preparing it.
 Selection centrally suppresses the legacy renderer for every plain OpenCode
 caller. Force kit update and single-kit apply explicitly refuse this profile;
 they cannot replace live configuration with a snapshot while a harness runs.

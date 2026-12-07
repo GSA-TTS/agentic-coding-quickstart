@@ -8,8 +8,12 @@ last_updated: "2026-12-04"
 
 # Python fresh-preparation protocol consumer
 
-Status: experimental, protocol-only slice. No backend or launch path calls this
-module. It is not end-to-end fresh preparation, authentication, or reuse authority.
+This exploration describes the original protocol-only slice, not the current
+dispatcher contract. ADR-0078 now wires fresh preparation into the candidate
+POSIX MSB lifecycle: named run launches a valid running OpenCode profile and
+refuses unsupported recorded profiles before resume or guest readiness probes.
+A stopped valid profile requires explicit `acq start NAME` before named run.
+The MSB 0.8.4 acknowledgment contract remains unverified natively.
 
 ## Implemented boundary
 
