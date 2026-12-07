@@ -272,6 +272,7 @@ stage_sbx_refusal() {
   [ "$WZ_RC" != 0 ] || fail_note '--yes alone succeeded despite an unverified sbx record'
   expect_out 'Removal incomplete: SBX sandbox absence is unverified' "$WZ_ERR"
   [ "$(seeded_manifest)" = "$BEFORE_SEEDED" ] || fail_note 'refused run changed the seeded state'
+  [ "$(protected_manifest)" = "$BEFORE_PROTECTED" ] || fail_note 'refused run changed protected files'
   [ "$(kc_status)" = 0 ] || fail_note 'refused run removed the keychain item'
 }
 
