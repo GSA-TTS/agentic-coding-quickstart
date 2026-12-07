@@ -65,6 +65,24 @@ IMAGE="${QUALIFY_IMAGE:-ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
 REPO=$(cd "$HERE/.." && pwd -P)
 
+# Windows (Git Bash / MSYS): the native msb.exe must receive exactly the argv built
+# below. MSYS otherwise rewrites POSIX-looking arguments for native programs, turning
+# `--volume /c/x/ro:/mnt/qual-ro:ro` into a semicolon path list with no colon left, so
+# `msb create` rejects it before any mount exists (ADR-0029). MSYS2_ARG_CONV_EXCL='*'
+# switches that rewrite off for this script's children and is inert on macOS and Linux.
+export MSYS2_ARG_CONV_EXCL='*'
+
+# host_path PATH: the host side of a volume spec in the form the host's own msb
+# resolves. Native Windows form (C:/...) where cygpath exists (MSYS/Cygwin), identity
+# elsewhere. The guest side of a spec stays POSIX.
+host_path() {
+  if command -v cygpath >/dev/null 2>&1; then
+    cygpath -m "$1" 2>/dev/null || printf '%s\n' "$1"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 SANDBOX="" ; RODIR="" ; RWDIR="" ; RUNDIR="" ; RESULTS="" ; DONE=0 ; KEEP_DIRS=1 ; LOG="" ; VERSION="" ; REVISION=""
 
 # Run a command with a per-step timeout when a timeout tool exists. --foreground keeps
@@ -233,7 +251,7 @@ SANDBOX="$SANDBOX_NAME"
 say "msb $VERSION; testing image $IMAGE"
 say "creating throwaway sandbox $SANDBOX (this pulls the image on first use)..."
 if ! _to "$STEP_TIMEOUT" msb create --name "$SANDBOX" \
-      --volume "$RODIR:/mnt/qual-ro:ro" --volume "$RWDIR:/mnt/qual-rw" \
+      --volume "$(host_path "$RODIR"):/mnt/qual-ro:ro" --volume "$(host_path "$RWDIR"):/mnt/qual-rw" \
       "$IMAGE" </dev/null; then
   finish BLOCKED "msb create failed or timed out"
 fi
