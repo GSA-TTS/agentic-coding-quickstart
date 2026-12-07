@@ -15,6 +15,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
+| [0078](0078-floating-kit-sources-and-picker.md) | Resolve explicitly floating kit sources into sandbox commits | proposed |
 | [0077](0077-shard-precommit-and-scope-local-bats.md) | Shard pre-commit CI and scope local Bats feedback | proposed |
 | [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |
 | [0073](0073-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
