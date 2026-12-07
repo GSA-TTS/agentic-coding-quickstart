@@ -80,8 +80,9 @@ _INTERPRETER = re.compile(r"python[0-9.]*(\.exe)?|py(\.exe)?", re.IGNORECASE)
 # nothing. The exemption also ends at ``LEGACY_UNBOUND_UNTIL`` whatever the entry
 # says; by then every listed entry is older than ``MAX_AGE_DAYS`` anyway (the newest
 # was recorded 2026-11-08), so after it this table can be deleted. Every other rule
-# still applies to these entries. A PR cannot extend the table for itself: the gate
-# runs the base branch's copy.
+# still applies to these entries. This candidate-owned evaluator can extend the
+# table for itself; CODEOWNERS review is the current control. ADR-0062 defines
+# the separately reviewed future publication controls.
 LEGACY_FIELDS = ('backend', 'platform', 'verdict', 'backend_version', 'os_build', 'arch', 'hypervisor', 'rev', 'artifact_sha256', 'recorded_at')
 LEGACY_UNBOUND_UNTIL = datetime(2027, 2, 6, tzinfo=timezone.utc)
 LEGACY_UNBOUND_ENTRIES = {

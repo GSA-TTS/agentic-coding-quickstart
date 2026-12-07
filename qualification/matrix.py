@@ -145,12 +145,12 @@ MAX_AGE_DAYS = 90
 # bump, changelog, docs, tests, CI) does not. The harness entries are the run
 # path only (the ``run`` command, its model, runner and reproduction rule): the
 # matrix, ledger and gate read transcripts and do not affect a run, so editing
-# them must not expire the evidence they evaluate. Being off the surface does not
-# let a change loosen them for itself: future integration must run the gate from
-# the base branch (see ``qualification.gate``), so this list and its exclusions
-# come from the reviewed base. No such workflow is activated here. Review this list when
-# the oracle's reach changes. The default image is a mutable tag, so an upstream
-# image change is bounded only by the age limit.
+# them must not expire the evidence they evaluate. This candidate-owned evaluator
+# can loosen this list or its exclusions for itself; CODEOWNERS review is the
+# current control. ADR-0062 defines the separately reviewed future publication
+# controls. No such publisher is activated here.
+# Review this list when the oracle's reach changes. The default image is a mutable
+# tag, so an upstream image change is bounded only by the age limit.
 #
 # The CLI is on the surface as a whole *directory* prefix, not a whitelist: a
 # trailing-slash entry matches every path under it, so a new module, subpackage,

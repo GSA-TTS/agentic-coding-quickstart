@@ -15,11 +15,10 @@ review_cycle: "quarterly"
 
 > This is the **Tier-3 live-qualification** runbook for the Python `acq` v1
 > replacement (ADR-0062). It is the downstream consumer of the
-> [`qualification/`](../../qualification/README.md) harness. It tells a human —
-> or an agent on a macOS, Linux or Windows x64 host — exactly how to run the six host-enforced
-> oracles, compute the transcript identity fields honestly, and record the
-> verbatim `RESULT` line. The ledger, not this page, says which cells are
-> current: `python3 -m qualification matrix` prints each cell's state.
+> [`qualification/`](../../qualification/README.md) harness. It tells a human or
+> agent on a macOS, Linux or Windows x64 host how to run the six host-enforced
+> oracles, compute honest transcript identity fields, and record `RESULT`. The
+> ledger, not this page, says which cells are current: `python3 -m qualification matrix`.
 
 ---
 
@@ -458,100 +457,88 @@ release/PR artifact plus its hashes and attestations.
 3. Record the `RESULT` line plus the identity hashes in the release/PR notes;
    do not commit the transcript files themselves.
 
-A `FAIL` is confirmed real only by reproducing on the same environment within
-three attempts with matching identity fields (a diverging result is escalated
-`FLAKY`, never softened). A transcript is current for 90 days, until the
-backend's `major.minor` version changes, and until a change lands on the Tier-3
-surface (the CLI source tree, the two `scripts/qualify-*` oracles, and the
-harness's run path — minus the `version`/`doctor` command modules; the exact
-list is `TIER3_SURFACE`/`TIER3_SURFACE_EXCLUSIONS` in `qualification/matrix.py`);
-regenerate it then. The commit SHA and artifact SHA-256 are
-provenance only: a release-please commit changes both without expiring
-anything.
+A `FAIL` is confirmed real only by reproducing on the same environment within three
+attempts with matching identity fields (a diverging result is escalated `FLAKY`, never
+softened). A transcript is current for 90 days, until the backend's `major.minor` version
+changes, and until a change lands on the Tier-3 surface (the CLI source tree, the two
+`scripts/qualify-*` oracles, and the harness's run path — minus the `version`/`doctor`
+command modules; the exact list is `TIER3_SURFACE`/`TIER3_SURFACE_EXCLUSIONS` in
+`qualification/matrix.py`); regenerate it then. Commit and artifact SHA-256 are provenance
+only: a release-please commit changes both without expiring anything.
 
 ---
 
-## Worked example — the Windows x64 PASS
+## Historical Windows x64 reference
 
-The two green Windows x64 cells (run with the earlier cell oracle and
-`--timeout 900`) produced these reference `RESULT` lines; every host regenerates its own with its own
-`--rev`, `--artifact-sha256`, `--os-build`, `--arch`, and `--hypervisor`:
-
-```text
-OUTCOME PASS
-RESULT PASS msb=0.7.11 image=docker.io/docker/sandbox-templates:shell-docker host=Windows x86_64 rev=8b65b313b67241696ef4f2398b3ec0444e75bec8 dir=<transcript-dir>
-
-OUTCOME PASS
-RESULT PASS sbx=0.51.0 image=docker.io/docker/sandbox-templates:shell-docker host=Windows x86_64 rev=8b65b313b67241696ef4f2398b3ec0444e75bec8 dir=<transcript-dir>
-```
-
-Identity fields recorded in those transcripts (not on the `RESULT` line itself):
-
-- `artifact-sha256`: `f6227011994a575d79bb177f8d8f48819d2a023cd4a12e96bdaf4aeb8abc4d09`
-- `os-build`: `10.0.26200`
-- `arch`: `x86_64`
-- `hypervisor`: `wsl2`
+Earlier-oracle Windows x64 runs (`--timeout 900`) recorded `PASS` for msb 0.7.11
+and sbx 0.51.0 on Windows x86_64/WSL2, build 10.0.26200, artifact digest
+`f6227011994a575d79bb177f8d8f48819d2a023cd4a12e96bdaf4aeb8abc4d09`. This is
+historical reference, not current qualification; regenerate current evidence.
 
 ---
 
 ## Recording a run and the release gate
 
 A live run is evidence only once it is in the ledger, `docs/qualification-ledger.json`
-(metadata and the SHA-256 of each `transcript.json`; never the transcript itself,
-which goes on the release). After a green run on a host:
+(metadata and the SHA-256 of each `transcript.json`; the transcript goes on the release).
+After a green host run:
 
 ```bash
 python3 -m qualification.gate record path/to/transcript.json   # Windows: py -3.12 -m ...
 ```
 
-It derives the cell from the transcript's OS and architecture and appends one
-entry. `--platform` can only restate that cell (or `linux-musl` for a Linux run): a
-run is evidence for the host it ran on, and the recorded arch and hypervisor must be
-that cell's (`kvm` on Linux, `hvf` on macOS, `wsl2` on Windows). `record` also
-refuses a transcript unless every attempt ran exactly
-`scripts/qualify-backend-cell --backend <the transcript's backend>` (directly or
-after the Python interpreter), and it stores the SHA-256 of that oracle as committed
-at the run's revision, so run it in a checkout that has that revision. It also
-refuses a transcript that could not be published verbatim: one not in the harness's
-canonical byte form (sorted keys, two-space indent, ASCII, LF, one trailing newline;
-re-serializing or a CRLF conversion breaks it) or one that records a host-local path.
-Those come only from an older harness; re-run the cell. These
-command and platform checks happen only in `record`, on your machine. The gate never
-sees the transcript: it checks each entry against the repository (the committed
-oracle's name and its hash at the entry's revision, arch and hypervisor against the
-cell, no transcript hash filed twice, a full revision that is an ancestor of the
-commit being evaluated). A hand-written entry that passes those is caught only by
-the admin review of the ledger PR and an audit of the transcript it inlines against
-`transcript_sha256` (`python3 -m qualification.gate verify-evidence`, above). Run the cell at a commit that is on `main`
-(`--rev "$(git rev-parse HEAD)"`, as in the commands above): `record` refuses the
-harness's all-zero default, and a commit that only existed on a squash-merged PR
-branch is not in `main`'s history, so the gate could not resolve it. Every outcome
-is recorded, not only `PASS`: the latest entry for a cell decides, so a recorded
-`FAIL`, `BLOCKED` or `FLAKY` blocks a cell that had a current `PASS`. Commit the
-ledger change through a normal PR. The ledger is self-reported evidence, so the
-PR needs an admin's review. CODEOWNERS enforces that review only when the named
-teams can own paths in the repository and code-owner review is required by its
-ruleset. Without those settings, the maintainer's audit is the control; see
-[`release-gate-setup.md`](release-gate-setup.md), step 3 and its status note.
-Per-attempt timestamps are in the transcript; for one written by an older harness,
-pass `--recorded-at <ISO 8601 UTC>`.
+It derives the cell from transcript OS and architecture. `--platform` may only restate
+that cell (or `linux-musl`); arch/hypervisor must match it (`kvm`, `hvf`, or `wsl2`).
+`record` requires every attempt to run the committed cell oracle for its backend and
+stores that oracle's SHA-256 at the run revision. It rejects noncanonical bytes or a
+host-local path; re-run older transcripts. These checks occur only on the recorder.
 
-The gate, `python3 -m qualification.gate check`, runs in CI (`Tier-3 release gate`)
-when manually dispatched, called by a release workflow, or monthly for advisory
-currency monitoring on the default branch (first of each month at 06:17 UTC).
-A scheduled result cannot replace evaluation of the exact publication candidate.
-It needs no live
-run: for each of
-the seven claimed cells it takes the latest ledger entry and passes it only if the
-verdict is `PASS`, it is under 90 days old, its backend version meets the floors and
-its `major.minor` equals `accepted_backend_versions` in the ledger, and no file on the Tier-3 surface
-(`TIER3_SURFACE` in `qualification/matrix.py` — the CLI source tree, the two oracles, and the harness's run path, minus the `version`/`doctor` command modules) changed between its recorded
-revision and `HEAD`. A release-please commit changes none of those, so releases do
-not expire anything. Anything the gate cannot establish fails closed. For Python
-publication the caller must evaluate the accepted-main candidate commit, using the
-reviewed gate rules at that commit, **before** creating its tag or Release. A
-change to the candidate requires another evaluation. This workflow is not a
-required development-PR check; ordinary CI still tests the evaluator itself.
+The gate sees ledger entries, not transcripts: it verifies the committed oracle name and
+hash, cell architecture/hypervisor, unique transcript hash, and an ancestor revision.
+Admin review of the ledger PR and its inline transcript catches a hand-written entry that
+passes those checks (`python3 -m qualification.gate verify-evidence`, above). Run the cell
+on `main` (`--rev "$(git rev-parse HEAD)"`): `record` rejects its all-zero default and a
+squash-only revision cannot resolve. Every outcome is recorded; the latest `FAIL`,
+`BLOCKED`, or `FLAKY` blocks a former `PASS`. Commit through a normal PR with admin review.
+Without enforceable CODEOWNERS, maintainer audit is the control; see
+[`release-gate-setup.md`](release-gate-setup.md), step 3. Older transcripts need
+`--recorded-at <ISO 8601 UTC>`.
+
+The strict gate, `python3 -m qualification.gate check`, runs only by manual dispatch
+or reusable call. Each claimed cell needs a `PASS` under 90 days old, a version meeting
+its floor with `major.minor` equal to the ledger's accepted version, and no Tier-3-surface
+change; uncertainty fails closed. Before Python publication, evaluate the exact reviewed,
+accepted-main candidate; evaluate again if it changes before tag or Release.
+
+### Monthly advisory monitoring and operator action
+
+The default branch's `17 6 1 * *` schedule runs the advisory
+`python3 -m qualification.currency` reporter, not the strict gate. This draft uses a
+40-day evidence-or-waiver-expiry lookahead. Valid `blocked` or `waived` results do not
+fail it; malformed input, evaluator errors, and tooling failures do. It is not a PR/push
+required check or Bash release gate, and neither proves live qualification nor replaces
+strict candidate evaluation.
+
+@pburkholder accepted responsibility to review the Actions report monthly and keep a
+calendar backstop for missing, delayed, or disabled runs; this does not claim one exists.
+GitHub cron notices go to the schedule editor, not the team; schedules are best effort and
+public-repo inactivity can disable them. Do not claim notice, calendar entry, or live run
+without observed evidence.
+
+For each review:
+
+1. Find the latest scheduled report with `gh run list --workflow 'Tier-3 release gate'
+   --event schedule --limit 1`; record its URL, date, outcome, and summary review in the
+   approved tracking record.
+2. For a missing, delayed, disabled, or tooling-failed run, correct configuration through
+   normal review, then run `python3 -m qualification.currency` from a clean default-branch
+   checkout with full history. This replacement advisory report differs from a manually
+   dispatched strict gate, which may correctly fail for blocked evidence. Record follow-up.
+3. For `blocked`, arrange a real host run and submit transcript and ledger evidence. For
+   `waived`, review reason and expiry, then remove, replace, or renew it through review.
+4. Maintainers request quarterly live requalification without releases; this is policy,
+   not an assignment or capacity claim. Every Python candidate still needs strict exact-
+   revision evaluation before tag or Release.
 
 This is **advisory candidate-owned evaluation**, not an independent trust boundary:
 a candidate can weaken its evaluator, matrix or ledger and obtain a green run.

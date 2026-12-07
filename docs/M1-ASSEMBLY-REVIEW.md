@@ -188,11 +188,13 @@ not installing a dependency. Existing optional Python signing scaffold stays
 inactive; the stable workflow does not call it. Python fixture `rc.0` identity
 is not promoted to publishable `5.0.0-rc.N` input.
 
-**Held decisions remain:** strict manual preview publisher/source/version/bytes
-contract, publication/signing activation, administrator Tier-3 required-check
-policy, ADR numbering/status transition and evidence-ledger custody. The
-unchanged Python Tier-3 failure remains visible. No unrelated branches, default
-flip, main merge, push or PR mutations are included.
+**Historical held decisions (2026-12-03) remain recorded:** strict manual preview
+publisher/source/version/bytes contract, publication/signing activation,
+administrator Tier-3 required-check policy, ADR numbering/status transition and
+evidence-ledger custody. This historical marker preserves the recorded review
+state; it does not describe a current required-check configuration. The unchanged
+Python Tier-3 failure remains visible. No unrelated branches, default flip, main
+merge, push or PR mutations are included.
 
 Independent release review identified historical breaking commit
 `91fc86c8` as a possible source of a major release-please proposal. The stable

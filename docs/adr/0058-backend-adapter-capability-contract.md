@@ -2,7 +2,7 @@
 title: "Backend adapter capability contract"
 description: "Transport-neutral backend capabilities and conformance obligations"
 tier: 1
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 status: accepted
 date: 2026-11-01
 decision_makers: ["Bret Mogilefsky"]
@@ -178,7 +178,7 @@ or incomplete declaration is caught by the conformance vectors rather than
 silently dropping portable behavior. Error handling gains a stable
 machine-readable vocabulary that never leaks backend text as a contract.
 
-## Verification
+## Verification amendment (2026-12-07; proposed pending review)
 
 Every declared capability has a Tier-1 subprocess vector; every
 `unsupported` capability has a fail-closed vector; error mapping and path

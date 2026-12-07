@@ -4,7 +4,7 @@ description: "Qualification evidence and trust boundary for Python release readi
 tier: 1
 status: accepted
 date: 2026-11-02
-last_updated: 2026-12-03
+last_updated: 2026-12-07
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["CA-2", "CA-7", "SA-11"]
@@ -87,7 +87,7 @@ Surface changes invalidate evidence for publication, not development merges;
 the developer owns and runs the fleet after the candidate is on `main`.
 An unavailable qualified cell records blocked and holds the publication gate.
 
-A transcript is *current* while all of the following hold; otherwise it is
+A transcript is _current_ while all of the following hold; otherwise it is
 stale and the cell is blocked until regenerated:
 
 - it was recorded within the last 90 days (the quarterly re-verification
@@ -109,7 +109,7 @@ stale and the cell is blocked until regenerated:
   `qualification/matrix.py` lists the entries and `TIER3_SURFACE_EXCLUSIONS`
   lists the carve-outs, so this prose is not the authority.
 
-  The `version` command is deliberately *off* the surface. Its data assembly and
+  The `version` command is deliberately _off_ the surface. Its data assembly and
   human/JSON output live together in `py-acq/src/acq_py/version_info.py` (the
   `run_version` handler was split out of `cli.py`), so a diff confined to the
   `version` output touches only `version_info.py` and never expires a
@@ -118,11 +118,11 @@ stale and the cell is blocked until regenerated:
   commands; `test_off_surface_modules_are_not_loaded_by_cli` asserts that
   closure. The other excluded modules are `doctor.py`, `runtime.py` (reached
   only through `doctor.py`), and the deterministic test-only `_stub_*.py`
-  backends. The package `__init__.py` stays *on* the surface: it is the
+  backends. The package `__init__.py` stays _on_ the surface: it is the
   always-loaded package marker, and the release-please version bump edits
   `package.json` etc., not this file.
 
-  "No oracle asserts it" refers to the two *committed* oracles only: of
+  "No oracle asserts it" refers to the two _committed_ oracles only: of
   ADR-0062's six, the cell oracle (boot contract, credential binding and
   non-exposure, kit apply, and on msb the read-only trusted-config mount,
   `scripts/qualify-backend-cell`) and the ro-mount oracle
@@ -346,6 +346,34 @@ original PR-wide gate and base-branch rule checkout, and replaces weekly monitor
 with monthly advisory reporting; the qualification matrix,
 currency rules and evidence-review requirements are unchanged. Operating details
 are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
+
+## Amendment (2026-12-07): monthly advisory currency report
+
+**Status of this amendment:** proposed (2026-12-07), pending human content review.
+
+This proposed amendment would make the scheduled workflow produce
+a monthly report rather than failing merely because
+ordinary evidence is blocked. It reports every claimed cell as qualified, waived or
+blocked using the same evaluator as the strict gate, plus current evidence and
+ledger-waiver expiries from the report date through 40 days later, inclusive. This
+lookahead covers the next monthly review interval. Evidence follows the existing
+90-day timestamp rule; a waiver remains valid through its recorded expiry date and
+blocks on the next date.
+
+The manual and reusable workflow paths remain the strict release qualification
+check, preserving their exit status. The scheduled report exits successfully only
+after it completes: malformed ledger input exits 2, and Git or other evaluator-tool
+failures remain nonzero. It does not use blanket failure suppression. The workflow
+keeps candidate-owned advisory trust, read-only permissions, disabled credential
+persistence, and SHA-scoped concurrency unchanged.
+
+The report reuses `evaluate`, whose ordinary blocked state deliberately combines
+missing, stale, failed and non-ancestor evidence. The reporting wrapper separates
+Git command failures from that state, but cannot prove that self-reported ledger
+evidence represents a live run; that remains the reviewer and publisher control
+documented above. Monthly Actions review and a calendar backstop are the proposed
+operational ownership. See the qualification operational guide; this amendment does
+not claim that any notification delivery has been tested.
 
 ## Links / tracking
 
