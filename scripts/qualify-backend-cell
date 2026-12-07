@@ -52,10 +52,17 @@ backend). The oracle checks ``sbx secret ls --json`` first and reports BLOCKED
                             in a sandbox of its own, that this msb keeps a ``:ro``
                             volume read-only even against remount attempts. Canary
                             exit 1 with its ``RESULT FAIL`` line is FAIL; exit 0
-                            needs its ``RESULT PASS`` line; anything else, a
+                            needs exactly one well-formed ``RESULT PASS`` line;
+                            conflicting lines retain FAIL only with exit 1 and a
+                            valid ``RESULT FAIL`` line. Anything else, a
                             timeout, or no usable ``bash`` is BLOCKED. Windows
                             runs only the canary: acq does not request that mount
                             there, so its record and cell-guest checks do not apply.
+                            The cell's console output names these skipped checks
+                            and the canary. Operators post it alongside the
+                            transcript: transcript.json stores only the output
+                            hash and exit status, not these control details, so
+                            a Windows msb PASS must be read with the console output.
 
 Not covered here, because they need something an unattended run on one host
 cannot provide: swap-on-the-wire substitution (an endpoint that reports the
@@ -135,6 +142,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -574,6 +582,20 @@ def snapshot(root: Path | None) -> dict[str, bytes] | None:
         return None
 
 
+def canary_verdict(status: int | None, out: str) -> str:
+    """Accept exactly the canary's final RESULT shape, including its identity fields."""
+    lines = [x for x in out.splitlines() if x.startswith("RESULT ")]
+    pattern = r"RESULT (PASS|FAIL|BLOCKED) msb=\S+ image=\S+ host=\S+ \S+ rev=\S+ dir=.+"
+    matches = [re.fullmatch(pattern, line) for line in lines]
+    if len(matches) == 1 and matches[0] is not None:
+        return matches[0][1]
+    # Conflicting/extra lines are BLOCKED, except exit 1 with a valid FAIL line:
+    # retain that observed failure rather than soften it to an inconclusive result.
+    if status == 1 and any(match is not None and match[1] == "FAIL" for match in matches):
+        return "FAIL"
+    return "invalid or multiple" if lines else ""
+
+
 class DeadlineReached(Exception):
     """The run's time budget ran out before a step could start."""
 
@@ -768,8 +790,7 @@ class Cell:
             self.ro_mount_record_and_effect()
         status, out = self.canary(self.budget(CANARY_TIMEOUT))
         self._deadline_check(status)
-        # The verdict needs the canary's own RESULT line, not just an exit status.
-        verdict = next((x.split()[1] for x in out.splitlines() if x.startswith("RESULT ") and len(x.split()) > 1), "")
+        verdict = canary_verdict(status, out)
         if status == 1 and verdict == "FAIL":
             self.fail("ro-mount canary", "scripts/qualify-msb-ro-mount reported a write through the :ro volume")
         elif not (status == 0 and verdict == "PASS"):

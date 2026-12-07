@@ -244,8 +244,8 @@ class FakeRaw:
         raise AssertionError(f"unexpected raw call {argv}")
 
 
-CANARY_LINES = {0: "RESULT: PASS\nRESULT PASS msb=0.7.7 image=i host=h rev=r dir=d\n",
-                1: "RESULT: FAIL\nRESULT FAIL msb=0.7.7 image=i host=h rev=r dir=d\n"}
+CANARY_LINES = {0: "RESULT: PASS\nRESULT PASS msb=0.7.7 image=i host=Linux x86_64 rev=r dir=d\n",
+                1: "RESULT: FAIL\nRESULT FAIL msb=0.7.7 image=i host=Linux x86_64 rev=r dir=d\n"}
 
 
 def cell(tmp_path, backend="msb", canary=0, deadline=None, windows=False, **knobs):
@@ -372,6 +372,43 @@ def test_only_canary_exit_1_with_its_result_fail_line_is_a_failure(tmp_path, sta
     c, _fake, _raw = cell(tmp_path, "msb", status)
     assert c.run() == 2
     assert c.failures == [] and c.blocked == ["ro-mount canary"]
+
+
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("status,out,exit_code", [
+    (0, CANARY_LINES[0] + CANARY_LINES[1], 2),
+    (0, CANARY_LINES[1] + CANARY_LINES[0], 2),
+    (0, CANARY_LINES[0] + CANARY_LINES[0], 2),
+    (0, "RESULT PASS extra\n", 2),
+    (0, CANARY_LINES[0] + "RESULT PASS extra\n", 2),
+    (0, "RESULT PASS msb=x image=i host=Linux x86_64 rev=r\n", 2),
+    (0, "RESULT PASS msb= image=i host=Linux x86_64 rev=r dir=d\n", 2),
+    (0, "RESULT MAYBE msb=x image=i host=Linux x86_64 rev=r dir=d\n", 2),
+    (1, "RESULT FAIL extra\n", 2),
+    (1, CANARY_LINES[0] + CANARY_LINES[1], 1),
+    (1, CANARY_LINES[1] + CANARY_LINES[0], 1),
+    (1, "RESULT PASS extra\n" + CANARY_LINES[1], 1),
+    (1, CANARY_LINES[1], 1),
+    (0, CANARY_LINES[0].replace("host=Linux x86_64", "host=MINGW64_NT-10.0 x86_64")
+        .replace("dir=d", "dir=C:/Users/Test User/evidence"), 0),
+])
+def test_canary_requires_one_well_formed_result_unless_exit_1_confirms_a_failure(
+        tmp_path, windows, status, out, exit_code):
+    c, _fake, _raw = cell(tmp_path, canary=(status, out), windows=windows)
+    assert c.run() == exit_code
+    assert c.failures == (["ro-mount canary"] if exit_code == 1 else [])
+    assert c.blocked == (["ro-mount canary"] if exit_code == 2 else [])
+
+
+def test_windows_qualification_docs_require_console_output_alongside_the_transcript():
+    for name in ("docs/howto/qualification.md",
+                 "docs/adr/0066-windows-defaults-to-the-python-implementation.md"):
+        text = (REPO_ROOT / name).read_text()
+        assert "console output" in text
+        assert "alongside the transcript" in text
+        assert "`transcript.json` records only the output hash and exit status" in text
+        assert "The transcript names the canary" not in text
+    assert "a Windows msb PASS must be read with the console output" in qbc.__doc__
 
 
 def test_an_unreadable_pid1_environment_is_a_reported_gap(tmp_path, capsys):

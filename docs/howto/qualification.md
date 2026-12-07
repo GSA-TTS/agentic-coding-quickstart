@@ -193,7 +193,11 @@ the `ro_host_config` record check and `ro_effect` guest/host-directory check bec
 there is no acq-requested mount to inspect. Instead it runs the same committed
 canary and reports its real result: PASS qualifies **msb's `:ro` host enforcement**,
 not acq's mount request; FAIL fails the cell; no conclusion or inability to run
-blocks it with the reason. The transcript names the canary and both skipped checks.
+blocks it with the reason. The cell's console output names the canary and both
+skipped checks; the operator posts that output alongside the transcript.
+`transcript.json` records only the output hash and exit status for the observed
+output, not control names or skipped checks. A Windows msb cell PASS must therefore
+be read together with its console output.
 This does not change acq's Windows platform gate or waive other controls.
 
 Outside Windows it also checks that acq's sandbox record declares the mount
@@ -201,8 +205,10 @@ Outside Windows it also checks that acq's sandbox record declares the mount
 committed canary. The canary shows,
 in a sandbox of its own, that this msb keeps a `:ro` volume read-only even when the
 guest tries to remount it read-write; the cell oracle does not attempt a remount in its
-own guest. Canary exit `1` together with its `RESULT FAIL` line fails the cell; exit
-`0` counts only with its `RESULT PASS` line; anything else, a timeout, or no usable
+own guest. Canary exit `1` together with a valid `RESULT FAIL` line fails the cell;
+exit `0` counts only with exactly one syntactically valid `RESULT PASS` line.
+Extra or malformed result lines block the cell, except that exit `1` with a valid
+FAIL line retains FAIL even with conflicting lines. Anything else, a timeout, or no usable
 `bash` makes it `BLOCKED`. The canary's sandbox is given this run's nonce name
 (`acq-qual-ro-<nonce>`, via `QUALIFY_SANDBOX_NAME`), and teardown removes it too, in
 case the canary was stopped before its own cleanup ran. On Windows the WSL launcher (`System32\bash.exe`,

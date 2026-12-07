@@ -238,6 +238,10 @@ The historical gate-3 entry above remains a record of the earlier exception.
 acq still does not request the trusted-config mount on Windows, so the cell skips
 only its `ro_host_config` record check and `ro_effect` guest/host-directory check
 there. Other platforms retain both checks. This bounded qualification decision
+requires reading a Windows msb cell PASS with the cell's console output, which
+the operator posts alongside the transcript and which names the canary and both
+skipped checks. `transcript.json` records only the output hash and exit status
+for the observed output, not these control details. This amendment
 does not change acq's platform gate or establish complete Windows control parity;
 see [the qualification guide](../howto/qualification.md#oracle-1--read-only-trusted-config-mount).
 
