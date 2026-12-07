@@ -3361,7 +3361,7 @@ _acq_cli_kits_path_searchable() {
 }
 
 _acq_cli_kits_load_strict() {
-  local file content line val extras="" selected=()
+  local file content line val extras="" selected=() local_kits=()
   file=$(_acq_cli_kits_file "${1:-}" "${2:-}") || return 1
   _acq_cli_kits_path_searchable "$file" || return 1
   [ -e "$file" ] || [ -L "$file" ] || return 0
@@ -3369,7 +3369,7 @@ _acq_cli_kits_load_strict() {
   content=$(cat -- "$file" 2>/dev/null) || return 1
   while IFS= read -r line; do
     case "$line" in
-      kit=* | extra=*)
+      kit=* | extra=* | local=*)
         val="${line#*=}"
         case "$val" in
           "" | git+http* | /* | [A-Za-z]:/* | [A-Za-z]:\\*) ;;
@@ -3378,12 +3378,14 @@ _acq_cli_kits_load_strict() {
         kit_ref_shape_check "$val" 'recorded kit' 2>/dev/null || return 1
         case "$line" in
           kit=*) selected+=("$val") ;;
+          local=*) local_kits+=("$val") ;;
           extra=*) [ -z "$val" ] || extras="${extras:+$extras }$val" ;;
         esac
         ;;
     esac
   done <<< "$content"
   ACQ_CLI_KITS=( ${selected[@]+"${selected[@]}"} )
+  ACQ_LOCAL_KITS=( ${local_kits[@]+"${local_kits[@]}"} )
   ACQ_EXTRA_KITS="$extras"
   return 0
 }

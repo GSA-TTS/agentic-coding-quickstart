@@ -3,12 +3,24 @@ load helper
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+@test "MSB Python launcher rejects the Bash-only restart option" {
+  run bash -c 'ACQ_IMPL=python "$1" --backend msb secret set boxA usai --restart' _ "$ACQ"
+  assert_failure 2
+  assert_output --partial 'usage:'
+}
+
+@test "secret usage advertises the restart recovery as Bash-only with ACQ_IMPL=bash" {
+  run "$ACQ" secret --help
+  assert_output --partial 'ACQ_IMPL=bash acq --backend msb secret set SANDBOX SERVICE --restart'
+  refute_output --regexp '^  acq --backend msb secret set SANDBOX SERVICE --restart'
+}
+
 @test "MSB rejected update fails visibly while preserving the stored key" {
   printf 'boxA\nboxB\n' > "$STUBDIR/.msb_sandbox_list"
   run bash -c 'printf "synthetic-key\n" | STUB_MSB_MODIFY_FAIL=boxA ACQ_BACKEND=msb "$1" secret set -g usai' _ "$ACQ"
   assert_failure
   assert_output --partial "failed to apply 'usai' to 'boxA'"
-  assert_output --partial 'secret set boxA usai --restart'
+  assert_output --partial 'Bash-only recovery: ACQ_IMPL=bash acq --backend msb secret set boxA usai --restart'
   refute_output --partial 'synthetic-key'
   assert [ -s "$STUBDIR/secrets/acq.usai" ]
   assert_regex "$(cat "$CALLS")" 'msb modify boxB --secret USAI_API_KEY@api.gsa.usai.gov'

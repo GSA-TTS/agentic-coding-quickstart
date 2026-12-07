@@ -4,7 +4,7 @@ description: "Separate credential storage from active sandbox injection and prev
 status: proposed
 tier: 2
 date: 2026-11-17
-last_updated: 2026-11-30
+last_updated: 2026-12-07
 decision_makers: ["Bret Mogilefsky"]
 category: security
 nist_controls: ["IA-5", "CM-3", "SI-17"]
@@ -42,7 +42,9 @@ but fail the command if any target rejects application. Report safe sandbox and
 service context rather than forwarding untrusted backend output.
 
 For MSB, `acq secret set SANDBOX SERVICE --restart` explicitly permits restarting
-that sandbox. Supply its other credentials from the existing host-side binding
+that sandbox. This recovery exists only in the Bash implementation, so the command
+is written `ACQ_IMPL=bash acq --backend msb secret set SANDBOX SERVICE --restart`
+wherever it is advertised. Supply its other credentials from the existing host-side binding
 resolver in a subshell. Do not support global restart. See ADR-0012 for the
 backend-neutral rotation seam.
 

@@ -18,6 +18,7 @@ selection_restart_probe() {
       directory) mkdir "$record" ;;
       dangling) ln -s absent "$record" ;;
       missing) : ;;
+      empty) : > "$record"; ACQ_LOCAL_KITS=("$2/selection-kit") ;;
       relative) printf "%s=private-relative-selection\n" "$4" > "$record" ;;
       remote) printf "%s=git+https://example.invalid/kit.git?private-selection\n" "$4" > "$record" ;;
       *) printf "%s=%s/selection-kit\n" "$4" "$2" > "$record" ;;
@@ -70,6 +71,37 @@ assert_selection_failure() {
   done
 }
 
+@test "MSB secret restart restores a persisted local kit through selection and apply" {
+  selection_restart_probe valid local
+  assert_success
+  assert_output --partial 'restored extra configuration'
+  assert_output --partial 'Applied to 1 sandbox(es)'
+}
+
+@test "MSB secret restart clears ambient local kits for an empty record" {
+  selection_restart_probe empty
+  assert_success
+  assert_output --partial 'Applied to 1 sandbox(es)'
+  refute_output --partial 'restored extra configuration'
+}
+
+@test "strict selection commits local kits atomically and clears them for an empty record" {
+  run bash -c '
+    . "$1/acq.backends/common.sh"
+    export ACQ_STATE_DIR="$2/state"
+    record=$(_acq_cli_kits_file msb box)
+    mkdir -p "$(dirname "$record")"
+    ACQ_LOCAL_KITS=(ambient)
+    printf "local=%s/selection-kit\nlocal=relative-ref\n" "$2" > "$record"
+    if _acq_cli_kits_load_strict msb box; then exit 8; fi
+    [ "${ACQ_LOCAL_KITS[0]}" = ambient ] || exit 9
+    : > "$record"
+    _acq_cli_kits_load_strict msb box || exit 10
+    [ "${#ACQ_LOCAL_KITS[@]}" = 0 ]
+  ' _ "$REPO_ROOT" "$STUBDIR"
+  assert_success
+}
+
 @test "MSB secret restart fails on an unreadable selection record" {
   [ "$(id -u)" -ne 0 ] || skip "root bypasses unreadable record permissions"
   selection_restart_probe unreadable
@@ -99,7 +131,7 @@ assert_selection_failure() {
 
 @test "MSB secret restart fails on rejected recorded relative refs" {
   local role
-  for role in kit extra; do
+  for role in kit extra local; do
     selection_restart_probe relative "$role"
     assert_selection_failure
   done
@@ -107,7 +139,7 @@ assert_selection_failure() {
 
 @test "MSB secret restart fails on rejected recorded remote refs" {
   local role
-  for role in kit extra; do
+  for role in kit extra local; do
     selection_restart_probe remote "$role"
     assert_selection_failure
   done

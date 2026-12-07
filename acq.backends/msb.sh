@@ -7361,7 +7361,7 @@ _acq_msb_secret_refeed() {
     else
       failed=$((failed + 1))
       echo "acq(msb): secret stored, but failed to apply '$service' to '$sb'." >&2
-      echo "     If MSB requires a restart, run: acq --backend msb secret set $sb $service --restart" >&2
+      echo "     If MSB requires a restart, use Bash-only recovery: ACQ_IMPL=bash acq --backend msb secret set $sb $service --restart" >&2
       echo '     Restart interrupts running processes; no sandbox is recreated.' >&2
     fi
   done <<EOF

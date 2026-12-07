@@ -70,10 +70,11 @@ acq exec SANDBOX -- sh -c \
 ```
 
 Presence alone does not prove the key is valid or the binding is active. For a
-failed application, explicitly permit a named sandbox to restart:
+failed application, explicitly permit a named sandbox to restart using this
+Bash-only recovery (override Python selection with `ACQ_IMPL=bash`):
 
 ```bash
-acq --backend msb secret set SANDBOX usai --restart
+ACQ_IMPL=bash acq --backend msb secret set SANDBOX usai --restart
 ```
 
 Enter the new key at the prompt. This supplies other acq-managed credentials for
