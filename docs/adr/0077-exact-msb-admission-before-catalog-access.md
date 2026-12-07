@@ -58,9 +58,22 @@ Untested versions fail closed with `msb --version` as a non-catalog diagnostic.
 There is no automatic downgrade of a migrated home. Stop all writers and take a
 consistent backup of the MSB home before the first catalog-opening command with
 0.8.4. Recovery means restoring a consistent pre-upgrade backup with its matching
-binary, or using the migrating binary's upstream-supported recovery. macOS may
-require guided `msb self repair --sandbox NAME`; old-layout VMs across homes may
-need stopping. Linux and Windows migration occurs on the next stopped start.
+binary, or using the migrating binary's upstream-supported recovery.
+
+Observed on macOS arm64 (a rehearsal with the verified 0.7.7 and 0.8.4 release
+bundles in a throwaway home): the first catalog-opening 0.8.4 command migrates
+the home (29 to 33 migrations) and keeps the sandbox, but `msb start` on a
+sandbox created by 0.7.7 then refuses with "macOS legacy storage requires
+explicit maintenance recovery". Recovery is an interactive
+`msb self repair --sandbox NAME` that confirms twice (proceed, and that every VM
+and legacy writer is stopped), estimates 4 GiB for one small sandbox, and leaves
+the sandbox stopped; a later `msb start` then works and guest data written under
+0.7.7 is intact. `--format json` is refused for this repair. A sandbox created
+on 0.8.4 needs none of this. Restoring the pre-upgrade backup with its matching
+0.7.7 binary also worked, and `msb self downgrade 0.7.7` driven by 0.8.4
+succeeded in that home. Linux and Windows layouts, several sandboxes at once,
+and a running sibling VM are not observed: those remain unverified, and Linux
+and Windows migration is expected on the next stopped start.
 
 The separate Homebrew formula must carry the same version and three platform
 digests before coordinated distribution. Moving the pin later cannot roll back

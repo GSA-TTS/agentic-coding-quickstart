@@ -2620,9 +2620,12 @@ state.
 
 **If a 0.7.0-0.7.2 msb has already touched your sandbox state, move FORWARD.**
 The historical defect was fixed in 0.7.3. The current target is exact 0.8.4,
-which crosses later catalog migrations; native behavior is unverified. Stop all
-writers and take a consistent MSB-home backup before first catalog access.
-Do not assume that forward migration rewrites nothing:
+which crosses later catalog migrations. Stop all writers and take a consistent
+MSB-home backup before first catalog access. Do not assume that forward
+migration rewrites nothing. On macOS an existing sandbox then needs an
+interactive `msb self repair --sandbox NAME` (two confirmations, all VMs stopped
+in every home, about 4 GiB estimated for one small sandbox) before `msb start`
+works; observed on one macOS arm64 host, other layouts unverified:
 
 ```bash
 ./scripts/verify-msb-pin --install # exact target; stop writers and back up first
