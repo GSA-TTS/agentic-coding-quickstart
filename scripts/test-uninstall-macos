@@ -404,25 +404,34 @@ stage_npm_removal() {
     STAGE_NOTEX='Node/npm unavailable; isolated npm stage not run'; return 0
   fi
   npm_prepare || { fail_note 'isolated npm pack/install failed'; set_wenv "$WORK/shims:$BASE_PATH"; return 0; }
-  local unrelated before_node before_npm
+  local unrelated before_node before_npm launcher=$NPM_PREFIX/bin/acq
   unrelated=$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")
   before_node=$("$NODE" --version); before_npm=$("${NENV[@]}" "$NPM" --version)
   check 'packed ACQ package not installed' test -f "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart/package.json"
+  # Establish that the installed launcher belongs to this isolated package before removal.
+  if ! [ -L "$launcher" ] || ! [ -x "$launcher" ] || ! python3 -c \
+    'import os,sys; sys.exit(os.path.realpath(sys.argv[1]) != os.path.realpath(sys.argv[2]))' \
+    "$launcher" "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart/acq"; then
+    fail_note 'npm launcher ownership not established'
+    set_wenv "$WORK/shims:$BASE_PATH"; return 0
+  fi
   wiz_pipe npm-removal --yes
   check 'npm removal failed' test "$WZ_RC" = 0
   expect_out 'npm package: @gsa-tts/agentic-coding-quickstart' "$WZ_OUT"
   check 'npm package remains' path_missing "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart"
+  check 'npm launcher remains' path_missing "$launcher"
   check 'unrelated global package changed' test "$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")" = "$unrelated"
   check 'Node changed' test "$("$NODE" --version)" = "$before_node"
   check 'npm changed' test "$("${NENV[@]}" "$NPM" --version)" = "$before_npm"
   set_wenv "$WORK/shims:$BASE_PATH"
-  STAGE_DETAIL='Subject checkout packed tarball, isolated global prefix/cache/config, --ignore-scripts; ACQ removed, Node/npm and unrelated package preserved. Does not qualify published-package install/postinstall.'
+  STAGE_DETAIL='Subject checkout packed tarball, isolated global prefix/cache/config, --ignore-scripts; ACQ package and owned launcher removed, Node/npm and unrelated package preserved. Does not qualify published-package install/postinstall.'
 }
 
 stage_sbx_installed_refusal() {
   local before
   seed_files 0 && keychain_add_items || return 1
   before=$(seeded_manifest)
+  BEFORE_PROTECTED=$(protected_manifest)
   mkdir -p "$WORK/sbx-shim" || return 1
   cat > "$WORK/sbx-shim/sbx" <<'SHIM'
 #!/bin/sh
@@ -438,10 +447,10 @@ SHIM
   check 'installed SBX was not refused' test "$WZ_RC" != 0
   expect_out 'SBX is installed' "$WZ_ERR"
   check 'SBX refusal changed files' test "$(seeded_manifest)" = "$before"
+  check 'SBX refusal changed protected files' test "$(protected_manifest)" = "$BEFORE_PROTECTED"
   check 'SBX refusal removed credential' test "$(kc_status)" = 0
   check 'wizard invoked SBX' test "$(cat "$FAKE_HOME/sbx-shim-called")" = "$calls"
   set_wenv "$WORK/shims:$BASE_PATH"
-  BEFORE_PROTECTED=$(protected_manifest)
   wiz_pipe sbx-absent-retry --yes
   check 'retry without shim failed' test "$WZ_RC" = 0
   assert_removed sbx-absent-retry
