@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "github.com/GSA-TTS/agentic-coding-patterns",
-  "ref": "bdb88c52edded742a1acc4397f2d08c0630befbc",
+  "ref": "54c27bbfdbb4c5fc1c931aaaff0b589353430b27",
   "directory": "integrations/isolation/acq-kits",
   "kits": {
     "zscaler-ca-certificate": {

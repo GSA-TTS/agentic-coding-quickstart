@@ -36,9 +36,9 @@ PATTERNS_KIT_REPO="git+https://github.com/GSA-TTS/agentic-coding-patterns.git"
 # the bundle-version anchor recorded in a sandbox's host-side provenance record
 # (see ACQ_BUILTIN_BUNDLE below + the provenance helpers) so acq can tell a
 # stale sandbox from a current one.
-# agentic-coding-patterns v2.1.0 release SHA. It supplies the versioned
+# agentic-coding-patterns v2.2.0 release SHA. It supplies the versioned
 # provider-input schemas and validator consumed below.
-PATTERNS_KIT_REF="bdb88c52edded742a1acc4397f2d08c0630befbc"
+PATTERNS_KIT_REF="54c27bbfdbb4c5fc1c931aaaff0b589353430b27"
 PATTERNS_KIT_DIR="integrations/isolation/acq-kits"
 
 USAI_PROVIDER_KIT_NAME="usai-provider"

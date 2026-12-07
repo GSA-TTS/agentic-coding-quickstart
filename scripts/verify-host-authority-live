@@ -103,7 +103,7 @@ msb-exit-code|msb|msb exec passes a guest exit code of 2 through unchanged
 msb-ro-kit-heal|msb|readonly kit file on heal after acq restart (stop + msb start)
 msb-forged-markers|msb|forged legacy guest markers change no session behavior
 msb-install-gate|msb|deleting host install keys makes the heal re-run the install command
-msb-ro-oci|msb|readonly files of the shipped oci-engine kit (Patterns v2.1.0) on create
+msb-ro-oci|msb|readonly files of the shipped oci-engine kit (Patterns v2.2.0) on create
 sbx-baseline|sbx|create a throwaway sandbox and read the host builtin-kits record
 sbx-forged-heal|sbx|forged-probe heal: removed guest files are not re-applied
 sbx-record-change|sbx|altering the host builtin-kits record triggers kit add
