@@ -65,6 +65,7 @@ def readiness_backend(tmp_path, monkeypatch):
     catalog.write_text("stopped")
     log = tmp_path / "calls.jsonl"
     monkeypatch.setenv("ACQ_MSB_BIN", shlex.join([sys.executable, str(script)]))
+    monkeypatch.setenv("ACQ_TEST_SYNTHETIC_CLI_SESSION", "1")
     monkeypatch.setenv("READINESS_CATALOG", str(catalog))
     monkeypatch.setenv("READINESS_LOG", str(log))
     monkeypatch.setenv("ACQ_STATE_DIR", str(tmp_path / "state"))

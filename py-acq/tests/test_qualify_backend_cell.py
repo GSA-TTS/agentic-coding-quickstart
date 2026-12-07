@@ -562,7 +562,8 @@ def test_the_script_leaves_the_callers_acq_state_alone_and_a_stub_cannot_pass(tm
         table.write_text(json.dumps(
             [{"scope": "global", "env": "USAI_API_KEY", "placeholder": "sbx-cs-usai", "targets": ["api.gsa.usai.gov"]}]
         ), encoding="utf-8")
-    proc = subprocess.run([sys.executable, str(ORACLE_PATH), "--backend", backend], env=env,
+    driver = Path(__file__).parent / "subprocess_fixture" / "qualify_stub.py"
+    proc = subprocess.run([sys.executable, str(driver), str(ORACLE_PATH), "--backend", backend], env=env,
                           capture_output=True, text=True, timeout=300, cwd=tmp_path)
 
     # The stub echoes a command instead of running it in a guest: never a pass.
