@@ -99,8 +99,17 @@ one intended version active.
 
 If a 0.7.0-0.7.2 `msb` has already touched your sandbox state, do **not** just
 swap the binary — the catalog was migrated. Stop writers and take a consistent
-backup before installing exact 0.8.4; native migration behavior is unverified.
-Do not use floating latest as exact recovery. See §43 of
+backup before installing exact 0.8.4. Do not use floating latest as exact
+recovery.
+
+**Upgrading existing sandboxes to 0.8.4 on macOS.** After 0.8.4 opens a home
+created by 0.7.x, `msb start` on an existing sandbox is refused until you run
+`msb self repair --sandbox NAME` in an interactive terminal (it asks you to
+confirm twice, including that every VM in every msb home is stopped, and needs
+free disk space, about 4 GiB was estimated for one small sandbox), then start the
+sandbox again. New sandboxes do not need this. To undo the upgrade instead,
+restore the backup you took and use the 0.7.x binary that wrote it. Observed on
+one macOS arm64 host; Linux and Windows layouts are unverified. See §43 of
 [`KNOWN_FAILURE_MODES.md`](../KNOWN_FAILURE_MODES.md) for every symptom and
 recovery, including the wedge a mis-ordered `msb self downgrade` leaves behind.
 
