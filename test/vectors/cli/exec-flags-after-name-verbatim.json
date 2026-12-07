@@ -6,7 +6,7 @@
   "backend": null,
   "platform": "any",
   "invoke": {
-    "argv": ["{acq}", "--backend", "msb", "exec", "box", "grep", "--backend", "sbx", "--json", "file"],
+    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\", \"msb\", \"exec\", \"box\", \"grep\", \"--backend\", \"sbx\", \"--json\", \"file\"]", "{acq}"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
       "ACQ_MSB_VERSION": "0.7.7",

@@ -6,24 +6,7 @@
   "backend": null,
   "platform": "any",
   "invoke": {
-    "argv": [
-      "{acq}",
-      "--backend",
-      "msb",
-      "--json",
-      "run",
-      "claude",
-      ".",
-      "--name",
-      "forms-box",
-      "--no-provider-kits",
-      "--",
-      "--json",
-      "a b",
-      "a'b",
-      "$(echo literal)",
-      ""
-    ],
+    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\", \"msb\", \"--json\", \"run\", \"claude\", \".\", \"--name\", \"forms-box\", \"--no-provider-kits\", \"--\", \"--json\", \"a b\", \"a'b\", \"$(echo literal)\", \"\"]", "{acq}"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
       "ACQ_MSB_VERSION": "0.7.7",
