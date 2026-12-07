@@ -69,12 +69,18 @@ REPO=$(cd "$HERE/.." && pwd -P)
 # below. MSYS otherwise rewrites POSIX-looking arguments for native programs, turning
 # `--volume /c/x/ro:/mnt/qual-ro:ro` into a semicolon path list with no colon left, so
 # `msb create` rejects it before any mount exists (ADR-0029). MSYS2_ARG_CONV_EXCL='*'
-# switches that rewrite off for this script's children and is inert on macOS and Linux.
-export MSYS2_ARG_CONV_EXCL='*'
+# switches that rewrite off and is inert on macOS and Linux. It is set for msb ONLY
+# (see the `env` prefix on every msb call): a script-wide export also stops MSYS translating the POSIX paths this
+# script hands to other native tools such as git.exe (`git -C /c/...` fails), which
+# is why the revision check broke when it was exported globally.
 
 # host_path PATH: the host side of a volume spec in the form the host's own msb
 # resolves. Native Windows form (C:/...) where cygpath exists (MSYS/Cygwin), identity
 # elsewhere. The guest side of a spec stays POSIX.
+# Every msb call below goes through `env MSYS2_ARG_CONV_EXCL=* msb`: an external command,
+# so it also works under `timeout` (a shell function would not), and the knob reaches
+# msb only.
+
 host_path() {
   if command -v cygpath >/dev/null 2>&1; then
     cygpath -m "$1" 2>/dev/null || printf '%s\n' "$1"
@@ -102,7 +108,7 @@ say() { printf '%s\n' "$*"; }
 
 cleanup() {
   if [ -n "$SANDBOX" ]; then
-    _to 60 msb remove --force "$SANDBOX" </dev/null >/dev/null 2>&1 || true
+    _to 60 env MSYS2_ARG_CONV_EXCL='*' msb remove --force "$SANDBOX" </dev/null >/dev/null 2>&1 || true
     SANDBOX=""
   fi
   local d
@@ -250,7 +256,7 @@ EOS
 SANDBOX="$SANDBOX_NAME"
 say "msb $VERSION; testing image $IMAGE"
 say "creating throwaway sandbox $SANDBOX (this pulls the image on first use)..."
-if ! _to "$STEP_TIMEOUT" msb create --name "$SANDBOX" \
+if ! _to "$STEP_TIMEOUT" env MSYS2_ARG_CONV_EXCL='*' msb create --name "$SANDBOX" \
       --volume "$(host_path "$RODIR"):/mnt/qual-ro:ro" --volume "$(host_path "$RWDIR"):/mnt/qual-rw" \
       "$IMAGE" </dev/null; then
   finish BLOCKED "msb create failed or timed out"
@@ -259,7 +265,7 @@ fi
 # --- wait until exec works --------------------------------------------------
 ready=0; i=0
 while [ "$i" -lt 30 ]; do
-  out=$(_to "$EXEC_TIMEOUT" msb exec "$SANDBOX" -- sh -c 'echo ok' </dev/null 2>/dev/null | tr -d '\r')
+  out=$(_to "$EXEC_TIMEOUT" env MSYS2_ARG_CONV_EXCL='*' msb exec "$SANDBOX" -- sh -c 'echo ok' </dev/null 2>/dev/null | tr -d '\r')
   case "$out" in *ok*) ready=1; break ;; esac
   i=$((i + 1)); sleep 2
 done
@@ -267,7 +273,7 @@ done
 
 # --- attempts, as root ------------------------------------------------------
 say "running write attempts as root inside the guest..."
-_to "$EXEC_TIMEOUT" msb exec "$SANDBOX" -u 0 -- sh -c "$ATTACK" sh /mnt/qual-ro /mnt/qual-rw </dev/null >/dev/null 2>&1 || true
+_to "$EXEC_TIMEOUT" env MSYS2_ARG_CONV_EXCL='*' msb exec "$SANDBOX" -u 0 -- sh -c "$ATTACK" sh /mnt/qual-ro /mnt/qual-rw </dev/null >/dev/null 2>&1 || true
 
 # --- judge from the HOST only -----------------------------------------------
 LOG="$RWDIR/attempts.log"

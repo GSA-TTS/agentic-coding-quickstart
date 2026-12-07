@@ -468,6 +468,27 @@ CYG
   assert_output 1
 }
 
+@test "canary: the MSYS knob reaches msb only, not the script's own git call (EXPECT_SHA keeps working on Windows)" {
+  _plant_canary_msb
+  # A stand-in git that fails the way a native git.exe does under MSYS when argument
+  # conversion is off (it cannot resolve a POSIX `-C` path): exit 128 if the knob is set.
+  mkdir -p "$STUBDIR/git-bin"
+  cat >"$STUBDIR/git-bin/git" <<'GIT'
+#!/usr/bin/env bash
+if [ -n "${MSYS2_ARG_CONV_EXCL:-}" ]; then echo "fatal: cannot change to '$2'" >&2; exit 128; fi
+case "$*" in *"rev-parse HEAD"*) echo abcdef0123456789abcdef0123456789abcdef01; exit 0 ;; esac
+exit 0
+GIT
+  chmod +x "$STUBDIR/git-bin/git"
+  run env STUB_RO_ENFORCED=1 STUB_MSB_VERSION=0.7.7 EXPECT_SHA=abcdef01 \
+    PATH="$STUBDIR/git-bin:$STUBDIR/canary-bin:$PATH" STUBDIR="$STUBDIR" \
+    ACQ_QUALIFY_OUT_DIR="$STUBDIR/qout" STEP_TIMEOUT=20 EXEC_TIMEOUT=20 \
+    bash "$REPO_ROOT/scripts/qualify-msb-ro-mount"
+  assert_success
+  assert_output --partial "RESULT PASS"
+  assert_output --partial "rev=abcdef0123456789abcdef0123456789abcdef01"
+}
+
 @test "canary: without cygpath the host side of the volume spec is unchanged (macOS and Linux)" {
   _plant_canary_msb
   python3 - "$STUBDIR/canary-bin/msb" <<'PY'
