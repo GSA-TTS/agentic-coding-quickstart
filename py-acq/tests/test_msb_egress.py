@@ -42,6 +42,9 @@ def _env(monkeypatch, tmp_path, *, catalog=None):
     monkeypatch.setenv("ACQ_SBX_INSTALLED", "0")
     monkeypatch.setenv("ACQ_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("MSB_HOME", str(tmp_path / "msb-home"))
+    from fresh_fixture import fresh_fixture
+
+    fresh_fixture(monkeypatch, tmp_path)
     for name in ("ACQ_BACKEND", "ACQ_MSB_STUB_CATALOG", "ACQ_IMAGE", "ACQ_MSB_IMAGE", "ACQ_MSB_STUB_FAIL", *_EGRESS_ENV):
         monkeypatch.delenv(name, raising=False)
     if catalog is not None:
@@ -248,7 +251,7 @@ def test_unknown_provider_kit_is_refused(monkeypatch, tmp_path, capsys, calls):
     _env(monkeypatch, tmp_path)
     monkeypatch.setenv("ACQ_PROVIDER_KITS", "someone-elses-provider")
     # Outside the bundle, and no kit directory of that name exists: refused.
-    _assert_refused_before_create(*_create(capsys, tmp_path), calls)
+    _assert_refused_before_create(*_create(capsys, tmp_path, agent="shell"), calls)
 
 
 def test_stale_kit_allowlist_is_refused(monkeypatch, tmp_path, capsys, calls):
@@ -259,7 +262,7 @@ def test_stale_kit_allowlist_is_refused(monkeypatch, tmp_path, capsys, calls):
 
 def test_recreate_refuses_before_removing_the_old_sandbox(monkeypatch, tmp_path, capsys, calls):
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
-    record = {"schema": 1, "name": "sec", "backend": "msb", "agent": "opencode", "workspace": "/w", "ro_host_config": True}
+    record = {"schema": 1, "name": "sec", "backend": "msb", "agent": "shell", "workspace": "/w", "ro_host_config": True}
     path = state.record_path("msb", "sec")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(record), encoding="utf-8")

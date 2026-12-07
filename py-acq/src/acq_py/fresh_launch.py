@@ -430,6 +430,21 @@ def _session_instance(name: str) -> str:
     held = msb.held_read(name).instance
     if held is not None:
         return held
+    return _native_session_instance(name)
+
+
+def session_instance_matches(name: str, expected: str) -> bool:
+    """A legacy record may acquire a held token during readiness, not a new VM.
+
+    Preserve its original native creation identity through that promotion. A
+    held-token snapshot still requires exact equality, including replacement.
+    """
+    if expected.startswith("native:"):
+        return _native_session_instance(name) == expected
+    return _session_instance(name) == expected
+
+
+def _native_session_instance(name: str) -> str:
     # Old host records need not be rewritten merely to open a legacy session.
     # Native creation identity supplies the replacement guard when the acq-held
     # token is absent. Read under the same lifecycle lock as selection/cleanup.

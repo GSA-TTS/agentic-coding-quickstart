@@ -306,6 +306,9 @@ def test_an_explicit_name_outside_the_charset_is_refused(monkeypatch, tmp_path, 
 
 def test_an_explicit_name_is_checked_against_the_charset_only(monkeypatch, tmp_path, capsys):
     _msb_env(monkeypatch, tmp_path)
+    from fresh_fixture import fresh_fixture
+
+    fresh_fixture(monkeypatch, tmp_path)
     # A workspace beside the state tree: one that contains it is refused.
     (tmp_path / "ws").mkdir()
     monkeypatch.chdir(tmp_path / "ws")

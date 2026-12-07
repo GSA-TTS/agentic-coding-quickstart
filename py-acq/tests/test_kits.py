@@ -766,6 +766,9 @@ def test_run_opencode_selects_devenv_and_applies_kit(monkeypatch, tmp_path, caps
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)
+    from fresh_fixture import fresh_fixture
+
+    fresh_fixture(monkeypatch, tmp_path)
 
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box", "--json")
     assert rc == 0
@@ -856,7 +859,7 @@ def test_run_kit_unverifiable_substrate_fails_closed(monkeypatch, tmp_path, caps
 
     rc, doc = _invoke(
         capsys,
-        "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box",
+        "--backend", "msb", "run", "shell", str(ws), "--name", "oc-box", "--kit", "opencode",
         "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json",
     )
     assert rc == 1
@@ -878,7 +881,7 @@ def test_run_kit_unaddressable_substrate_fails_closed(monkeypatch, tmp_path, cap
 
     rc, doc = _invoke(
         capsys,
-        "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box",
+        "--backend", "msb", "run", "shell", str(ws), "--name", "oc-box", "--kit", "opencode",
         "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json",
     )
     assert rc == 1
@@ -901,7 +904,7 @@ def test_run_kit_addressable_substrate_is_provisioned(monkeypatch, tmp_path, cap
 
     rc, doc = _invoke(
         capsys,
-        "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box",
+        "--backend", "msb", "run", "shell", str(ws), "--name", "oc-box", "--kit", "opencode",
         "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json",
     )
     assert rc == 0
@@ -930,7 +933,7 @@ def test_run_kit_substrate_ok_no_provision(monkeypatch, tmp_path, capsys):
 
     rc, doc = _invoke(
         capsys,
-        "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box",
+        "--backend", "msb", "run", "shell", str(ws), "--name", "oc-box", "--kit", "opencode",
         "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json",
     )
     assert rc == 0
@@ -946,7 +949,7 @@ def test_run_unbundled_kit_ref_is_refused(monkeypatch, tmp_path, capsys):
     ws.mkdir()
     _env(monkeypatch, tmp_path)
 
-    rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box", "--kit", "team-kit", "--json")
+    rc, doc = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "oc-box", "--kit", "team-kit", "--json")
     assert rc == 1
     assert doc["error"]["code"] == "validation_failed"
     assert state.record_read("msb", "oc-box") is None
@@ -974,16 +977,21 @@ def test_launch_uses_recorded_entrypoint(monkeypatch, tmp_path, capsys):
     # raw agent token, so a future kit whose entrypoint differs from its agent name
     # works (ADR-0030 "declares its entrypoint").
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
-    state.record_write("msb", "box", agent="opencode", workspace="/w")
+    # Custom entrypoints remain supported outside the plain OpenCode profile.
+    state.record_write("msb", "box", agent="claude", workspace="/w")
     kits.kit_applied_write("msb", "box", "opencode", "custom-opencode-bin")
 
     captured: dict = {}
 
-    def spy(name, workspace, agent, *, json_mode=False, **_session):
-        captured["agent"] = agent
-        return 0
+    from acq_py import fresh_launch
 
-    monkeypatch.setattr(msb, "launch", spy)
+    original = fresh_launch.admit_legacy_locked
+
+    def spy(*args, **kwargs):
+        captured["agent"] = kwargs["guest_command"][0]
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(fresh_launch, "admit_legacy_locked", spy)
     rc = cli.main(["--backend", "msb", "--json", "attach", "box"])
     capsys.readouterr()
     assert rc == 0

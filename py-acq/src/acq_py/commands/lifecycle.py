@@ -1898,7 +1898,7 @@ def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.E
                 if data is not None and backend == "msb":
                     if ownership is None:
                         raise RuntimeError("missing foreground launch ownership")
-                    if instance is not None and instance != fresh_launch._session_instance(name):
+                    if instance is not None and not fresh_launch.session_instance_matches(name, instance):
                         raise fresh_launch._refuse("session instance changed during run preparation")
                     record = state.record_read(backend, name)
                     if (record or {}).get("agent") != "opencode":
@@ -2006,7 +2006,7 @@ def _run_msb_by_name(name: str, emit_json: bool, parsed) -> int:
                     refusal = _attach_key_check("msb", name, emit_json)
                     if refusal is not None:
                         return refusal
-                if instance != fresh_launch._session_instance(name):
+                if not fresh_launch.session_instance_matches(name, instance):
                     raise fresh_launch._refuse("session instance changed during run preparation")
                 admitted, refusal = session.admit_session_locked(name, record, emit_json, ownership,
                     command="run", agent_args=getattr(parsed, "agent_args", []))

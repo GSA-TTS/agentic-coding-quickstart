@@ -1,6 +1,6 @@
 """Deterministic offline fake ``msb`` for contract vectors (internal test seam).
 
-Mirrors the real msb 0.7.11 CLI surface the adapter drives: ``--version``, ``list``/
+Models the pinned msb 0.8.4 surface and legacy lifecycle operations: ``--version``, ``list``/
 ``ls`` (with ``-q``/``--running``), ``create --name N [--secret ENV@HOST]... [IMAGE]``,
 ``modify NAME [--secret ENV@HOST]... [--secret-rm ENV]...``, ``exec -u USER NAME
 -- CMD``, ``stop``, ``start``, ``remove -f``, ``copy``, and ``inspect NAME --format json`` —
@@ -53,16 +53,18 @@ bound to OTHER hosts is an error (no assumption that it is replaced), and
 ``ACQ_MSB_STUB_FAIL_ADD`` / ``ACQ_MSB_STUB_FAIL_RM`` name sandboxes (comma
 separated) whose ``modify --secret`` / ``--secret-rm`` fails.
 
-msb 0.7.11 has NO ``secret``/``kit-apply``/``substrate-provision``/
+msb has NO ``secret``/``kit-apply``/``substrate-provision``/
 ``provider-credential``/``github-scope``/``rotate`` subcommands, so the stub models
 none of them: any such token is an "unrecognized subcommand" (exit 1), matching the
 real CLI. The catalog is backend-native state, not acq authority: acq never reads
 it as configuration (ADR-0058 §trust ownership). It is never a secret and never
 written to acq output.
 
-``ACQ_MSB_STUB_FRESH=1`` explicitly opts into the narrow 0.8.4 candidate fresh-launch
-fixture: create-derived inspect metadata and managed jobs. The legacy default
-version/surface is unchanged. Detached preparation requires explicit synthetic
+The default models the pinned 0.8.4 session control surface and managed jobs.
+``ACQ_MSB_STUB_FRESH=0`` opts out for legacy-version fixtures; an explicit
+``ACQ_MSB_STUB_FRESH=1`` keeps fresh-profile metadata strictly create-derived.
+Default-mode seeded legacy instances get synthetic session identity only, not
+trusted mounts or a preparation result. Preparation requires explicit synthetic
 ``ACQ_MSB_STUB_PREPARATION_STDOUT`` and ``ACQ_MSB_STUB_PREPARATION_EXIT``;
 no guest program, validator, TLS handshake or provider service is executed.
 Job records contain commands and synthetic outcomes, never credential values.
@@ -373,7 +375,7 @@ def _start(args: list[str], catalog: dict[str, str]) -> int:
 
 
 def _fresh() -> bool:
-    return os.environ.get(FRESH_ENV) == "1"
+    return os.environ.get(FRESH_ENV, "1") == "1"
 
 
 def _fixture_read(kind: str) -> dict:
@@ -535,6 +537,14 @@ def main(argv: list[str]) -> int:
 
     catalog = _load()
     if _fresh():
+        # Ordinary legacy-session fixtures may seed backend-native instances
+        # without create. Give those instances job identity, never preparation
+        # evidence; explicit fresh fixtures retain the orphan-metadata guard.
+        if FRESH_ENV not in os.environ:
+            instances = _fixture_read("fresh-instances")
+            for legacy_name in catalog:
+                if legacy_name not in instances:
+                    _fresh_created(legacy_name, ["synthetic-legacy-image"])
         handled = _fresh_control(args, catalog)
         if handled is not None:
             return handled

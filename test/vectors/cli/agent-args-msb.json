@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/agent-args-msb",
-  "oracle": "Bash CLI parity: multiple PATH[:ro] mounts, pre-verb image selection, and opaque run tails use the backend adapter semantics. Detailed argv and state evidence is in test_cli_forms.py.",
+  "oracle": "Opaque tails on unrelated MSB agents retain positional forwarding through owned acknowledgment (ADR-0078); plain OpenCode intentionally refuses harness tails. Detailed argv and state evidence is in test_cli_forms.py.",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -12,7 +12,7 @@
       "msb",
       "--json",
       "run",
-      "opencode",
+      "claude",
       ".",
       "--name",
       "forms-box",

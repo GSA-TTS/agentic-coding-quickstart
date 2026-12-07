@@ -503,6 +503,7 @@ def _remediation(exc: msb.MsbError) -> str:
 
 def test_20_clone_on_an_existing_sandbox_notes_it_applies_only_at_create(env, monkeypatch, capsys):
     monkeypatch.setenv("ACQ_MSB_STUB_CATALOG", json.dumps({"clnreattach": "running"}))
+    state.record_write("msb", "clnreattach", workspace=str(env), agent="shell")
     seen = _msb_spy(monkeypatch)
     rc, _doc, err = _acq(capsys, "run", "shell", str(env), "--clone", "--name", "clnreattach")
     assert rc == 0, err
