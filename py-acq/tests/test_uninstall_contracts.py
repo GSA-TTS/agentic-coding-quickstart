@@ -54,6 +54,88 @@ def test_current_binding_writer_allows_preview_and_removal(tmp_path, monkeypatch
     assert not root.exists()
 
 
+@pytest.mark.parametrize("case", ["valid", "future", "no-parser"])
+def test_hidden_binding_writer_is_preflighted(tmp_path, monkeypatch, case):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    msb.HeldRecord(".example", complete=True).save()
+    path = msb.held_path(".example")
+    assert path.name.startswith(".")
+    if case == "future":
+        doc = json.loads(path.read_text())
+        doc["schema"] = 999
+        path.write_text(json.dumps(doc))
+        with pytest.raises(msb.MsbError):
+            msb.held_read(".example")
+    else:
+        assert msb.held_read(".example").complete
+    before = path.read_bytes()
+    override = "uninstall_python_available() { return 1; }" if case == "no-parser" else ""
+    for mode in ("--dry-run", "--yes"):
+        proc = recovery(tmp_path, mode, before=override)
+        assert proc.returncode == (0 if case == "valid" else 1), proc.stderr.decode()
+        if mode == "--dry-run" or case != "valid":
+            assert path.read_bytes() == before
+    if case == "valid":
+        assert not root.exists()
+
+
+@pytest.mark.parametrize("backend", ["msb", "sbx"])
+@pytest.mark.parametrize("legacy", [{}, {"agent": "opencode", "workspace": "/fixture"}, {"schema": None}])
+def test_mixed_generation_zero_legacy_sandbox_recovery(tmp_path, monkeypatch, backend, legacy):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    state.record_write(backend, "current", agent="opencode", workspace="/fixture")
+    path = state.record_path(backend, "legacy")
+    state.atomic_write_text(path, json.dumps(legacy))
+    migration.write_generation(0)
+    assert state.record_read(backend, "legacy") is None
+    assert migration._record_schema(migration._load_record(path), path) == 0
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    # Recovery must not migrate or mutate records during inventory.
+    proc = recovery(tmp_path, "--dry-run")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert all(p.read_bytes() == raw for p, raw in before.items())
+    proc = recovery(tmp_path, "--yes", "--confirm-no-sbx-sandboxes")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("relative", ["kit-sources/.hidden.json", "provider-credentials/.hidden.json",
+    "github-scope/.scope/.hidden.json", "provenance/.scope/.hidden.json",
+    "kit-consent/.scope/.hidden.json", "kit-applied/.scope/.hidden.json", "secret-rev/.hidden.json",
+    "msb/.hidden.json", "sbx/.hidden.json"])
+def test_hidden_records_in_all_preflight_families_refuse_future_schema(tmp_path, relative):
+    path = tmp_path / "home/.local/state/acq" / relative
+    path.parent.mkdir(parents=True)
+    raw = '{"schema":999}'
+    path.write_text(raw)
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_text() == raw
+
+
+@pytest.mark.parametrize("relative", ["kit-sources/example.json", "provider-credentials/example.json",
+    "msb-secret-bindings/example.json", "provenance/msb/example.json", "kit-consent/msb/example.json"])
+def test_schema_less_non_sandbox_family_is_refused(tmp_path, relative):
+    path = tmp_path / "home/.local/state/acq" / relative
+    path.parent.mkdir(parents=True)
+    path.write_text('{}')
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_text() == '{}'
+
+
+@pytest.mark.parametrize("raw", ['[]', 'not json', '{"schema":999}', '{"min_reader":2}'])
+def test_legacy_sandbox_malformed_future_and_min_reader_refused(tmp_path, raw):
+    path = tmp_path / "home/.local/state/acq/msb/legacy.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(raw)
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_text() == raw
+
+
 @pytest.mark.parametrize("raw", [
     '{"schema":1,"generation":1,"generation":2}',
     '{"schema":1,"generation":3}',

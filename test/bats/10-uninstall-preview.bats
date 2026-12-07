@@ -97,3 +97,26 @@ preview_fixture() {
   [ ! -e "$root/acq-python" ]
   [ ! -e "$root/.acq-uninstall-pending" ]
 }
+
+@test "state preflight includes hidden records without leaking dotglob" {
+  mkdir -p "$HOME/.local/state/acq/kit-consent/.scope"
+  printf '{"schema":999}\n' > "$HOME/.local/state/acq/kit-consent/.scope/.record.json"
+  shopt -u dotglob
+  run uninstall_main --yes
+  [ "$status" = 1 ]
+  [ -f "$HOME/.local/state/acq/kit-consent/.scope/.record.json" ]
+  ! shopt -q dotglob
+}
+
+@test "recovery previews mixed legacy sandbox state without migration" {
+  mkdir -p "$HOME/.local/state/acq/msb"
+  printf '{}\n' > "$HOME/.local/state/acq/msb/legacy.json"
+  printf '{"schema":1}\n' > "$HOME/.local/state/acq/msb/current.json"
+  printf '{"schema":1,"generation":0}\n' > "$HOME/.local/state/acq/generation"
+  run uninstall_main --dry-run
+  [ "$status" = 0 ]
+  grep -Fx '{}' "$HOME/.local/state/acq/msb/legacy.json"
+  run uninstall_main --yes
+  [ "$status" = 0 ]
+  [ ! -e "$HOME/.local/state/acq" ]
+}

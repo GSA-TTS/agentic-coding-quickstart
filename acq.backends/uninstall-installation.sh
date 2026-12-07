@@ -124,8 +124,12 @@ uninstall_manifest_drop() {
 
 # JSON records need a parser, not shell pattern matching. Use an existing local
 # interpreter before any deletion, never acquire a runtime or migrate state.
-uninstall_migrated_state() {
+uninstall_migrated_state() (
   local file python="" candidate
+  # Writers preserve leading dots in record names. Scope dotglob to this
+  # subshell so both hidden records and nested family directories are checked
+  # without changing glob behavior in the caller (including Bash 3.2).
+  shopt -s dotglob
   for file in "$uninstall_state/msb"/*.json "$uninstall_state/sbx"/*.json \
     "$uninstall_state/provider-credentials"/*.json "$uninstall_state/github-scope"/*/*.json \
     "$uninstall_state/msb-secret-bindings"/*.json "$uninstall_state/kit-sources"/*.json \
@@ -145,7 +149,7 @@ uninstall_migrated_state() {
       done
     fi
     [ -n "$python" ] || { uninstall_error 'JSON state needs a working system Python 3 parser at /usr/bin/python3, /usr/local/bin/python3, or /opt/homebrew/bin/python3. Repair or install one before retrying; no files removed.'; return 1; }
-    "$python" -I - "$file" <<'PY' || { uninstall_error "Unknown or invalid migrated state: $file"; return 1; }
+    "$python" -I - "$file" "$uninstall_state" <<'PY' || { uninstall_error "Unknown or invalid migrated state: $file"; return 1; }
 import hashlib, json, re, sys
 from pathlib import Path
 def unique(pairs):
@@ -161,7 +165,11 @@ path = Path(sys.argv[1])
 schemas = (1, 2) if path.parent.name == "msb-secret-bindings" else (1,)
 revision = path.parent.name == "secret-rev"
 legacy_revision = revision and isinstance(record, dict) and set(record) == {"committed", "pending"}
-if not isinstance(record, dict) or (not legacy_revision and (
+# Only direct backend sandbox records have the schema-less legacy-v0 contract
+# in state._record_from_path and migration._record_schema. No migration runs here.
+sandbox = path.parent in (Path(sys.argv[2]) / "msb", Path(sys.argv[2]) / "sbx")
+legacy_sandbox = sandbox and isinstance(record, dict) and record.get("schema") is None
+if not isinstance(record, dict) or (not legacy_revision and not legacy_sandbox and (
         type(record.get("schema")) is not int or record["schema"] not in schemas)):
     sys.exit(1)
 minimum = record.get("min_reader", 1)
@@ -265,4 +273,4 @@ if revision:
             sys.exit(1)
 PY
   done
-}
+)
