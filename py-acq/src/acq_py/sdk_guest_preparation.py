@@ -72,6 +72,24 @@ def _persist_quarantine(name: str) -> None:
             os.close(fd)
 
 
+def _clear_quarantine(name: str) -> None:
+    """Remove the marker and make the removal durable; any failure keeps the quarantine.
+
+    The best-effort ``kit_msb.hc_clear`` swallows OSError, which would let a
+    preparation report success while the marker is still on disk.
+    """
+    root = security.host_config_dir(name)
+    try:
+        (root / "fresh-quarantine").unlink()
+    except FileNotFoundError:
+        pass
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
     deadline = time.monotonic() + timeout
     output, sent = bytearray(), 0
@@ -129,7 +147,7 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
             raise PreparationError("SDK child execution refused")
         result = parse_result(identity, returncode=0, stdout=doc["stdout"].encode())
         recheck()
-        kit_msb.hc_clear(name, "fresh-quarantine")
+        _clear_quarantine(name)
         return result
     except Exception:
         from .msb_preparation import CleanupUnconfirmed
