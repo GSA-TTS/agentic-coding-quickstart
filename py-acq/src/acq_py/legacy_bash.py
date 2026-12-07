@@ -400,6 +400,10 @@ def kit_sources() -> list[tuple[str, str, str]]:
         return []
     out = []
     for number, token in enumerate(raw.split(), 1):
+        # Typed Bash sources have no Python local-collection equivalent. Refuse
+        # the new registry explicitly rather than importing only part of it.
+        if token.startswith(("local:", "remote:")):
+            raise LegacyParseError("typed Bash source registry requires explicit Python source registration")
         try:
             out.append(parse_kit_source_entry(token))
         except LegacyParseError as exc:

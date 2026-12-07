@@ -142,7 +142,14 @@ def test_kit_source_entry_parses_like_bash(entry):
         with pytest.raises(legacy_bash.LegacyParseError):
             legacy_bash.parse_kit_source_entry(entry)
         return
-    assert "|".join(legacy_bash.parse_kit_source_entry(entry)) == proc.stdout.decode().strip()
+    parsed = legacy_bash.parse_kit_source_entry(entry)
+    if entry == "github.com/acme/kits":
+        # Legacy untyped records retain their historical default; the current
+        # Bash CLI uses repository root for user sources (ADR-0077).
+        assert parsed == (entry, "", "integrations/isolation/acq-kits")
+        assert proc.stdout.decode().strip() == f"{entry}||."
+    else:
+        assert "|".join(parsed) == proc.stdout.decode().strip()
 
 
 @needs_bash
@@ -550,6 +557,13 @@ def test_a_branch_or_short_sha_kit_source_ref_is_still_named(tree, capsys):
     migration.migrate_tree()
     err = capsys.readouterr().err
     assert "ref 'main' is not a full commit SHA" in err and "ref '0123abc'" in err
+
+
+def test_typed_bash_sources_refuse_partial_python_import(tree, capsys):
+    _config(f"kit_sources: remote:github.com/acme/kits@{SHA} local:/example/team\n")
+    migration.migrate_tree()
+    err = capsys.readouterr().err
+    assert "typed Bash source registry requires explicit Python source registration" in err
 
 
 def test_a_token_in_a_bash_kit_source_without_url_form_is_not_quoted(tree, capsys):

@@ -46,8 +46,29 @@ _fake_source_tree() {
   assert_output --partial 'integrations/isolation/acq-kits'
 }
 
+@test "kit-source directories default to root except Patterns and explicit paths survive rewrites" {
+  run "$ACQ" kit-source add github.com/acme/kits --allow-unpinned
+  assert_success
+  run acq_kit_sources_entries
+  assert_line 'github.com/acme/kits|~HEAD|.'
+  assert_line "$ACQ_KIT_SOURCE_DEFAULT_REPO|$PATTERNS_KIT_REF|$PATTERNS_KIT_DIR"
+  run _acq_kit_source_parse_entry 'github.com/acme/kits@~main' environment
+  assert_output 'github.com/acme/kits|~main|.'
+  run _acq_kit_source_parse_entry 'github.com/gsa-tts/Agentic-Coding-Patterns' environment
+  assert_output --partial "|$PATTERNS_KIT_DIR"
+  acq_kit_source_set github.com/acme/kits --allow-unpinned --dir "$PATTERNS_KIT_DIR"
+  acq_kit_source_set github.com/acme/other --allow-unpinned --dir custom/kits
+  run acq_kit_sources_entries
+  assert_line "github.com/acme/kits|~HEAD|$PATTERNS_KIT_DIR"
+  assert_line 'github.com/acme/other|~HEAD|custom/kits'
+  acq_backend_kit_source_revoked() { return 0; }
+  acq_kit_source_rm github.com/acme/other
+  run acq_kit_sources_entries
+  assert_line "github.com/acme/kits|~HEAD|$PATTERNS_KIT_DIR"
+}
+
 @test "kit-source add persists a pinned source that ls reports" {
-  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref deadbeef
+  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
   assert_success
 
   grep -Fq 'kit_sources:' "$XDG_CONFIG_HOME/acq/config.yaml"
@@ -61,27 +82,27 @@ _fake_source_tree() {
 }
 
 @test "kit-source add replaces an existing entry for the same repo" {
-  run "$ACQ" kit-source add github.com/mogul/kits --ref aaaa
+  run "$ACQ" kit-source add github.com/mogul/kits --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
-  run "$ACQ" kit-source add github.com/mogul/kits --ref bbbb
+  run "$ACQ" kit-source add github.com/mogul/kits --ref bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   assert_success
   assert_output --partial 'updated kit source'
 
   run acq_kit_sources_entries
   assert_success
-  refute_output --partial '|aaaa|'
-  assert_output --partial '|bbbb|'
+  refute_output --partial '|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|'
+  assert_output --partial '|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|'
 }
 
-@test "kit-source add requires a pinned ref" {
+@test "kit-source add without ref fails without saving when remote resolution fails" {
   run "$ACQ" kit-source add github.com/mogul/kits
   assert_failure
-  assert_output --partial '--ref <sha> is required'
+  assert_output --partial 'source registration was not saved'
   refute [ -e "$XDG_CONFIG_HOME/acq/config.yaml" ]
 }
 
 @test "kit-source add normalizes a pasted clone URL" {
-  run "$ACQ" kit-source add 'git+https://github.com/mogul/kits.git' --ref abcd1234
+  run "$ACQ" kit-source add 'git+https://github.com/mogul/kits.git' --ref abcd1234abcd1234abcd1234abcd1234abcd1234
   assert_success
   run acq_kit_sources_entries
   assert_success
@@ -100,7 +121,7 @@ _fake_source_tree() {
 }
 
 @test "kit-source rm drops a source and 'none' means no trusted sources" {
-  run "$ACQ" kit-source add github.com/mogul/kits --ref abcd
+  run "$ACQ" kit-source add github.com/mogul/kits --ref abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd
   assert_success
 
   run "$ACQ" kit-source rm github.com/mogul/kits
@@ -144,12 +165,12 @@ _fake_source_tree() {
 }
 
 @test "kit-source lookups ignore letter case, as GitHub does" {
-  run "$ACQ" kit-source add github.com/acme/kits --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/kits --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
   # Trust and resolution find the registered spelling.
   run _acq_kit_source_entry_for_repo github.com/Acme/Kits
   assert_success
-  assert_output 'github.com/acme/kits|aaaa|integrations/isolation/acq-kits'
+  assert_output 'github.com/acme/kits|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|.'
   run _acq_kit_source_resolve_repo github.com/ACME/kits
   assert_success
   assert_output 'github.com/acme/kits'
@@ -157,14 +178,14 @@ _fake_source_tree() {
   assert_success
   assert_output 'github.com/acme/kits'
   # Adding a case variant updates the one entry instead of adding a second.
-  run "$ACQ" kit-source add github.com/Acme/kits --ref bbbb
+  run "$ACQ" kit-source add github.com/Acme/kits --ref bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   assert_success
   assert_output --partial 'updated kit source'
   run acq_kit_sources_entries
   assert_equal "$(printf '%s\n' "$output" | grep -ic 'github.com/acme/kits|')" "1"
-  assert_output --partial 'github.com/Acme/kits|bbbb|'
+  assert_output --partial 'github.com/Acme/kits|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|'
   # Prefixes differing only in case are listed once.
-  run "$ACQ" kit-source add github.com/ACME/other --ref cccc
+  run "$ACQ" kit-source add github.com/ACME/other --ref cccccccccccccccccccccccccccccccccccccccc
   assert_success
   run acq_kit_source_prefixes
   assert_equal "$(printf '%s\n' "$output" | grep -ic '^github.com/acme/$')" "1"
@@ -174,7 +195,7 @@ _fake_source_tree() {
   assert_output --partial "removed kit source 'github.com/Acme/kits'"
   run acq_kit_sources_entries
   refute_output --partial '/kits|'
-  assert_output --partial 'github.com/ACME/other|cccc|'
+  assert_output --partial 'github.com/ACME/other|cccccccccccccccccccccccccccccccccccccccc|'
 }
 
 @test "default provider aliases cannot redirect the authoritative pin through registration" {
@@ -227,7 +248,7 @@ _fake_source_tree() {
   assert_success
   assert_output 'github.com/GSA-TTS/'
 
-  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref abcd
+  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd
   assert_success
   run acq_kit_source_prefixes
   assert_success
@@ -264,9 +285,9 @@ _fake_source_tree() {
 }
 
 @test "ACQ_KIT_SOURCES overrides the configured sources for one invocation" {
-  run "$ACQ" kit-source add github.com/config/kits --ref aaaa
+  run "$ACQ" kit-source add github.com/config/kits --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
-  export ACQ_KIT_SOURCES='github.com/envonly/kits@bbbb'
+  export ACQ_KIT_SOURCES='github.com/envonly/kits@bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
 
   run acq_kit_sources_entries
   assert_success
@@ -286,7 +307,7 @@ _fake_source_tree() {
   local tree="$STUBDIR/source-tree"
   _fake_source_tree "$tree" alpha-provider beta-provider
 
-  run acq_kit_source_provider_kits github.com/mogul/kits abcd integrations/isolation/acq-kits
+  run acq_kit_source_provider_kits github.com/mogul/kits abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd integrations/isolation/acq-kits
   assert_success
   assert_output --partial 'alpha-provider'
   assert_output --partial 'beta-provider'
@@ -296,7 +317,7 @@ _fake_source_tree() {
 @test "an unreachable source lists no kits and does not fail" {
   kit_translate_fetch() { return 1; }
 
-  run acq_kit_source_provider_kits github.com/mogul/kits abcd integrations/isolation/acq-kits
+  run acq_kit_source_provider_kits github.com/mogul/kits abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd integrations/isolation/acq-kits
   assert_success
   assert_output ''
 }
@@ -304,7 +325,7 @@ _fake_source_tree() {
 @test "kit-source ls shows sources and the provider kits they publish" {
   local tree="$STUBDIR/source-tree"
   _fake_source_tree "$tree" alpha-provider beta-provider
-  export ACQ_KIT_SOURCES='github.com/mogul/kits@abcd'
+  export ACQ_KIT_SOURCES='github.com/mogul/kits@abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd'
 
   # In-process: discovery shells out through kit_translate_fetch, which the test
   # stubs (a `$ACQ` child process would use the real network fetch).
@@ -319,7 +340,7 @@ _fake_source_tree() {
 @test "provider-kit candidates include the shipped default and discovered kits" {
   local tree="$STUBDIR/source-tree"
   _fake_source_tree "$tree" opencode-go-provider
-  export ACQ_KIT_SOURCES='github.com/mogul/kits@abcd'
+  export ACQ_KIT_SOURCES='github.com/mogul/kits@abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd'
 
   run acq_provider_kit_candidates
   assert_success
@@ -340,13 +361,13 @@ _fake_source_tree() {
 }
 
 @test "provider_kit accepts <source>/<kit> and <kit>@<repo> forms" {
-  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref abcd
+  run "$ACQ" kit-source add github.com/mogul/agentic-coding-kits --ref abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd
   assert_success
 
   _acq_config_write_field provider_kit 'agentic-coding-kits/opencode-go-provider'
   run acq_provider_kit_ref
   assert_success
-  assert_output 'git+https://github.com/mogul/agentic-coding-kits.git#ref=abcd&dir=integrations/isolation/acq-kits/opencode-go-provider'
+  assert_output 'git+https://github.com/mogul/agentic-coding-kits.git#ref=abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd&dir=opencode-go-provider'
 
   _acq_config_write_field provider_kit 'opencode-go-provider@github.com/mogul/agentic-coding-kits'
   run acq_provider_kit_ref
@@ -356,7 +377,7 @@ _fake_source_tree() {
   _acq_config_write_field provider_kit 'github.com/mogul/agentic-coding-kits/opencode-go-provider'
   run acq_provider_kit_ref
   assert_success
-  assert_output --partial 'dir=integrations/isolation/acq-kits/opencode-go-provider'
+  assert_output --partial 'dir=opencode-go-provider'
 }
 
 @test "provider_kit fails closed for an untrusted source" {
@@ -379,7 +400,7 @@ _fake_source_tree() {
 @test "the selected provider kit feeds the provider-input pipeline" {
   local tree="$STUBDIR/source-tree" refs
   _fake_source_tree "$tree" opencode-go-provider
-  run "$ACQ" kit-source add github.com/mogul/kits --ref abcd
+  run "$ACQ" kit-source add github.com/mogul/kits --ref abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd
   assert_success
   _acq_config_write_field provider_kit 'kits/opencode-go-provider'
 
@@ -410,7 +431,7 @@ _fake_source_tree() {
 }
 
 @test "adding a source does not freeze the shipped default ref" {
-  run "$ACQ" kit-source add github.com/mogul/kits --ref abcd
+  run "$ACQ" kit-source add github.com/mogul/kits --ref abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd
   assert_success
 
   # The default entry is stored WITHOUT @ref, so a future PATTERNS_KIT_REF bump
@@ -421,16 +442,16 @@ _fake_source_tree() {
   run acq_kit_sources_entries
   assert_success
   assert_output --partial "agentic-coding-patterns|$PATTERNS_KIT_REF|"
-  assert_output --partial 'mogul/kits|abcd|'
+  assert_output --partial 'mogul/kits|abcdabcdabcdabcdabcdabcdabcdabcdabcdabcd|'
 }
 
 @test "an explicitly pinned default source keeps its own ref" {
-  run "$ACQ" kit-source add github.com/GSA-TTS/agentic-coding-patterns --ref deadbeef
+  run "$ACQ" kit-source add github.com/GSA-TTS/agentic-coding-patterns --ref deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
   assert_success
 
   run acq_kit_sources_entries
   assert_success
-  assert_output --partial 'agentic-coding-patterns|deadbeef|'
+  assert_output --partial 'agentic-coding-patterns|deadbeefdeadbeefdeadbeefdeadbeefdeadbeef|'
   refute_output --partial "agentic-coding-patterns|$PATTERNS_KIT_REF|"
 }
 
@@ -449,7 +470,7 @@ _fake_source_tree() {
   # Management verbs keep working with the broken config in place.
   run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" configure
   assert_success
-  run env ACQ_BACKEND=msb "$ACQ" kit-source add github.com/acme/other --ref abc123
+  run env ACQ_BACKEND=msb "$ACQ" kit-source add github.com/acme/other --ref abc123abc123abc123abc123abc123abc123abc1
   assert_success
 
   # create/run fail closed rather than shipping a sandbox without the provider.
@@ -485,7 +506,7 @@ _fake_source_tree() {
 }
 
 @test "a trusted remote ref from config is accepted" {
-  run "$ACQ" kit-source add github.com/evil/kits --ref abc123
+  run "$ACQ" kit-source add github.com/evil/kits --ref abc123abc123abc123abc123abc123abc123abc1
   assert_success
   _acq_config_write_field provider_kit 'git+https://github.com/evil/kits.git#ref=abc123&dir=kits'
 
@@ -499,7 +520,7 @@ _fake_source_tree() {
 # ---------------------------------------------------------------------------
 
 @test "trusting one repository does not authorize a sibling repo of the same owner" {
-  run "$ACQ" kit-source add github.com/acme/trusted --ref abc123
+  run "$ACQ" kit-source add github.com/acme/trusted --ref abc123abc123abc123abc123abc123abc123abc1
   assert_success
 
   _acq_config_write_field provider_kit 'git+https://github.com/acme/untrusted.git#ref=abc123&dir=kits'
@@ -522,7 +543,7 @@ _fake_source_tree() {
 }
 
 @test "a durable remote ref that cannot be parsed to one repository fails closed" {
-  run "$ACQ" kit-source add github.com/acme/trusted --ref abc123
+  run "$ACQ" kit-source add github.com/acme/trusted --ref abc123abc123abc123abc123abc123abc123abc1
   assert_success
 
   local bad
@@ -573,9 +594,9 @@ STUB
 
 @test "kit-source rm keeps a shared owner prefix while another trusted repo needs it" {
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
-  run "$ACQ" kit-source add github.com/acme/two --ref bbbb
+  run "$ACQ" kit-source add github.com/acme/two --ref bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -593,7 +614,7 @@ STUB
 
 @test "kit-source rm keeps a prefix still granted by ACQ_EXTRA_KIT_SOURCES" {
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx ACQ_EXTRA_KIT_SOURCES='github.com/acme/' "$ACQ" kit-source rm github.com/acme/one
@@ -603,7 +624,7 @@ STUB
 
 @test "kit-source rm fails closed when the backend allowlist cannot be updated" {
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx STUB_SET_FAIL=1 "$ACQ" kit-source rm github.com/acme/one
@@ -625,7 +646,7 @@ STUB
 
 @test "kit-source rm fails closed when the backend allowlist cannot be read" {
   _plant_sbx_allowlist_stub 'not json'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -637,7 +658,7 @@ STUB
 
 @test "kit-source rm fails closed when jq cannot be used" {
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   printf '#!/bin/sh\nexit 127\n' > "$STUBDIR/jq"
@@ -654,7 +675,7 @@ STUB
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
   # `settings set` reports success but the value does not change.
   sed -i 's|printf .%s\\n. "\$4" > "\$STUBDIR/allowed" ;;|: ;;|' "$STUBDIR/sbx"
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -667,7 +688,7 @@ STUB
 
 @test "kit-source rm drops every letter-case variant of the owner prefix" {
   _plant_sbx_allowlist_stub '["docker.io/","GitHub.com/ACME/","github.com/acme/","github.com/other/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -679,9 +700,9 @@ STUB
 
 @test "kit-source rm keeps a prefix another source needs in another letter case" {
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
-  run "$ACQ" kit-source add github.com/ACME/two --ref bbbb
+  run "$ACQ" kit-source add github.com/ACME/two --ref bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -703,7 +724,7 @@ STUB
 
 @test "kit-source rm quotes the recovery command so it pastes back intact" {
   _plant_sbx_allowlist_stub '["docker.io/","it'"'"'s/","github.com/acme/"]'
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx STUB_SET_FAIL=1 "$ACQ" kit-source rm github.com/acme/one
@@ -721,7 +742,7 @@ STUB
   _plant_sbx_allowlist_stub '["docker.io/","github.com/acme/"]'
   # `settings set` succeeds but leaves an unreadable value behind.
   sed -i 's|printf .%s\\n. "\$4" > "\$STUBDIR/allowed" ;;|printf "garbage\\n" > "$STUBDIR/allowed" ;;|' "$STUBDIR/sbx"
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
 
   run env ACQ_BACKEND=sbx "$ACQ" kit-source rm github.com/acme/one
@@ -732,7 +753,7 @@ STUB
 }
 
 @test "kit-source rm still works on a backend with no allowlist (msb)" {
-  run "$ACQ" kit-source add github.com/acme/one --ref aaaa
+  run "$ACQ" kit-source add github.com/acme/one --ref aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   assert_success
   run env ACQ_BACKEND=msb "$ACQ" kit-source rm github.com/acme/one
   assert_success
