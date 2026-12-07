@@ -429,11 +429,12 @@ def test_run_typed_path_reattach_refuses_missing_trusted_mount(monkeypatch, tmp_
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
     qualified_session_fixture(monkeypatch)
     monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")
-    _seed_record(_SEC_RECORD)
+    # Test the mount gate independently of fresh-only OpenCode profile refusal.
+    _seed_record({**_SEC_RECORD, "agent": "shell"})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": mount}))
     _forbid_launch(monkeypatch)
 
-    rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(ws), "--name", "sec", "--json")
+    rc, doc = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "sec", "--json")
     assert rc == 1
     assert doc["error"]["code"] == "security_exception"
 
