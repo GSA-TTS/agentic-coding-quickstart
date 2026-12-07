@@ -76,6 +76,7 @@ REQUIRED = {
 # prefix ending in "/". A path covered by the list wins over a prefix here
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
+    "scripts/check-sdk-preparation-mutations",  # Developer-only POSIX mutation runner.
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",

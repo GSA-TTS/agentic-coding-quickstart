@@ -35,7 +35,8 @@ def main():
             shutil.copytree(ROOT / "py-acq/src", root / "src",
                             ignore=shutil.ignore_patterns("__pycache__"))
             (root / "tests").mkdir()
-            for file in (test, "conftest.py", "sdk_preparation_helpers.py", "sdk_context_helpers.py"):
+            for file in (test, "conftest.py", "synthetic_session.py",
+                         "sdk_preparation_helpers.py", "sdk_context_helpers.py"):
                 shutil.copyfile(ROOT / "py-acq/tests" / file, root / "tests" / file)
             shutil.copyfile(ROOT / "py-acq/pyproject.toml", root / "pyproject.toml")
             target = root / "src/acq_py" / module
@@ -47,7 +48,7 @@ def main():
                    if key not in ("GITHUB_TOKEN", "USAI_API_KEY", "PYTHONPATH")}
             result = subprocess.run([sys.executable, "-m", "pytest", "-q",
                 str(root / "tests" / test), "-k", case], cwd=root, env=env,
-                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30)
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=30, check=False)
             output = result.stdout.decode(errors="replace")
             if result.returncode != 1 or " failed" not in output or "ERROR collecting" in output:
                 print(output)
