@@ -28,7 +28,7 @@ def test_child_loss_or_cancellation_retains_quarantine(monkeypatch, failure):
     monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
     events = []
     monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", lambda *args: events.append("quarantine"))
-    monkeypatch.setattr(kit_msb, "hc_clear", lambda *args: events.append("clear"))
+    monkeypatch.setattr(sdk_guest_preparation, "_clear_quarantine", lambda *args: events.append("clear"))
 
     def child(*args):
         assert events == ["check", "quarantine"]
@@ -48,7 +48,7 @@ def test_child_success_rechecks_before_clearing_quarantine(monkeypatch):
     monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
     events = []
     monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", lambda *args: events.append("quarantine"))
-    monkeypatch.setattr(kit_msb, "hc_clear", lambda *args: events.append("clear"))
+    monkeypatch.setattr(sdk_guest_preparation, "_clear_quarantine", lambda *args: events.append("clear"))
     monkeypatch.setattr(sdk_guest_preparation, "_child", lambda *args:
         b'{"ok":true,"uncertain":false,"stdout":"{\\"sourceOutcome\\":\\"live\\",\\"metadataOutcome\\":\\"not-requested\\"}"}')
     sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
@@ -126,3 +126,40 @@ def test_signal_after_child_creation_still_registers_and_reaps(monkeypatch, sign
         assert children[0].stdin.closed and children[0].stdout.closed
     finally:
         signal.signal(signum, saved)
+
+
+def test_failed_quarantine_removal_is_never_reported_as_success(tmp_path, monkeypatch):
+    from acq_py import security
+    from acq_py.msb_preparation import CleanupUnconfirmed
+
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "/trusted/msb", "/trusted/config")
+    monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
+    monkeypatch.setattr(security, "host_config_dir", lambda name: tmp_path)
+    monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", lambda *args: (tmp_path / "fresh-quarantine").write_text("1"))
+    monkeypatch.setattr(sdk_guest_preparation, "_child", lambda *args:
+        b'{"ok":true,"uncertain":false,"stdout":"{\\"sourceOutcome\\":\\"live\\",\\"metadataOutcome\\":\\"not-requested\\"}"}')
+    real_unlink = type(tmp_path).unlink
+
+    def deny(self, *args, **kwargs):
+        if self.name == "fresh-quarantine":
+            raise PermissionError("denied")
+        return real_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(tmp_path), "unlink", deny)
+    with pytest.raises(CleanupUnconfirmed):
+        sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
+            "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
+            recheck=lambda: None, target_home=config.home, target_id="native-id")
+    assert (tmp_path / "fresh-quarantine").exists()
+
+
+def test_successful_removal_deletes_the_marker_and_syncs_the_directory(tmp_path, monkeypatch):
+    from acq_py import security
+
+    (tmp_path / "fresh-quarantine").write_text("1")
+    synced = []
+    monkeypatch.setattr(security, "host_config_dir", lambda name: tmp_path)
+    monkeypatch.setattr(sdk_guest_preparation.os, "fsync", lambda fd: synced.append(fd))
+    sdk_guest_preparation._clear_quarantine("vm")
+    assert not (tmp_path / "fresh-quarantine").exists() and len(synced) == 1
