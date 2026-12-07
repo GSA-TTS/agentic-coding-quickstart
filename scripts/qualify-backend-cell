@@ -585,7 +585,7 @@ def snapshot(root: Path | None) -> dict[str, bytes] | None:
 def canary_verdict(status: int | None, out: str) -> str:
     """Accept exactly the canary's final RESULT shape, including its identity fields."""
     lines = [x for x in out.splitlines() if x.startswith("RESULT ")]
-    pattern = r"RESULT (PASS|FAIL|BLOCKED) msb=\S+ image=\S+ host=\S+ \S+ rev=\S+ dir=.+"
+    pattern = r"RESULT (PASS|FAIL|BLOCKED) msb=.+? image=\S+ host=.+? rev=\S+ dir=.+"
     matches = [re.fullmatch(pattern, line) for line in lines]
     if len(matches) == 1 and matches[0] is not None:
         return matches[0][1]

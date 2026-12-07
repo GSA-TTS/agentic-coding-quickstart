@@ -391,6 +391,9 @@ def test_only_canary_exit_1_with_its_result_fail_line_is_a_failure(tmp_path, sta
     (1, CANARY_LINES[1], 1),
     (0, CANARY_LINES[0].replace("host=Linux x86_64", "host=MINGW64_NT-10.0 x86_64")
         .replace("dir=d", "dir=C:/Users/Test User/evidence"), 0),
+    (0, CANARY_LINES[0].replace("host=Linux x86_64", "host=unknown"), 0),
+    (0, CANARY_LINES[0].replace("msb=0.7.7", "msb=version not parsed"), 0),
+    (0, CANARY_LINES[0].replace("msb=0.7.7", "msb=0.9.0-rc.1"), 0),
 ])
 def test_canary_requires_one_well_formed_result_unless_exit_1_confirms_a_failure(
         tmp_path, windows, status, out, exit_code):
