@@ -421,12 +421,12 @@ _acq_msb_secret_meta_services() {
       case "$rest" in *.*) continue ;; *) service="$rest" ;; esac
     fi
     [ -n "$service" ] || continue
-    [ -f "$file" ] && [ -r "$file" ] || return 1
-    IFS= read -r line < "$file" || return 1
-    case "$line" in *"$tab"*) ;; *) return 1 ;; esac
+    [ -f "$file" ] && [ -r "$file" ] || { _acq_msb_binding_error "$service"; return 1; }
+    IFS= read -r line < "$file" || { _acq_msb_binding_error "$service"; return 1; }
+    case "$line" in *"$tab"*) ;; *) _acq_msb_binding_error "$service"; return 1 ;; esac
     host=${line%%"$tab"*}; env=${line#*"$tab"}
-    _acq_msb_binding_ok "$env" "$host" || return 1
-    _acq_msb_secret_meta_binding "$service" "$sandbox" >/dev/null 2>&1 || return 1
+    _acq_msb_binding_ok "$env" "$host" || { _acq_msb_binding_error "$service"; return 1; }
+    _acq_msb_secret_meta_binding "$service" "$sandbox" >/dev/null 2>&1 || { _acq_msb_binding_error "$service"; return 1; }
     case "$seen" in *" $service "*) continue ;; esac
     seen="$seen$service "
     printf '%s\n' "$service"
@@ -1040,10 +1040,10 @@ _acq_msb_bind_secrets_into() {
     # then a pre-exported GITHUB_TOKEN, then GH_TOKEN (CI). Absent token => no
     # binding; the playbook kit then degrades gracefully (warns, no rules/skills).
     local _gh_binding _gh_env _gh_host
-    _gh_binding=$(_acq_msb_service_binding github "$_name") || return 1
+    _gh_binding=$(_acq_msb_service_binding github "$_name") || { _acq_msb_binding_error github; return 1; }
     _gh_env=$(printf '%s' "$_gh_binding" | cut -f1)
     _gh_host=$(printf '%s' "$_gh_binding" | cut -f2)
-    _acq_msb_binding_ok "$_gh_env" "$_gh_host" || return 1
+    _acq_msb_binding_ok "$_gh_env" "$_gh_host" || { _acq_msb_binding_error github; return 1; }
     if ! _acq_msb_bind_one "$_arrn" "$_namesn" github "$_name" "$_gh_env" "$_gh_host"; then
       if [ -n "${GITHUB_TOKEN:-}" ]; then
         eval "$_arrn+=(--secret \"\${_gh_env}@\${_gh_host}\")"
@@ -1068,11 +1068,11 @@ _acq_msb_bind_secrets_into() {
       while IFS= read -r _svc; do
         [ -n "$_svc" ] || continue
         case "$_svc" in usai|github) continue ;; esac  # bound explicitly above
-        _binding=$(_acq_msb_service_binding "$_svc" "$_name") || return 1
+        _binding=$(_acq_msb_service_binding "$_svc" "$_name") || { _acq_msb_binding_error "$_svc"; return 1; }
         _env=$(printf '%s' "$_binding" | cut -f1)
         _host=$(printf '%s' "$_binding" | cut -f2)
         [ -n "$_env" ] && [ -n "$_host" ] || continue
-        _acq_msb_binding_ok "$_env" "$_host" || return 1
+        _acq_msb_binding_ok "$_env" "$_host" || { _acq_msb_binding_error "$_svc"; return 1; }
         # Skip if this env var was already collected (e.g. usai/github, or a dup).
         eval "_names_snapshot=\" \${${_namesn}[*]-} \""
         case "$_names_snapshot" in *" $_env "*) continue ;; esac
@@ -1104,11 +1104,11 @@ EOF
         # by the user on the host, never by a kit) wins, else the registry/facts
         # binding. Provisioning from the registry alone would bind a different
         # host than the one rotate and `secret rm` act on.
-        _pbinding=$(_acq_msb_service_binding "$_pid" "$_name" 2>/dev/null) || return 1
+        _pbinding=$(_acq_msb_service_binding "$_pid" "$_name" 2>/dev/null) || { _acq_msb_binding_error "$_pid"; return 1; }
         _penv=$(printf '%s' "$_pbinding" | cut -f1)
         _phost=$(printf '%s' "$_pbinding" | cut -f2)
         [ -n "$_penv" ] && [ -n "$_phost" ] || continue
-        _acq_msb_binding_ok "$_penv" "$_phost" || return 1
+        _acq_msb_binding_ok "$_penv" "$_phost" || { _acq_msb_binding_error "$_pid"; return 1; }
         eval "_pnames=\" \${${_namesn}[*]-} \""
         case "$_pnames" in *" $_penv "*) continue ;; esac
         if ! _acq_msb_bind_one "$_arrn" "$_namesn" "$_pid" "$_name" "$_penv" "$_phost"; then
@@ -7192,8 +7192,16 @@ _acq_msb_env_name_ok() {
 _acq_msb_binding_ok() {
   _acq_msb_env_name_ok "$1" || return 1
   [ -n "$2" ] || return 1
-  case "$2" in *[!A-Za-z0-9.,*_-]*|,*|*,|*,,*) return 1 ;; esac
+  case "$2" in ,*|*,|*,,*) return 1 ;; esac
+  _acq_provider_fact_safe_host "$2" || return 1
   return 0
+}
+
+_acq_msb_binding_error() {
+  local service
+  service=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_')
+  echo "acq(msb): cannot resolve safe credential binding for service '$service'." >&2
+  echo '     Repair its --host/--env mapping with acq secret set; use an upper-case, non-reserved env name and a valid host.' >&2
 }
 
 # _acq_msb_validate_endpoint_mapping HOST ENV — an accepted mapping is either
@@ -7213,7 +7221,7 @@ _acq_msb_validate_endpoint_mapping() {
       echo 'acq(msb): invalid --env name (use an upper-case name matching [A-Z][A-Z0-9_]*' >&2
       echo '     that is not a shell, loader, acq or msb control variable).' >&2
     else
-      echo 'acq(msb): invalid --host (use DNS names or wildcards, comma-separated).' >&2
+      echo 'acq(msb): invalid --host (use DNS names, optionally with ports, comma-separated; no wildcards).' >&2
     fi
     return 1
   fi
@@ -7329,7 +7337,7 @@ _acq_msb_refeed_one() {
 # unset immediately after the sweep.
 _acq_msb_secret_refeed() {
   local service="$1" scope_name="$2" _old_env="${5:-}" _old_host="${6:-}"
-  local applied=0 failed=0 sb targets rc
+  local applied=0 failed=0 sb targets rc previous i
   # OPT-OUT of the live-refeed sweep. A GLOBAL `acq secret set -g <svc>` normally
   # re-feeds EVERY running sandbox so a rotated key takes effect without recreate.
   # That is correct for an operator, but destructive for an out-of-band caller
@@ -7343,7 +7351,14 @@ _acq_msb_secret_refeed() {
     printf '0\n'; return 0
   fi
   if [ -n "$scope_name" ]; then
-    acq_backend_exists "$scope_name" || { echo "acq(msb): sandbox '$scope_name' not found; secret stored only." >&2; return 1; }
+    if ! acq_backend_exists "$scope_name"; then
+      if _acq_msb_confirm_absent "$scope_name"; then
+        echo "acq(msb): sandbox '$scope_name' not found; secret stored only." >&2
+        printf '0\n'; return 0
+      fi
+      echo "acq(msb): cannot inspect sandbox '$scope_name'; secret stored only." >&2
+      return 1
+    fi
     targets="$scope_name"
   else
     targets=$(_acq_msb_cli list -q 2>/dev/null) || { echo 'acq(msb): cannot list sandboxes; secret stored only.' >&2; return 1; }
@@ -7352,6 +7367,16 @@ _acq_msb_secret_refeed() {
     sb="${sb%$'\r'}"
     [ -n "$sb" ] || continue
     _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null || continue
+    if [ -z "$scope_name" ] && [ "${_ACQ_MSB_PREVIOUS_CAPTURED:-0}" = 1 ]; then
+      _old_env=''; _old_host=''
+      for ((i=0; i<${#_ACQ_MSB_PREVIOUS_TARGETS[@]}; i++)); do
+        [ "${_ACQ_MSB_PREVIOUS_TARGETS[$i]}" = "$sb" ] || continue
+        previous=${_ACQ_MSB_PREVIOUS_BINDINGS[$i]}
+        _old_env=$(printf '%s' "$previous" | cut -f1)
+        _old_host=$(printf '%s' "$previous" | cut -f2)
+        break
+      done
+    fi
     rc=0
     _acq_msb_secret_apply_one "$service" "$sb" "$_old_env" "$_old_host" </dev/null || rc=$?
     if [ "$rc" -eq 0 ]; then
@@ -7377,7 +7402,7 @@ EOF
 # Returns 2 (not applicable) when the target has no endpoint mapping for SERVICE.
 _acq_msb_secret_apply_one() (
   local service="$1" sb="$2" old_env="${3:-}" old_host="${4:-}" binding env_name host val
-  binding=$(_acq_msb_service_binding "$service" "$sb") || return 1
+  binding=$(_acq_msb_service_binding "$service" "$sb") || { _acq_msb_binding_error "$service"; return 1; }
   env_name=$(printf '%s' "$binding" | cut -f1)
   host=$(printf '%s' "$binding" | cut -f2)
   [ -n "$env_name" ] && [ -n "$host" ] || return 2
@@ -7490,6 +7515,10 @@ acq_backend_secret_set() {
   [ "$_old_rc" -ne 1 ] || return 1
   _old_env=$(printf '%s' "$_old_binding" | cut -f1)
   _old_host=$(printf '%s' "$_old_binding" | cut -f2)
+  local _ACQ_MSB_PREVIOUS_TARGETS=() _ACQ_MSB_PREVIOUS_BINDINGS=() _ACQ_MSB_PREVIOUS_CAPTURED=0
+  if [ -z "$scope_name" ] && [ -z "${ACQ_SECRET_NO_LIVE_REFEED:-}" ] && [ "$_old_rc" != 2 ]; then
+    _acq_msb_secret_capture_previous "$service" || return 1
+  fi
 
   # Store into the acq-owned store (keychain/file); value read from TTY/stdin.
   # host/env (when supplied) are persisted as a non-secret endpoint sidecar.
@@ -7523,6 +7552,29 @@ acq_backend_secret_set() {
 
   _acq_msb_secret_set_guidance "$service" "$_env" "$_host" "$applied"
   return 0
+}
+
+# Snapshot effective target endpoints before a global metadata write. A scoped
+# endpoint can inherit the global value without inheriting the global endpoint.
+_acq_msb_secret_capture_previous() {
+  local targets sb binding
+  targets=$(_acq_msb_cli list -q 2>/dev/null) || {
+    echo 'acq(msb): cannot list sandboxes before rotation; no credential was stored.' >&2
+    return 1
+  }
+  while IFS= read -r sb; do
+    sb="${sb%$'\r'}"; [ -n "$sb" ] || continue
+    _acq_msb_refeed_eligible "$1" "$sb" '' </dev/null || continue
+    binding=$(_acq_msb_service_binding "$1" "$sb") || {
+      echo "acq(msb): cannot resolve the previous endpoint for '$1' on '$sb'; repair its --host/--env mapping before rotation." >&2
+      return 1
+    }
+    _ACQ_MSB_PREVIOUS_TARGETS+=("$sb")
+    _ACQ_MSB_PREVIOUS_BINDINGS+=("$binding")
+  done <<EOF
+$targets
+EOF
+  _ACQ_MSB_PREVIOUS_CAPTURED=1
 }
 
 # Explicit replacement can repair invalid metadata; without it do not read a
@@ -7634,7 +7686,10 @@ EOF
 # removed. The value travels in the environment, never on argv.
 _acq_msb_secret_keep_own() {
   local service="$1" sb="$2" global_env="$3" _b _oenv _ohost _oval
-  _b=$(_acq_msb_service_binding "$service" "$sb")
+  if ! _b=$(_acq_msb_service_binding "$service" "$sb"); then
+    _acq_msb_unresolved_binding_warning "$service" "$sb"
+    return 0
+  fi
   _oenv=$(printf '%s' "$_b" | cut -f1)
   _ohost=$(printf '%s' "$_b" | cut -f2)
   if [ "$_oenv" != "$global_env" ]; then
@@ -7730,7 +7785,10 @@ acq_backend_secret_rm() {
   #    step 3 removes), so the live-unbind below still knows what to unbind.
   local key removed=0
   local env_name
-  env_name=$(_acq_msb_service_binding "$service" "$scope_name" | cut -f1)
+  if ! env_name=$(_acq_msb_service_binding "$service" "$scope_name" | cut -f1); then
+    env_name=''
+    _acq_msb_unresolved_binding_warning "$service" "$scope_name"
+  fi
   # _acq_secret_key fails closed on an ambiguous (dotted) name;
   # such a name could never have been stored, so treat rm as a no-op success
   # (the `|| key=""` keeps `set -e` from aborting the rm path).
@@ -7837,7 +7895,10 @@ _acq_msb_secret_ls_value() {
 # actually be bound. Never prints a value.
 _acq_msb_secret_ls_binding() {
   local svc="$1" sandbox="${2:-}" b env host
-  b=$(_acq_msb_service_binding "$svc" "$sandbox")
+  if ! b=$(_acq_msb_service_binding "$svc" "$sandbox"); then
+    _acq_msb_unresolved_binding_warning "$svc" "$sandbox"
+    printf '(unresolved)\n'; return 0
+  fi
   env=$(printf '%s' "$b" | cut -f1)
   host=$(printf '%s' "$b" | cut -f2)
   if [ -n "$env" ] && [ -n "$host" ]; then
@@ -7845,6 +7906,16 @@ _acq_msb_secret_ls_binding() {
   else
     printf '(unmapped)\n'
   fi
+}
+
+# Diagnostics contain only sanitized service/scope context, never metadata or values.
+_acq_msb_unresolved_binding_warning() {
+  local service sandbox
+  service=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_')
+  sandbox=$(printf '%s' "${2:-global}" | tr -c 'A-Za-z0-9_-' '_')
+  echo "acq(msb): warning: live binding could not be identified for '$service' ($sandbox)." >&2
+  echo '     Inspect persisted MSB bindings; remove a stale binding with msb modify SANDBOX --secret-rm OLD_ENV.' >&2
+  echo '     Repair the endpoint with acq secret set and a valid --host/--env pair before applying it again.' >&2
 }
 
 # ---------------------------------------------------------------------------

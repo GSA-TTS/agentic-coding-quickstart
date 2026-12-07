@@ -12,138 +12,6 @@ keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 
 This document captures real-world failure patterns when using Docker SBX + USAi + agent frameworks. If you're hitting something weird, it's probably in here.
 
-## Read-only host-config probe misclassifies a denied write
-
-### Symptoms and cause
-
-Readonly kit staging reports that the host-config mount looks writable even
-though host `msb inspect` records a read-only bind and direct writes fail with
-`Read-only file system`. A POSIX shell can exit with status 2 when redirection
-on the special builtin `:` fails. The original probe used that same status to
-signal a successful write, confusing denial with writability.
-
-`acq.backends/msb.sh::_acq_msb_host_config_mount_probe` now isolates the write
-attempt in a subshell. Only an actual successful write selects status 2;
-denial returns 0, while missing/inaccessible mounts and transport errors remain
-refusals. Host mount-record, version and platform checks still apply. The
-real-shell regression is in `test/bats/84-msb-ro-mount-qualification.bats`.
-
-Measured with MSB 0.7.11 on macOS ARM64: the root guest write to a readonly
-canary was denied, a writable control succeeded, and the host sentinel remained
-unchanged. With the fixed probe, the existing OCI kit installed Podman and
-passed its rootless startup self-test. This does not qualify all inner-container
-isolation controls or prove general read-only enforcement across platforms.
-
-## Rootless nested Podman lacks cgroup delegation
-
-The OCI kit may install successfully and pass its storage self-test while an
-inner container with explicit memory/CPU/PID limits still cannot start. In the
-measured MSB 0.7.11 guest, Podman 5.7.0 reported cgroup v2, cgroupfs and an empty
-delegated controller list. The bounded network-off test was refused:
-
-```text
-unable to apply cgroup configuration: rootless needs no limits + no cgrouppath
-when no permission is granted for cgroups
-```
-
-Do not remove mandatory limits to label this a successful isolated runner.
-The outer sandbox owner must provide a reviewed cgroup-delegation path, or use
-another qualified backend, before rootless inner containers can satisfy that
-resource contract. Reopen qualification when delegation is available; verify
-effective memory, CPU and PID enforcement alongside network/source/credential
-separation and cleanup. Kit installation and rootless storage readiness alone
-are insufficient evidence. No host engine socket or privileged-host workaround
-is required or authorized by this guidance.
-
-## MSB still fails authentication after saving a new USAi key
-
-`acq secret ls` shows the host store, not a sandbox's active binding. Earlier
-versions hid rejected `msb modify --secret` calls and returned success after
-saving the key. MSB may require a restart to apply a secret change. Rotation
-through `acq usai-rotate-api-key` uses the same application path.
-
-Check variable presence without printing its value or expanding it on the host:
-
-```bash
-acq exec SANDBOX -- sh -c \
-  'if [ -n "${USAI_API_KEY:-}" ]; then echo present; else echo missing; fi'
-```
-
-Presence alone does not prove the key is valid or the binding is active. For a
-failed application, explicitly permit a named sandbox to restart using this
-Bash-only recovery (override Python selection with `ACQ_IMPL=bash`):
-
-```bash
-ACQ_IMPL=bash acq --backend msb secret set SANDBOX usai --restart
-```
-
-Enter the new key at the prompt. This supplies other acq-managed credentials for
-the restart and lets MSB restart if needed; running processes may be interrupted,
-but the sandbox is not recreated. Global `--restart` is refused. If MSB still
-rejects the change, acq returns failure with the target's name; check installed
-MSB version and non-secret binding metadata rather than dumping credentials.
-See [ADR-0043](adr/0043-explicit-msb-secret-update-recovery.md).
-
-## Provider-input validator dependencies are missing
-
-### Symptoms
-
-- `acq create` stops before backend creation.
-- The error requires exact `PyYAML` and `jsonschema` versions.
-
-### Fix: release install (Homebrew, npm, `install.sh --release`)
-
-`--apply` alone uses the offline wheelhouse bundled with the release:
-
-```bash
-scripts/setup-provider-input-validator --apply
-```
-
-The runtime is stored under `$XDG_DATA_HOME/acq/provider-input-validator` (or
-`~/.local/share/acq/provider-input-validator`) and does not modify global Python
-packages. The default invocation is a dry run; `--apply` builds a fresh,
-hash-verified environment and only replaces a working runtime after validation
-succeeds. Re-run the command after changing Quickstart versions if the pinned
-requirements change.
-
-### Fix: git checkout / development install (no wheelhouse)
-
-A working-tree clone (`install.sh --clone`, or running `./acq` directly from a
-`git checkout`) has no release wheelhouse. Use the `--online` flag, which
-downloads the same hash-locked packages from PyPI instead:
-
-```bash
-scripts/setup-provider-input-validator --apply --online
-```
-
-Network access is restricted to this explicit setup call; `acq create` itself
-remains fully offline after the runtime is installed.
-
-If the error message already names this command, that means `acq` detected a git
-checkout with no wheelhouse and surfaced the hint automatically.
-
-### Alternative: `ACQ_PROVIDER_INPUT_PYTHON`
-
-If you already have a Python interpreter with the exact required versions
-(`PyYAML 6.0.3` and `jsonschema 4.26.0`), point `acq` at it directly:
-
-```bash
-export ACQ_PROVIDER_INPUT_PYTHON=/path/to/python3
-acq create opencode .
-```
-
-`acq` validates the dependency versions at startup and exits with a clear error
-if they do not match. This is useful when a system-managed environment already
-carries the right packages, or when the setup script cannot run (restricted
-network, air-gapped lab). It is not a substitute for the pinned runtime in
-production; the venv created by `setup-provider-input-validator` is preferred
-because it is isolated from system upgrades.
-
-The lock supports Linux x86_64/aarch64 with Python 3.12, macOS x86_64/arm64 with
-Python 3.12-3.14, and Windows x86_64/arm64 with
-Python 3.12. An unsupported OS, architecture, or Python version fails before
-installation; use one of the supported runtimes rather than bypassing hashes.
-
 ## Tracked compatibility follow-up: discovery opt-out during forward migration
 
 The Bash-to-Python forward importer skips the control-plane source and interprets
@@ -5726,6 +5594,44 @@ not establish native macOS acceptance. If an untrappable termination leaves echo
 disabled, run
 `stty sane` on the host terminal. See
 [ADR-0041](adr/0041-hold-terminal-echo-off-during-secret-entry.md).
+
+---
+
+## 101. MSB still fails authentication after saving a new USAi key
+
+`acq secret ls` shows the host store, not a sandbox's active binding. Earlier
+versions hid rejected `msb modify --secret` calls and returned success after
+saving the key. MSB may require a restart to apply a secret change. Rotation
+through `acq usai-rotate-api-key` uses the same application path.
+
+Check variable presence without printing its value or expanding it on the host:
+
+```bash
+acq exec SANDBOX -- sh -c \
+  'if [ -n "${USAI_API_KEY:-}" ]; then echo present; else echo missing; fi'
+```
+
+Presence alone does not prove the key is valid or the binding is active. For a
+failed application, explicitly permit a named sandbox to restart using this
+Bash-only recovery (override Python selection with `ACQ_IMPL=bash`):
+
+```bash
+ACQ_IMPL=bash acq --backend msb secret set SANDBOX usai --restart
+```
+
+Enter the new key at the prompt. This supplies other acq-managed credentials for
+the restart and lets MSB restart if needed; running processes may be interrupted,
+but the sandbox is not recreated. Global `--restart` is refused. If MSB still
+rejects the change, acq returns failure with the target's name; check installed
+MSB version and non-secret binding metadata rather than dumping credentials.
+See [ADR-0043](adr/0043-explicit-msb-secret-update-recovery.md).
+
+A named secret set before sandbox creation succeeds as store-only when MSB
+confirms the sandbox is absent. An inspection error is not absence and fails.
+Malformed endpoint metadata is reported with its service name; repair it using
+a complete, valid `--host`/`--env` pair. Credential removal still deletes the
+stored value when metadata is corrupt, but warns that a persisted live binding
+could not be identified and must be inspected separately.
 
 ---
 

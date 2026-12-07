@@ -651,13 +651,21 @@ _acq_secret_meta_file_for() {
 acq_secret_meta_store() {
   local service="$1" sandbox="${2:-}" host="$3" env="$4" key f
   [ -n "$host" ] && [ -n "$env" ] || return 0
+  # When MSB is loaded, write exactly the mappings its apply path accepts.
+  if command -v _acq_msb_binding_ok >/dev/null 2>&1; then
+    if ! _acq_msb_binding_ok "$env" "$host"; then
+      _acq_msb_binding_error "$service"
+      return 1
+    fi
+  else
+    case "$host" in
+      ""|*[!A-Za-z0-9.,*_-]*) acq_debug "secret meta: refusing unsafe host '$host' for '$service'"; return 1 ;;
+    esac
+  fi
   # Env var name must be a POSIX-ish identifier; hosts are DNS names/wildcards
   # optionally comma-separated. Reject anything else (defense before argv use).
   case "$env" in
     ""|*[!A-Za-z0-9_]*) acq_debug "secret meta: refusing unsafe env '$env' for '$service'"; return 1 ;;
-  esac
-  case "$host" in
-    ""|*[!A-Za-z0-9.,*_-]*) acq_debug "secret meta: refusing unsafe host '$host' for '$service'"; return 1 ;;
   esac
   # _acq_secret_key fails closed (empty output, non-zero) on a name that would
   # make the key non-injective (a dotted service/sandbox).
