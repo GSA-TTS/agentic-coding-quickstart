@@ -1765,11 +1765,13 @@ def _run_prepare_locked(
         print(CLONE_REATTACH_NOTE.format(name=name), file=sys.stderr)
     kit_msb.cli_kits_read(name, backend=backend)  # validate persisted refs before reattach/heal changes
     # Recorded profile and typed restrictions precede the resume-capable helper.
-    selected_record = state.record_read(backend, name)
-    if backend == "msb" and selected_record is not None and selected_record.get("agent") == "opencode":
-        if target != "opencode" or parsed.kit or opts.publish or opts.extras:
-            raise fresh_launch.terminal_refusal()
-        fresh_launch.existing_profile(name, selected_record)
+    # MSB only: SBX keeps its own reattach read and error handling unchanged.
+    if backend == "msb":
+        selected_record = state.record_read(backend, name)
+        if selected_record is not None and selected_record.get("agent") == "opencode":
+            if target != "opencode" or parsed.kit or opts.publish or opts.extras:
+                raise fresh_launch.terminal_refusal()
+            fresh_launch.existing_profile(name, selected_record)
     found, exit_code = _reattach_workspace(backend, name, workspace, emit_json)
     if found is None:
         return None, exit_code
