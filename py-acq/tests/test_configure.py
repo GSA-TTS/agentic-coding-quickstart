@@ -275,12 +275,8 @@ def test_windows_nul_stdin_is_not_interactive(monkeypatch, tmp_path, capsys):
 
 
 @needs_bash
-@pytest.mark.parametrize("local_dirs", [None, "/example/personal kits:/example/team kits"],
-                         ids=["default-local-dirs", "configured-local-dirs"])
-def test_human_report_matches_bash(tmp_path, local_dirs):
+def test_human_report_matches_bash(tmp_path):
     seed = SEED + b"scope_github_token: yes\nprovider_kit: example/kit\n"
-    if local_dirs is not None:
-        seed += f"local_kit_dirs: {local_dirs}\n".encode()
     path = _write_config(seed)
     env = _bash_env(tmp_path)
     bash = subprocess.run([BASH, str(BASH_ACQ), "configure"], env=env, capture_output=True,
@@ -290,13 +286,10 @@ def test_human_report_matches_bash(tmp_path, local_dirs):
                             stdin=subprocess.DEVNULL, timeout=120, check=False)
     assert bash.returncode == 0 and python.returncode == 0, (bash.stderr, python.stderr)
     # Compare shared output exactly, asserting each documented implementation-only
-    # line before removing it. Local collection discovery is currently Bash-only.
+    # line before removing it.
     note = configure.PINNED_ONLY_NOTE.encode() + b"\n"
-    local_line = f"      local kit dirs:     {local_dirs or ''} (default: XDG config/acq/kits)\n".encode()
     assert python.stderr.count(note) == 1
-    assert bash.stderr.count(local_line) == 1
-    assert b"local kit dirs:" not in python.stderr
-    assert python.stderr.replace(note, b"", 1) == bash.stderr.replace(local_line, b"", 1)
+    assert python.stderr.replace(note, b"", 1) == bash.stderr
     assert python.stdout == bash.stdout == b""
     assert path.read_bytes() == seed
 

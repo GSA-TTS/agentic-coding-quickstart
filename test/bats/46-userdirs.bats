@@ -318,7 +318,7 @@ set ACQ_STATE_DIR to an absolute path, or unset it to use \$XDG_STATE_HOME/acq (
   run env XDG_CACHE_HOME=rel-cache bash -c '
     . "$1/acq.backends/common.sh"
     kit_translate_fetch() { printf "fetch base=%s\n" "$2" >> "$CALLS"; return 1; }
-    acq_kit_source_provider_kits github.com/example/kits v1 kits
+    acq_kit_source_provider_kits github.com/example/kits "~v1" kits
   ' _ "$REPO_ROOT"
   assert_success
   run cat "$CALLS"

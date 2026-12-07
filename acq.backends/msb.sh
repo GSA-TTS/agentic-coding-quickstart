@@ -5004,6 +5004,11 @@ EOF
         return 1
       fi
       echo "acq(msb): warning: kit did not fully apply: $kd" >&2
+      if _acq_source_managed_ref "$kitref"; then
+        acq_spin_stop "Applying configuration kits"
+        echo 'acq(msb): selected source kit failed; no applied-commit record was published.' >&2
+        return 1
+      fi
       echo "acq(msb):   the sandbox is up; re-run 'acq run' to re-apply, or inspect with ACQ_DEBUG=1." >&2
     fi
   done
@@ -5037,8 +5042,8 @@ EOF
   # (see acq_cli_kits_write). Without this, a resume heals only the built-ins +
   # whatever ACQ_EXTRA_KITS the resume shell happens to export, leaving a
   # `--kit` kit's supervised daemon dead (ports mapped, nothing listening).
-  # Best-effort; never affects the sandbox.
-  acq_cli_kits_write msb "$name" || true
+  # Source-managed snapshots must be durable before creation reports success.
+  acq_cli_kits_write_created msb "$name" || return 1
 }
 
 # ---------------------------------------------------------------------------

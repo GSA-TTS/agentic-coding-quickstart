@@ -91,7 +91,8 @@ def exercise(repo, root, height):
         kit = root / "personal" / f"kit-{i:02}"
         kit.mkdir(parents=True)
         (kit / "spec.yaml").write_text('schemaVersion: "hybrid/v1"\n')
-    config.write_text(f"local_kit_dirs: {root}/personal\nkit_sources: none\n")
+    encoded = str(root / "personal").replace("%", "%25").replace(" ", "%20")
+    config.write_text(f"kit_sources: local:{encoded}\n")
     env = dict(os.environ, HOME=str(root), XDG_CONFIG_HOME=str(root / "config"),
                ACQ_KIT_SOURCES="none", TERM="xterm", COLUMNS="120")
     for key in ("ACQ_NO_PROMPT", "ACQ_NO_PROGRESS", "ACQ_PROMPT_TEST_INPUT", "LINES"):
