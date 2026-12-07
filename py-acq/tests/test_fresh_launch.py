@@ -4,14 +4,24 @@ No no-op preparation barrier is used. Native terminal handoff qualification is
 separate from these offline selection tests.
 """
 
-from dataclasses import replace
-from contextlib import contextmanager
 import json
+from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
-from acq_py import fresh_inputs, fresh_launch, kit_msb, kitspec, msb, msb_preparation, provider_input, provider_validator, security
+from acq_py import (
+    fresh_inputs,
+    fresh_launch,
+    kit_msb,
+    kitspec,
+    msb,
+    msb_preparation,
+    provider_input,
+    provider_validator,
+    security,
+)
 from acq_py.commands import common, lifecycle, session
 from acq_py.runtime_preparation import parse_result
 
@@ -199,6 +209,7 @@ def test_lifecycle_failure_with_old_config_emits_no_success(operational, monkeyp
 def test_public_commands_refuse_unqualified_backend_before_guest_effects(monkeypatch, capsys, command):
     monkeypatch.setenv("ACQ_MSB_BIN", "__stub__")
     monkeypatch.setenv("ACQ_MSB_VERSION", "0.7.7")
+    monkeypatch.setenv("ACQ_MSB_STUB_FRESH", "0")
     monkeypatch.setattr(msb, "exists", lambda name: True)
     monkeypatch.setattr(msb, "list_names", lambda: ["box"])
     monkeypatch.setattr(msb, "running_names", lambda: ["box"])
@@ -209,12 +220,28 @@ def test_public_commands_refuse_unqualified_backend_before_guest_effects(monkeyp
     assert rc != 0 and "unsupported" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("held", [None, "promoted-held-token"])
+def test_native_session_snapshot_survives_promotion_but_not_replacement(monkeypatch, held):
+    monkeypatch.setattr(msb, "held_read", lambda name: SimpleNamespace(instance=held))
+    monkeypatch.setattr(fresh_launch, "_native_session_instance", lambda name: "native:original")
+    assert fresh_launch.session_instance_matches("box", "native:original")
+    monkeypatch.setattr(fresh_launch, "_native_session_instance", lambda name: "native:replacement")
+    assert not fresh_launch.session_instance_matches("box", "native:original")
+
+
+def test_held_session_snapshot_never_falls_back_to_native_identity(monkeypatch):
+    monkeypatch.setattr(msb, "held_read", lambda name: SimpleNamespace(instance="replacement"))
+    monkeypatch.setattr(fresh_launch, "_native_session_instance", lambda name: pytest.fail("held snapshot fell back"))
+    assert not fresh_launch.session_instance_matches("box", "original")
+
+
 @pytest.mark.parametrize("route", ["exec", "shell", "attach", "typed-run", "named-run"])
 @pytest.mark.parametrize("replacement", ["before-lock", "quarantined", "during-ack"])
 def test_all_session_routes_select_and_acknowledge_under_one_lock(
         operational, monkeypatch, capsys, route, replacement):
-    from acq_py import kits, lock
     import copy
+
+    from acq_py import kits, lock
 
     current = {"agent": "shell", "workspace": "/work"}
     held = False
@@ -354,9 +381,10 @@ def test_all_session_routes_select_and_acknowledge_under_one_lock(
                                     "hup-control", "hup-recheck", "hup-sync"])
 @pytest.mark.parametrize("verb", ["attach", "exec", "shell"])
 def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operational, monkeypatch, capsys, ending, verb, request):
+    import signal
+
     from acq_py import kits, lock
     from acq_py.cli import _Terminated
-    import signal
 
     hup = ending == "hup" or ending.startswith("hup-")
     interruption = _Terminated(signal.SIGHUP if hup else signal.SIGTERM)
@@ -466,7 +494,7 @@ def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operationa
         try:
             signal.getsignal(signal.SIGHUP)(signal.SIGHUP, None)
         except BaseException:
-            raise msb_preparation.ManagedJobError("synthetic finalizer masked signal")
+            raise msb_preparation.ManagedJobError("synthetic finalizer masked signal") from None
 
     if ending == "hup-sync":
         original_write = fresh_launch._write_attempt
@@ -932,6 +960,7 @@ def test_spawned_process_without_job_id_still_retains_exclusion_and_ca(operation
 @pytest.mark.parametrize("signame", ["SIGTERM", "SIGHUP"])
 def test_signal_inside_popen_return_defers_until_handle_owned(operational, monkeypatch, signame):
     import signal
+
     from acq_py import cli, lock
 
     signum = getattr(signal, signame)
@@ -995,6 +1024,7 @@ def test_signal_inside_popen_return_defers_until_handle_owned(operational, monke
 def test_cleanup_lock_refusal_reaps_live_owned_host_only(operational, monkeypatch):
     import subprocess
     import sys
+
     from acq_py import lock
 
     @contextmanager
@@ -1170,6 +1200,7 @@ def test_attempt_parent_sync_failure_prevents_spawn(operational, monkeypatch):
 def test_pre_attempt_ca_unlink_failure_preserves_primary_and_restores_handlers(monkeypatch, tmp_path, capsys, primary):
     import signal
     from pathlib import Path
+
     from acq_py.cli import _Terminated
 
     interruption = _Terminated(signal.SIGHUP)

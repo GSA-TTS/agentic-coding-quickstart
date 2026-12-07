@@ -29,7 +29,8 @@ from pathlib import Path
 import pytest
 
 from acq_py import hostexec, msb, sbx, state
-from fresh_fixture import fresh_fixture, jobs, qualified_session_fixture, trusted_fresh_root as trusted_fresh_root
+from fresh_fixture import fresh_fixture, jobs, qualified_session_fixture
+from fresh_fixture import trusted_fresh_root as trusted_fresh_root
 
 posix_only = pytest.mark.skipif(sys.platform == "win32", reason="POSIX terminals and signals")
 
@@ -1000,10 +1001,11 @@ def _main(capsys, *argv: str) -> tuple[int, dict | None, str]:
 def test_all_msb_session_routes_refuse_unqualified_version_before_effects(
         monkeypatch, tmp_path, capfd, version, command):
     from acq_py import fresh_launch
-    from acq_py.commands import session, lifecycle
+    from acq_py.commands import lifecycle, session
 
     _stub_msb(monkeypatch, tmp_path)
     monkeypatch.setenv("ACQ_MSB_VERSION", version)
+    monkeypatch.setenv("ACQ_MSB_STUB_VERSION", version)
     monkeypatch.setattr(state, "record_read", lambda *args: pytest.fail("version refusal read session record"))
     monkeypatch.setattr(session, "prepare_session", lambda *args: pytest.fail("version refusal ran guest setup"))
     monkeypatch.setattr(lifecycle, "_onboarding", lambda *args: pytest.fail("version refusal prompted"))
@@ -1016,9 +1018,10 @@ def test_all_msb_session_routes_refuse_unqualified_version_before_effects(
 
 @pytest.mark.parametrize("verb", ["exec", "attach", "shell"])
 def test_sbx_session_dispatch_never_enters_msb_qualification(fake, monkeypatch, capfd, verb):
+    from types import SimpleNamespace
+
     from acq_py import fresh_launch
     from acq_py.commands import session
-    from types import SimpleNamespace
 
     _record("sbx")
     monkeypatch.setattr(fresh_launch, "require_session_backend",

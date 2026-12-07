@@ -16,7 +16,8 @@ from pathlib import Path
 import pytest
 
 from acq_py import cli, migration, state
-from fresh_fixture import fresh_fixture as _fresh_fixture, qualified_session_fixture
+from fresh_fixture import fresh_fixture as _fresh_fixture
+from fresh_fixture import qualified_session_fixture
 
 pytestmark = pytest.mark.provider_key  # creates msb sandboxes: needs a stored provider key
 
@@ -663,10 +664,15 @@ def test_recreate_refuses_a_recorded_workspace_holding_acq_state(monkeypatch, tm
     assert state.record_read("msb", "sec")["ro_host_config"] is True
 
 
-def test_fresh_stub_is_explicit_and_has_no_implicit_live_success(monkeypatch, tmp_path, capsys):
+def test_session_stub_defaults_to_pinned_controls_without_implicit_live_success(monkeypatch, tmp_path, capsys):
     from acq_py import _stub_msb
 
     _env(monkeypatch, tmp_path)
+    assert _stub_msb.main(["msb", "--version"]) == 0
+    assert capsys.readouterr().out == "msb 0.8.4\n"
+    assert _stub_msb.main(["msb", "jobs", "--help"]) == 0
+    capsys.readouterr()
+    monkeypatch.setenv("ACQ_MSB_STUB_FRESH", "0")
     assert _stub_msb.main(["msb", "--version"]) == 0
     assert capsys.readouterr().out == "msb 0.7.7\n"
     assert _stub_msb.main(["msb", "jobs", "--help"]) == 1
@@ -679,6 +685,28 @@ def test_fresh_stub_is_explicit_and_has_no_implicit_live_success(monkeypatch, tm
                            "--user", "agent", "box", "--", "/bin/sh", "-c", 'exec "$@"',
                            "acq-preparation-test", "/bin/sh", "-c", "synthetic", "acq-preparation"]) == 1
     assert _jobs(tmp_path, "box") == []
+
+
+def test_default_session_stub_acknowledges_seeded_legacy_without_preparation(monkeypatch, tmp_path, capsys):
+    from acq_py import _stub_msb
+
+    _env(monkeypatch, tmp_path, catalog={"box": "running"})
+    assert _stub_msb.main(["msb", "exec", "--stream", "--no-tty", "-u", "agent",
+                           "box", "--", "/bin/sh", "-c", 'exec "$@"',
+                           "acq-launch-synthetic", "/bin/sh", "-l"]) == 0
+    capsys.readouterr()
+    assert _stub_msb.main(["msb", "jobs", "--all", "--limit", "100",
+                           "--format", "json", "box"]) == 0
+    items = json.loads(capsys.readouterr().out)["items"]
+    assert len(items) == 1
+    assert items[0]["command"][3] == "acq-launch-synthetic"
+    assert items[0]["runtime_boot_id"].startswith("boot_")
+    assert items[0]["exit_code"] == 0
+    assert "ACQ_MSB_STUB_PREPARATION_STDOUT" not in os.environ
+    assert _stub_msb.main(["msb", "exec", "--stream", "--no-stdin", "--timeout", "1s",
+                           "--user", "agent", "box", "--", "/bin/sh", "-c", 'exec "$@"',
+                           "acq-preparation-test", "/bin/sh", "-c", "synthetic", "acq-preparation"]) == 1
+    assert len(_jobs(tmp_path, "box")) == 1
 
 
 @pytest.mark.parametrize("limit", [1, 100, 0, 101, 256])
