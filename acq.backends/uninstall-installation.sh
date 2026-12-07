@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installation ownership and migrated-state checks for the shared recovery engine.
 # State roots are initialized by the companion uninstall module.
-# shellcheck disable=SC2154
+# shellcheck disable=SC2154,SC2034
 
 uninstall_installation_inventory() {
   local name line marker
@@ -9,6 +9,8 @@ uninstall_installation_inventory() {
   [ "$uninstall_install" = "$uninstall_data" ] || {
     uninstall_error 'Custom ACQ_INSTALL_DIR requires manual ownership review; no files removed.'; return 1; }
   uninstall_validate_root "$uninstall_install" acq || return 1
+  uninstall_preview_root="$HOME/.local/share/acq-python-preview"
+  uninstall_preview_inventory || return 1
   uninstall_owned=()
   uninstall_marked=0
   marker="$uninstall_install/.acq-v1-install"
@@ -49,6 +51,7 @@ uninstall_installation_inventory() {
 
 uninstall_installation_remove() {
   local name entry
+  uninstall_preview_remove || return 1
   if [ "$uninstall_marked" = 1 ]; then
     for name in ${uninstall_owned[@]+"${uninstall_owned[@]}"}; do
       # Top-level symlinks are unlinked, never traversed; directories are removed
@@ -127,7 +130,7 @@ uninstall_migrated_state() {
     "$uninstall_state/provider-credentials"/*.json "$uninstall_state/github-scope"/*/*.json \
     "$uninstall_state/msb-secret-bindings"/*.json "$uninstall_state/kit-sources"/*.json \
     "$uninstall_state/provenance"/*/*.json "$uninstall_state/kit-consent"/*/*.json \
-    "$uninstall_state/kit-applied"/*/*.json "$uninstall_state/generation"; do
+    "$uninstall_state/kit-applied"/*/*.json "$uninstall_state/secret-rev"/*.json "$uninstall_state/generation"; do
     [ -e "$file" ] || continue
     uninstall_validate_root "$file" "${file##*/}" || return 1
     # System parsers are independent of the user-writable installation being
@@ -143,14 +146,123 @@ uninstall_migrated_state() {
     fi
     [ -n "$python" ] || { uninstall_error 'JSON state needs a working system Python 3 parser at /usr/bin/python3, /usr/local/bin/python3, or /opt/homebrew/bin/python3. Repair or install one before retrying; no files removed.'; return 1; }
     "$python" -I - "$file" <<'PY' || { uninstall_error "Unknown or invalid migrated state: $file"; return 1; }
-import json, sys
+import hashlib, json, re, sys
+from pathlib import Path
+def unique(pairs):
+    doc = {}
+    for key, value in pairs:
+        if key in doc:
+            raise ValueError("duplicate field")
+        doc[key] = value
+    return doc
 with open(sys.argv[1], encoding="utf-8") as stream:
-    record = json.load(stream)
-if not isinstance(record, dict) or type(record.get("schema")) is not int or record["schema"] != 1:
+    record = json.load(stream, object_pairs_hook=unique)
+path = Path(sys.argv[1])
+schemas = (1, 2) if path.parent.name == "msb-secret-bindings" else (1,)
+revision = path.parent.name == "secret-rev"
+legacy_revision = revision and isinstance(record, dict) and set(record) == {"committed", "pending"}
+if not isinstance(record, dict) or (not legacy_revision and (
+        type(record.get("schema")) is not int or record["schema"] not in schemas)):
     sys.exit(1)
 minimum = record.get("min_reader", 1)
-if type(minimum) is not int or minimum > 1:
+if type(minimum) is not int or minimum > max(schemas):
     sys.exit(1)
+def matches(pattern, value):
+    return isinstance(value, str) and re.fullmatch(pattern, value) is not None
+def authority_ok(a):
+    return a is None or (isinstance(a, dict) and set(a) == {"kind", "id", "location"}
+        and a["kind"] in ("file", "dpapi", "metadata", "provider-pin")
+        and matches(r"a:[0-9a-f]{32}", a["id"]) and matches(r"[0-9a-f]{64}", a["location"]))
+def env_ok(value):
+    forbidden = ("PATH IFS ENV HOME SHELLOPTS BASHOPTS PS4 CDPATH TMPDIR TMP TEMP SHELL USER LOGNAME "
+        "LANG LANGUAGE COMSPEC SYSTEMROOT WINDIR PATHEXT USERPROFILE HOMEDRIVE HOMEPATH "
+        "APPDATA LOCALAPPDATA PROGRAMDATA HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY "
+        "SSL_CERT_FILE SSL_CERT_DIR REQUESTS_CA_BUNDLE CURL_CA_BUNDLE").split()
+    prefixes = ("ACQ_", "MSB_", "SBX_", "XDG_", "LD_", "DYLD_", "PYTHON", "GIT_", "BASH_", "LC_")
+    return matches(r"[A-Z][A-Z0-9_]*", value) and value not in forbidden and not value.startswith(prefixes)
+def apply_ok(e):
+    fields = {"source", "scope", "env", "host", "authority", "revision", "applied_revision", "attempt", "status", "status_at"}
+    if not isinstance(e, dict) or set(e) != fields:
+        return False
+    if e["status"] not in ("applied", "pending", "failed", "unknown") or e["source"] not in ("sandbox", "global", "environment"):
+        return False
+    if (e["source"] == "sandbox" and not matches(r"[A-Za-z0-9_-]+", e["scope"])) or (
+            e["source"] != "sandbox" and e["scope"] is not None):
+        return False
+    if not env_ok(e["env"]) or not isinstance(e["host"], str) or not e["host"]:
+        return False
+    a = e["authority"]
+    if not isinstance(a, dict) or set(a) != {"value", "endpoint"}:
+        return False
+    v, p = a["value"], a["endpoint"]
+    if v is not None and not (isinstance(v, dict) and authority_ok(v) and v["kind"] in ("file", "dpapi")):
+        return False
+    if p is not None and p != "builtin-v1" and not (isinstance(p, dict) and authority_ok(p) and p["kind"] == "metadata"):
+        return False
+    for key in ("revision", "applied_revision"):
+        if e[key] is not None and not matches(r"r:[0-9a-f]{32}(?:\+r:[0-9a-f]{32})?", e[key]):
+            return False
+    if not matches(r"t:[0-9a-f]{32}", e["attempt"]) or not matches(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", e["status_at"]):
+        return False
+    if e["revision"] is not None and (v is None or p is None):
+        return False
+    if e["source"] == "environment" and (e["revision"] is not None or e["applied_revision"] is not None or e["status"] != "unknown"):
+        return False
+    if e["status"] == "applied":
+        return e["revision"] is not None and e["applied_revision"] == e["revision"]
+    return e["applied_revision"] is None
+if path.parent.name == "msb-secret-bindings":
+    # Match held_path/held_read and apply_record, without importing the installation.
+    name = record.get("sandbox")
+    if not isinstance(name, str):
+        sys.exit(1)
+    filename = re.sub(r"[^A-Za-z0-9._-]", "_", name) + "." + hashlib.sha256(name.encode("utf-8")).hexdigest()[:8] + ".json"
+    if path.name != filename:
+        sys.exit(1)
+    bindings, complete, services = record.get("bindings"), record.get("complete"), record.get("services")
+    if not isinstance(bindings, dict) or not isinstance(complete, bool) or not isinstance(services, list):
+        sys.exit(1)
+    if not all(env_ok(k) and isinstance(v, dict) and all(isinstance(v.get(f), str) for f in ("service", "host", "scope"))
+               for k, v in bindings.items()) or not all(isinstance(s, str) for s in services):
+        sys.exit(1)
+    if record["schema"] == 2:
+        apply = record.get("apply")
+        if not matches(r"i:[0-9a-f]{32}", record.get("instance")) or not isinstance(apply, dict) or not all(
+                matches(r"[A-Za-z0-9_-]+", k) and apply_ok(v) for k, v in apply.items()):
+            sys.exit(1)
+    possible = record.get("possible_bindings", [])
+    if not isinstance(possible, list) or not all(isinstance(e, dict) and set(e) == {"env", "service", "host", "scope"}
+            and env_ok(e["env"]) and matches(r"[A-Za-z0-9_-]+", e["service"])
+            and isinstance(e["host"], str) and bool(e["host"]) and e["scope"] in ("global", "sandbox") for e in possible):
+        sys.exit(1)
+if path.name == "generation":
+    gen = record.get("generation")
+    if type(gen) is not int or not 0 <= gen <= 2:
+        sys.exit(1)
+    done = record.get("bash_import_done", [])
+    marks = {"sandboxes", "sandboxes:msb", "sandboxes:sbx", "kit_sources", "provider_credentials"}
+    if not isinstance(done, list) or any(not isinstance(p, str) or p not in marks for p in done):
+        sys.exit(1)
+    if gen < 1 and any(k.startswith("bash_import_") for k in record):
+        sys.exit(1)
+    if "bash_import_warned" in record and not isinstance(record["bash_import_warned"], str):
+        sys.exit(1)
+    warnings = record.get("bash_import_warnings", [])
+    if not isinstance(warnings, list) or any(not isinstance(w, str) for w in warnings):
+        sys.exit(1)
+if revision:
+    if not re.fullmatch(r"acq\.[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?", path.stem):
+        sys.exit(1)
+    if not legacy_revision and set(record) != {"schema", "committed", "pending", "authority"}:
+        sys.exit(1)
+    for field in ("committed", "pending"):
+        token = record[field]
+        if token is not None and (not isinstance(token, str) or not re.fullmatch(r"r:[0-9a-f]{32}", token)):
+            sys.exit(1)
+    if not legacy_revision:
+        auth = record["authority"]
+        if not isinstance(auth, dict) or set(auth) != {"value", "metadata"} or not all(authority_ok(a) for a in auth.values()):
+            sys.exit(1)
 PY
   done
 }

@@ -17,6 +17,7 @@ setup() {
   unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
   . "$REPO_ROOT/acq.backends/uninstall-files.sh"
   . "$REPO_ROOT/acq.backends/msb-version-policy.sh"
+  . "$REPO_ROOT/acq.backends/uninstall-preview.sh"
   . "$REPO_ROOT/acq.backends/uninstall-installation.sh"
   # Capture the real cleanup body for isolated command-contract tests.
   # Consumed by the Keychain tests in 07-uninstall.bats.

@@ -3,7 +3,7 @@ title: "Remove ACQ and Microsandbox"
 description: "Guided local removal, standalone Mac recovery, and verification."
 status: canonical
 tier: 2
-last_updated: 2026-12-04
+last_updated: 2026-12-07
 related_files: ["../../acq", "../../acq.backends/uninstall.sh", "../adr/0042-guided-acq-msb-uninstall.md"]
 ---
 
@@ -83,6 +83,11 @@ state, an existing system Python parser must validate schema versions;
 if none works, the wizard stops before deleting files. It never installs a
 parser or migrates state during removal.
 
+State preflight recognizes binding schemas 1 and 2 separately from schema-1
+sandbox/kit records. Generation checkpoints are checked for duplicate fields,
+supported generations and valid Bash-import history. Credential-revision records
+are checked against their own legacy/current formats before whole-state cleanup.
+
 Before listing any sandbox, the wizard checks MSB's version using the shared
 policy in `acq.backends/msb-version-policy.sh` (ADR-0032). Unsupported, unknown,
 prerelease, and build-suffixed versions stop before opening the catalog, even for
@@ -94,8 +99,21 @@ prerelease, and build-suffixed versions stop before opening the catalog, even fo
   and the `acq-python` launcher. Unowned files in that directory are preserved,
   including across repeated removal. Custom Python installation roots stop for
   manual ownership review. System Python is kept.
+- The active Python preview at `~/.local/share/acq-python-preview`, when its
+  receipt matches the default root and public command. Recovery removes only
+  files whose hashes (or runtime-alias targets) match `.acq-python-preview-files`.
+  Modified and unlisted files are preserved even inside runtime/source directories.
+  The receipt and exhausted inventory remain for safe retries; recreated names
+  already relinquished by interrupted removal are never reclaimed.
+  The receipt and inventory are user-writable ownership bookkeeping, not
+  authenticated evidence: they protect against stale inventory, modified files
+  and unlisted files, not a same-user attacker who can edit the inventory (and
+  can already delete the same files directly). Recovery checks moved payloads
+  before deleting them; changed payloads are restored when possible and removal
+  stops for review/retry. Same-user mutation of pending paths remains out of scope.
 - ACQ settings, state, and caches under `~/.config/acq`, `~/.local/state/acq`,
   and `~/.cache/acq`, including its offline validator runtime.
+
 - All MSB sandboxes, volumes, images, credentials, and files under
   `~/.microsandbox`, plus recognized MSB Homebrew packages and command links.
 - Saved ACQ credentials in macOS Keychain, including entries whose on-disk

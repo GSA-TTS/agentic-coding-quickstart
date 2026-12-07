@@ -1,0 +1,307 @@
+"""Recovery against current state producers and the real offline preview installer."""
+
+import hashlib
+import json
+import os
+import subprocess
+import tarfile
+from pathlib import Path
+
+import pytest
+
+from acq_py import apply_record, migration, msb, secret_revision, state
+from test_install import _bin_dir, _install_dir, _make_release, _run_installer
+
+ROOT = Path(__file__).resolve().parents[2]
+pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX recovery engine")
+
+
+def recovery(tmp_path, *args, before=""):
+    """Build real recovery; isolate host discovery/keyrings, not cleanup bodies."""
+    script = tmp_path / "recovery.command"
+    subprocess.run(["bash", str(ROOT / "scripts/build-uninstaller"), str(script)], check=True)
+    text = script.read_text()
+    isolation = """
+id() { if [ "${1:-}" = -u ]; then printf '1000\\n'; else /usr/bin/id "$@"; fi; }
+command() {
+  if [ "${1:-}" = -v ]; then
+    case "${2:-}" in npm|brew|msb|sbx|secret-tool) return 1 ;; esac
+  fi
+  builtin command "$@"
+}
+uninstall_macos_secrets() { :; }
+uninstall_secret_tool_available() { return 1; }
+"""
+    script.write_text(text.replace('uninstall_main "$@"\n', isolation + before + '\nuninstall_main "$@"\n'))
+    home = tmp_path / "home"
+    home.mkdir(exist_ok=True)
+    env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
+    return subprocess.run(["bash", str(script), *args], env=env, capture_output=True, timeout=30)
+
+
+def test_current_binding_writer_allows_preview_and_removal(tmp_path, monkeypatch):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    msb.HeldRecord("example", complete=True).save()
+    path = msb.held_path("example")
+    assert json.loads(path.read_text())["schema"] == 2
+    assert msb.held_read("example").complete
+    proc = recovery(tmp_path, "--dry-run")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert path.exists()
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("raw", [
+    '{"schema":1,"generation":1,"generation":2}',
+    '{"schema":1,"generation":3}',
+    '{"schema":1,"generation":true}',
+    '{"schema":1,"generation":0,"bash_import_done":[]}',
+    '{"schema":1,"generation":1,"bash_import_done":["unknown"]}',
+    '{"schema":1,"generation":1,"bash_import_warned":false}',
+    '{"schema":1,"generation":1,"bash_import_warnings":[1]}',
+])
+def test_invalid_generation_matches_authoritative_reader(tmp_path, monkeypatch, raw):
+    root = tmp_path / "home/.local/state/acq"
+    root.mkdir(parents=True)
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    path = root / "generation"
+    path.write_text(raw)
+    with pytest.raises(migration.MigrationError):
+        migration.read_generation()
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_text() == raw
+
+
+@pytest.mark.parametrize("doc", [
+    {"schema": 2, "committed": None, "pending": None, "authority": {"value": None, "metadata": None}},
+    {"schema": 1, "committed": "invalid", "pending": None, "authority": {"value": None, "metadata": None}},
+    {"schema": 1, "committed": None, "pending": None, "authority": {"value": {}, "metadata": None}},
+])
+def test_invalid_revision_matches_authoritative_reader(tmp_path, monkeypatch, doc):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    path = secret_revision.path_for("acq.usai")
+    secret_revision.write(path, doc)
+    with pytest.raises(state.StateSchemaError):
+        secret_revision.read("acq.usai")
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert json.loads(path.read_text()) == doc
+
+
+def test_current_generation_and_revision_writers_allow_recovery(tmp_path, monkeypatch):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    migration.write_generation(1, import_done={"sandboxes:msb", "kit_sources"},
+                               import_warned="nonsecret digest", import_warnings=["fixture warning"])
+    revision = {"schema": 1, "committed": secret_revision.token("r"), "pending": None,
+                "authority": {"value": None, "metadata": None}}
+    secret_revision.write(secret_revision.path_for("acq.usai"), revision)
+    assert migration.read_generation() == 1
+    assert secret_revision.read("acq.usai") == revision
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("schema", [1, 2, 3, True])
+def test_binding_schemas_are_family_specific(tmp_path, monkeypatch, schema):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    msb.HeldRecord("example").save()
+    path = msb.held_path("example")
+    doc = json.loads(path.read_text())
+    doc["schema"] = schema
+    path.write_text(json.dumps(doc))
+    proc = recovery(tmp_path, "--dry-run")
+    assert proc.returncode == (0 if type(schema) is int and schema in (1, 2) else 1)
+    assert path.exists()
+
+
+@pytest.mark.parametrize("schema", [1, 2])
+@pytest.mark.parametrize("populated", [False, True])
+def test_binding_writer_structures_match_reader(tmp_path, monkeypatch, schema, populated):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    monkeypatch.setattr(msb, "HELD_SCHEMA", schema)
+    rec = msb.HeldRecord("box with spaces", complete=True)
+    if populated:
+        rec.bindings = {"EXAMPLE_KEY": {"service": "example", "host": "example.invalid", "scope": "global"}}
+        rec.services = ["example"]
+        identity = apply_record.EffectiveIdentity("environment", None, "EXAMPLE_KEY", "example.invalid",
+                                                 {"value": None, "endpoint": None}, None)
+        rec.apply = {"example": apply_record.apply_entry(identity, status="unknown")}
+        rec.possible_bindings = [{"env": "EXAMPLE_KEY", "service": "example", "host": "example.invalid",
+                                  "scope": "sandbox"}]
+    rec.save()
+    assert msb.held_read(rec.name).bindings == rec.bindings
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert not root.exists()
+
+
+@pytest.mark.parametrize("damage", ["minimal", "bindings", "missing-sandbox", "filename", "duplicate",
+                                        "instance", "apply", "possible", "complete", "services", "env"])
+def test_invalid_binding_structure_preserves_state(tmp_path, monkeypatch, damage):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    msb.HeldRecord("example").save()
+    path = msb.held_path("example")
+    doc = json.loads(path.read_text())
+    if damage == "minimal":
+        doc = {"schema": 2}
+    elif damage == "missing-sandbox":
+        del doc["sandbox"]
+    elif damage == "filename":
+        doc["sandbox"] = "different"
+    elif damage == "duplicate":
+        pass
+    else:
+        field, value = {"bindings": ("bindings", []), "instance": ("instance", "invalid"),
+                        "apply": ("apply", {"example": {}}), "possible": ("possible_bindings", [{}]),
+                        "complete": ("complete", 1), "services": ("services", [1]),
+                        "env": ("bindings", {"PATH": {"service": "example", "host": "", "scope": ""}})}[damage]
+        doc[field] = value
+    raw = json.dumps(doc)
+    if damage == "duplicate":
+        raw = raw[:-1] + ',"schema":2}'
+    path.write_text(raw)
+    if damage != "duplicate":
+        with pytest.raises(msb.MsbError):
+            msb.held_read("example")
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_text() == raw
+
+
+@pytest.mark.parametrize("status", ["applied", "pending", "failed", "unknown"])
+@pytest.mark.parametrize("source", ["global", "sandbox", "environment"])
+def test_binding_writer_apply_semantics_match_reader(tmp_path, monkeypatch, status, source):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    value = {"kind": "file", "id": secret_revision.token("a"), "location": "0" * 64}
+    identity = apply_record.EffectiveIdentity(source, "box" if source == "sandbox" else None,
+        "EXAMPLE_KEY", "example.invalid", {"value": value, "endpoint": "builtin-v1"},
+        None if source == "environment" else secret_revision.token("r"))
+    rec = msb.HeldRecord("box", apply={"example": apply_record.apply_entry(identity, status=status)})
+    rec.save()
+    assert msb.held_read("box").apply == rec.apply
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 0, proc.stderr.decode()
+
+
+@pytest.mark.parametrize("field,value", [
+    ("status", "invalid"), ("source", "invalid"), ("scope", "unexpected"), ("env", "LD_PRELOAD"),
+    ("host", ""), ("authority", {}), ("revision", "invalid"), ("attempt", "invalid"),
+    ("status_at", "invalid"), ("applied_revision", "r:" + "0" * 32),
+    ("revision", "r:" + "0" * 32), ("status", "applied"),
+])
+def test_invalid_binding_apply_semantics_preserve_state(tmp_path, monkeypatch, field, value):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    identity = apply_record.EffectiveIdentity("environment", None, "EXAMPLE_KEY", "example.invalid",
+                                             {"value": None, "endpoint": None}, None)
+    entry = apply_record.apply_entry(identity, status="unknown")
+    entry[field] = value
+    rec = msb.HeldRecord("example", apply={"example": entry})
+    rec.save()
+    with pytest.raises(msb.MsbError):
+        msb.held_read("example")
+    path = msb.held_path("example")
+    before = path.read_bytes()
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert path.read_bytes() == before
+
+
+def test_parser_unavailable_preserves_producer_records(tmp_path, monkeypatch):
+    root = tmp_path / "home/.local/state/acq"
+    monkeypatch.setattr(state, "state_dir", lambda: root)
+    msb.HeldRecord("example").save()
+    proc = recovery(tmp_path, "--yes", before="uninstall_python_available() { return 1; }")
+    assert proc.returncode == 1
+    assert b"working system Python 3 parser" in proc.stderr
+    assert msb.held_path("example").exists()
+
+
+@pytest.mark.parametrize("damage", ["missing-receipt", "traversal", "unknown-pending"])
+def test_preview_invalid_ownership_blocks_before_cleanup(tmp_path, damage):
+    release = _make_release(tmp_path / "assets")
+    proc = _run_installer(tmp_path, "--source", str(release), "--yes", "--no-prereq-check")
+    assert proc.returncode == 0
+    root = _install_dir(tmp_path)
+    if damage == "missing-receipt":
+        (root / ".acq-python-preview-receipt").unlink()
+    elif damage == "traversal":
+        (root / ".acq-python-preview-files").write_text("0" * 64 + " ../../outside\n")
+    else:
+        pending = root / ".acq-uninstall-pending"
+        pending.mkdir()
+        (pending / "unknown").write_text("unowned")
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert (root / "acq-python").exists()
+    assert (_bin_dir(tmp_path) / "acq-python").is_symlink()
+
+
+def release_with_runtime_alias(tmp_path):
+    release = _make_release(tmp_path / "assets")
+    stage = release.parent / "stage"
+    alias = stage / "py-acq/runtime/bin/python"
+    alias.symlink_to("python3")
+    sums = []
+    for archive in sorted(release.glob("*.tar.gz")):
+        with tarfile.open(archive, "w:gz") as tar:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file() or path.is_symlink():
+                    tar.add(path, arcname=path.relative_to(stage).as_posix())
+        sums.append(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+    provenance = release / "provenance.json"
+    sums.append(f"{hashlib.sha256(provenance.read_bytes()).hexdigest()}  provenance.json\n")
+    (release / "SHA256SUMS").write_text("".join(sums))
+    return release
+
+
+def test_real_preview_installer_recovery_preserves_nested_unowned_and_retry(tmp_path):
+    release = release_with_runtime_alias(tmp_path)
+    proc = _run_installer(tmp_path, "--source", str(release), "--yes", "--no-prereq-check")
+    assert proc.returncode == 0, proc.stderr.decode()
+    root = _install_dir(tmp_path)
+    assert not (root / ".acq-v1-install").exists()
+    keep = root / "py-acq/user-document"
+    keep.write_text("unowned\n")
+    modified = root / "wheelhouse/placeholder.whl"
+    modified.write_text("user-modified\n")
+    runtime = root / "py-acq/runtime/bin/python3"
+    runtime.unlink()  # recovery cannot depend on the private interpreter
+    assert (root / "py-acq/runtime/bin/python").is_symlink()
+    proc = recovery(tmp_path, "--dry-run")
+    assert proc.returncode == 0, proc.stderr.decode()
+    assert (root / "acq-python").exists()
+    proc = recovery(tmp_path, "--yes", before="uninstall_preview_manifest_drop() { return 1; }")
+    assert proc.returncode == 1
+    # A failed ownership update must not reclaim a subsequently recreated name.
+    pending = root / ".acq-uninstall-pending"
+    assert pending.is_dir()
+    inventory = (root / ".acq-python-preview-files").read_text().splitlines()
+    first = inventory[0].split(" ", 1)[1]
+    recreated = root / first
+    recreated.parent.mkdir(parents=True, exist_ok=True)
+    recreated.write_text("recreated user file\n")
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == 1
+    assert b"Preview file changed; restored and preserved" in proc.stderr
+    assert modified.read_text() == "user-modified\n"
+    for _ in range(2):
+        proc = recovery(tmp_path, "--yes")
+        assert proc.returncode == 0, proc.stderr.decode()
+        assert keep.read_text() == "unowned\n"
+        assert modified.read_text() == "user-modified\n"
+        assert recreated.read_text() == "recreated user file\n"
+    assert not (root / "acq-python").exists()
+    assert not (root / "py-acq/runtime/bin/python").is_symlink()
+    assert not (_bin_dir(tmp_path) / "acq-python").is_symlink()

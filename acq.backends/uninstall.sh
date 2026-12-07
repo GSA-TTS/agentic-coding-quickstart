@@ -148,6 +148,7 @@ uninstall_preview() {
   done
   printf 'Locations to remove (when present):\n'
   printf '  %s\n' "$uninstall_data" "$uninstall_state" "$uninstall_config" "$uninstall_cache" "$uninstall_clone" "$uninstall_msb_home"
+  [ "${uninstall_preview_present:-0}" = 0 ] || printf '  %s (matching inventoried files only; modified/unowned files kept)\n' "$uninstall_preview_root"
   if [ "${#uninstall_formulas[@]}" -gt 0 ]; then printf 'Homebrew packages: %s\n' "${uninstall_formulas[*]}"; fi
   [ "$uninstall_npm" = 0 ] || printf 'npm package: @gsa-tts/agentic-coding-quickstart\n'
 }

@@ -272,6 +272,11 @@ uninstall_links() {
       continue
     fi
     target=$(readlink "$link") || return 1
+    if [ "$name" = acq-python ] && [ "${uninstall_preview_present:-0}" = 1 ] &&
+      [ "$target" = "$uninstall_preview_root/acq-python" ]; then
+      [ "${1:-remove}" = check ] || rm -f -- "$link" || return 1
+      continue
+    fi
     case "$target" in
       "$uninstall_install/acq"|"$uninstall_install/acq-python"|"$uninstall_msb_home/bin/msb"|"$uninstall_msb_home/bin/microsandbox")
         [ "${1:-remove}" = check ] || rm -f -- "$link" || return 1 ;;

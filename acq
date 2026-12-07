@@ -82,6 +82,8 @@ if [ "${_acq_uninstall_args[$_acq_uninstall_offset]:-}" = uninstall ]; then
   . "${ACQ_SCRIPT_DIR}/acq.backends/uninstall-files.sh"
   # shellcheck source=acq.backends/msb-version-policy.sh
   . "${ACQ_SCRIPT_DIR}/acq.backends/msb-version-policy.sh"
+  # shellcheck source=acq.backends/uninstall-preview.sh
+  . "${ACQ_SCRIPT_DIR}/acq.backends/uninstall-preview.sh"
   # shellcheck source=acq.backends/uninstall-installation.sh
   . "${ACQ_SCRIPT_DIR}/acq.backends/uninstall-installation.sh"
   # shellcheck source=acq.backends/uninstall.sh
