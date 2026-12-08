@@ -208,7 +208,9 @@ teardown() {
       try { Ensure-Msb; exit 1 } catch {
         if ($_.Exception.Message -notlike "*catalog untouched*" -or $script:calls -ne 1 -or $script:installs -ne 0) { exit 1 }
       }
-    }'
+    }
+    # Expected caught exceptions leave $? false under -Command.
+    exit 0'
   assert_success
 }
 
