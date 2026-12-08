@@ -3919,6 +3919,8 @@ EOF
 
 # acq_kit_source_set REPO --ref REF [--dir DIR] — persist (or replace) one source.
 acq_kit_source_set() {
+  # Mutations operate on durable registrations, not invocation discovery.
+  local ACQ_KIT_SOURCES=''
   if _acq_source_is_local "${1:-}"; then
     [ "$#" -eq 1 ] || { echo 'acq: local source add accepts only PATH; --ref, --dir and --allow-unpinned are remote options.' >&2; return 1; }
     _acq_local_source_change add "$1"; return $?
@@ -3986,6 +3988,8 @@ _acq_kit_source_is_control_plane() {
 # acq_kit_source_rm REPO — drop one discovery registration, including the
 # shipped default. Immutable built-in resolution and its backend grant remain.
 acq_kit_source_rm() {
+  # Dynamic scope includes backend prefix reconciliation and registry writes.
+  local ACQ_KIT_SOURCES=''
   if _acq_source_is_local "${1:-}"; then
     _acq_local_source_change rm "$1"; return $?
   fi

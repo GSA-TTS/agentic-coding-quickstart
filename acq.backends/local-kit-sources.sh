@@ -9,8 +9,8 @@ _acq_source_is_local() {
   [ -d "${1:-}" ]
 }
 
-# Normalize . and .. without dereferencing symlinks: the collection basename is
-# its saved identity, including when a collection is a symlink. Missing paths
+# Preserve symlink collection names, but refuse .. at a symlink: lexical parent
+# removal would change the selected filesystem location. Missing registrations
 # remain removable using their recorded absolute spelling.
 _acq_local_source_path() {
   local path="$1" part result='' parts=()
@@ -24,10 +24,19 @@ _acq_local_source_path() {
     case "$path" in */*) path="${path#*/}" ;; *) path='' ;; esac
     case "$part" in
       ''|.) ;;
-      ..) [ "${#parts[@]}" -eq 0 ] || unset 'parts[${#parts[@]}-1]' ;;
+      ..)
+        result=''
+        local component
+        for component in ${parts[@]+"${parts[@]}"}; do result="$result/$component"; done
+        if [ -L "$result" ]; then
+          echo 'acq: parent traversal across a symlink is ambiguous; use the target directory path without .. .' >&2
+          return 1
+        fi
+        [ "${#parts[@]}" -eq 0 ] || unset 'parts[${#parts[@]}-1]' ;;
       *) parts+=("$part") ;;
     esac
   done
+  result=''
   for part in ${parts[@]+"${parts[@]}"}; do result="$result/$part"; done
   [ -n "$result" ] && _acq_local_kit_name_ok "${result##*/}" || {
     echo 'acq: local collection needs a name using letters, digits, dots, underscores or hyphens.' >&2
