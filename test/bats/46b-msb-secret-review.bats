@@ -300,7 +300,6 @@ restoration_payload_probe() {
         mkdir -p "$ACQ_SECRET_META_DIR"
         if [ "$3" = global ]; then f="$ACQ_SECRET_META_DIR/acq.custom"; else f="$ACQ_SECRET_META_DIR/acq.box.custom"; fi
         if [ "$4" = directory ]; then mkdir "$f"; else ln -s "$ACQ_SECRET_META_DIR/absent" "$f"; fi
-        if [ "$3" = global ]; then acq_secret_meta_store custom box scoped.invalid CUSTOM_KEY; fi
         _acq_msb_cli() { echo MODIFIED >&3; }
         _acq_msb_secret_restore_startup() { return 0; }
         _ACQ_MSB_SECRET_RESTART=1

@@ -4,7 +4,7 @@ description: "Separate credential storage from active sandbox injection and prev
 status: proposed
 tier: 2
 date: 2026-11-17
-last_updated: 2026-12-07
+last_updated: 2026-12-08
 decision_makers: ["Bret Mogilefsky"]
 category: security
 nist_controls: ["IA-5", "CM-3", "SI-17"]
@@ -63,11 +63,12 @@ sandbox is fully restored. Normal best-effort kit healing keeps its existing
 built-in provenance verdict. Regression probes are in
 `test/bats/46b-msb-secret-review.bats`.
 
-Metadata discovery must validate relevant filesystem entries before the shared
-regular-file listing: directories and dangling sidecars in the selected or
-global scope are errors, not missing credentials. Strict recovery also captures
-the real file, environment, and command parsers' exit statuses before consuming
-their output; an unreadable kit spec must fail even when it emits no records.
+Metadata discovery deduplicates services before validating their effective
+scoped-or-global records: directories and dangling sidecars are errors, not
+missing credentials, unless shadowed by a valid scoped record. Strict recovery
+also captures the real file, environment, and command parsers' exit statuses
+before consuming their output; an unreadable kit spec must fail even when it
+emits no records.
 
 ## Consequences
 

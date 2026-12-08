@@ -3,6 +3,92 @@ load helper
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+@test "MSB binder validates effective metadata rather than shadowed global metadata" {
+  mkdir -p "$STUBDIR/secrets/meta"
+  printf 'malformed\n' > "$STUBDIR/secrets/meta/acq.custom"
+  printf 'scoped.invalid\tSCOPED_KEY\n' \
+    > "$STUBDIR/secrets/meta/acq.box.custom"
+
+  local sandbox
+  for sandbox in box otherbox; do
+    run bash -c '
+      set -euo pipefail
+      export ACQ_SECRET_STORE_DIR="$2"
+      . "$1/acq.backends/common.sh"
+      . "$1/acq.backends/secret-store.sh"
+      . "$1/acq.backends/msb.sh"
+
+      unset GITHUB_TOKEN GH_TOKEN
+      acq_provider_delivery_ids() { return 0; }
+      acq_secret_resolve() {
+        [ "$1" = custom ] || return 1
+        printf synthetic-key
+      }
+
+      flags=(); names=()
+      _acq_msb_bind_secrets_into flags names "$3"
+      printf "%s\n" "${flags[@]}"
+    ' _ "$REPO_ROOT" "$STUBDIR/secrets" "$sandbox"
+
+    if [ "$sandbox" = box ]; then
+      assert_success
+      assert_output "$(printf '%s\n' --secret SCOPED_KEY@scoped.invalid)"
+    else
+      assert_failure
+      assert_output --partial "service 'custom'"
+    fi
+    refute_output --partial synthetic-key
+  done
+}
+
+@test "MSB discovery rejects effective invalid records but accepts scoped overrides" {
+  local kind
+  for kind in malformed directory dangling reserved; do
+    run bash -c '
+      set -euo pipefail
+      export ACQ_SECRET_STORE_DIR="$2"
+      . "$1/acq.backends/secret-store.sh"
+      . "$1/acq.backends/msb.sh"
+      mkdir -p "$ACQ_SECRET_META_DIR"
+      file="$ACQ_SECRET_META_DIR/acq.custom"
+      case "$3" in
+        malformed) printf "malformed\n" > "$file" ;;
+        directory) mkdir "$file" ;;
+        dangling) ln -s absent "$file" ;;
+        reserved) printf "global.invalid\tBASH_ENV\n" > "$file" ;;
+      esac
+      acq_secret_meta_store custom box scoped.invalid SCOPED_KEY
+      if _acq_msb_secret_meta_services otherbox; then exit 1; fi
+      _acq_msb_secret_meta_services box
+    ' _ "$REPO_ROOT" "$STUBDIR/$kind" "$kind"
+    assert_success
+    assert_output --partial "service 'custom'"
+    assert_line custom
+    refute_output --partial BASH_ENV
+  done
+}
+
+@test "MSB scoped list rotation and removal ignore shadowed malformed global metadata" {
+  mkdir -p "$STUBDIR/secrets/meta"
+  printf 'malformed\n' > "$STUBDIR/secrets/meta/acq.custom"
+  printf 'scoped.invalid\tSCOPED_KEY\n' > "$STUBDIR/secrets/meta/acq.box.custom"
+  printf 'synthetic-key' > "$STUBDIR/secrets/acq.box.custom"
+  printf 'box\n' > "$STUBDIR/.msb_sandbox_list"
+  run bash -c 'ACQ_BACKEND=msb "$1" secret ls box' _ "$ACQ"
+  assert_success
+  assert_output --partial 'SCOPED_KEY@scoped.invalid'
+  refute_output --partial '(unresolved)'
+  run bash -c 'printf "synthetic-key\n" | ACQ_BACKEND=msb "$1" secret set box custom' _ "$ACQ"
+  assert_success
+  assert_regex "$(cat "$CALLS")" 'msb modify box --secret SCOPED_KEY@scoped.invalid'
+  refute_output --partial synthetic-key
+  run bash -c 'ACQ_BACKEND=msb "$1" secret rm box custom' _ "$ACQ"
+  assert_success
+  assert_regex "$(cat "$CALLS")" 'msb modify box --secret-rm SCOPED_KEY'
+  refute_output --partial 'live binding could not be identified'
+  refute_output --partial synthetic-key
+}
+
 @test "MSB global rotation keeps an unchanged scoped endpoint binding" {
   mkdir -p "$STUBDIR/secrets/meta"
   printf 'global.invalid\tTEST_KEY\n' > "$STUBDIR/secrets/meta/acq.custom"

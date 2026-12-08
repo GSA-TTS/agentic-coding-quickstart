@@ -402,10 +402,9 @@ _acq_msb_secret_meta_binding() {
 
 # Discover relevant sidecars without discarding invalid filesystem entries.
 # The shared legacy listing intentionally lists regular files only; restart must
-# also validate directories/dangling links in this scope or the global scope.
+# also validate effective directories/dangling links, with scoped precedence.
 _acq_msb_secret_meta_services() {
-  local sandbox="$1" file base rest service seen=" " line tab host env
-  tab=$(printf '\t')
+  local sandbox="$1" file base rest service seen=" " services=()
   if [ -e "$ACQ_SECRET_META_DIR" ] || [ -L "$ACQ_SECRET_META_DIR" ]; then
     [ -d "$ACQ_SECRET_META_DIR" ] && [ -r "$ACQ_SECRET_META_DIR" ] && [ -x "$ACQ_SECRET_META_DIR" ] || return 1
   else
@@ -421,14 +420,13 @@ _acq_msb_secret_meta_services() {
       case "$rest" in *.*) continue ;; *) service="$rest" ;; esac
     fi
     [ -n "$service" ] || continue
-    [ -f "$file" ] && [ -r "$file" ] || { _acq_msb_binding_error "$service"; return 1; }
-    IFS= read -r line < "$file" || { _acq_msb_binding_error "$service"; return 1; }
-    case "$line" in *"$tab"*) ;; *) _acq_msb_binding_error "$service"; return 1 ;; esac
-    host=${line%%"$tab"*}; env=${line#*"$tab"}
-    _acq_msb_binding_ok "$env" "$host" || { _acq_msb_binding_error "$service"; return 1; }
-    _acq_msb_secret_meta_binding "$service" "$sandbox" >/dev/null 2>&1 || { _acq_msb_binding_error "$service"; return 1; }
     case "$seen" in *" $service "*) continue ;; esac
     seen="$seen$service "
+    services+=("$service")
+  done
+  # Validate only the effective record, never a global record it shadows.
+  for service in ${services[@]+"${services[@]}"}; do
+    _acq_msb_secret_meta_binding "$service" "$sandbox" >/dev/null 2>&1 || { _acq_msb_binding_error "$service"; return 1; }
     printf '%s\n' "$service"
   done
 }
