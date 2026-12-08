@@ -1,0 +1,869 @@
+#!/usr/bin/env bash
+# AI-assisted host-only evidence collector. Never run with bash -x.
+# FAIL requires independently live control/transport plus captured contradictory
+# behavior. Unavailable commands, timeouts and prerequisites are BLOCKED; only
+# a computed SHA-256 mismatch (not download/extraction failure) is integrity FAIL.
+# Usage: bash scripts/verify-session-native --acq-checkout DIR --expected-head SHA
+#   --scratch-parent DIR [--out DIR] [--python PATH] [--msb PATH] [--dry-run]
+# Validator: --validator-python ABS_PATH, or explicit --setup-validator-online
+# [--validator-bootstrap-python PATH]. Default: no dependency downloads.
+# Online setup adds ~100-300 MB and needs PyPI network for hash-pinned locks.
+# Linux requires bootstrap Python 3.12; macOS accepts 3.12-3.14 (arm64: python3).
+# Prerequisites: Linux filesystem checkout, Python >=3.12 (Ubuntu 24.04),
+# readable/writable /dev/kvm on Linux, curl/git/tar, ~2 GB free, live TLS access.
+# Export ACQ_NATIVE_USAI_KEY beforehand; never put its value in a command/log.
+# WSL (human only): git clone https://github.com/GSA-TTS/agentic-coding-quickstart.git ~/acq-native && cd ~/acq-native && git checkout --detach 703d339a3104c4b2db3d88f84f0b5c670e39721c && mkdir -p ~/.acqn && chmod 0700 ~/.acqn && mkdir -p ~/native-out && chmod 0700 ~/native-out && bash ~/verify-session-native --acq-checkout "$PWD" --expected-head 703d339a3104c4b2db3d88f84f0b5c670e39721c --scratch-parent "$HOME/.acqn" --out "$HOME/native-out"
+# Obtain this evidence script separately: the pinned checkout may not contain it.
+# --out must exist, be owner-only, and be outside scratch; default is cwd.
+# Only summary.txt is intended for public attachment. Homes contain credentials.
+set +x
+set -u
+umask 077
+# The supervisor drains every output pipe before printing RESULT and returning
+# the prompt. It never persists unredacted output, even on argument failure.
+if [ "${ACQ_NATIVE_REPORT_CHILD:-}" != 1 ]; then
+  ACQ_NATIVE_REPORT_PID=$$
+  ACQ_NATIVE_REPORT_ARGV=$(python3 -c 'import json,pathlib,sys; p=pathlib.Path("/proc/"+sys.argv[1]+"/cmdline"); print(json.dumps([v.decode() for v in p.read_bytes().split(b"\0") if v]) if p.exists() else "[]")' "$$")
+  export ACQ_NATIVE_REPORT_PID ACQ_NATIVE_REPORT_ARGV BASH
+  exec python3 - "$0" "$@" <<'REPORT_PY'
+import datetime, hashlib, json, os, pathlib, re, signal, subprocess, sys
+script = pathlib.Path(sys.argv[1]).resolve()
+args = sys.argv[2:]
+home = os.environ.get("HOME", "")
+user = os.environ.get("USER", "")
+values = [v for k, v in os.environ.items() if v and re.search(r"key|token|secret|password", k, re.I)]
+def redact(line):
+    for value in sorted(values, key=len, reverse=True):
+        line = line.replace(value, "[REDACTED]")
+    line = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", line)
+    line = re.sub(r"(?i)(bearer\s+)[^\s\"',}]+", r"\1[REDACTED]", line)
+    line = re.sub(r"(?i)((?:api[_-]?key|token|secret|password)[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+", r"\1[REDACTED]", line)
+    line = re.sub(r"\b(?:sk-[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|eyJ[A-Za-z0-9_.-]+)\b", "[REDACTED]", line)
+    if not re.fullmatch(r"script sha256: [0-9a-f]{64}\n?", line):
+        line = re.sub(r"\b[A-Za-z0-9_+=-]{48,}\b", "[REDACTED-LONG-VALUE]", line)
+    if home:
+        line = line.replace(home, "~")
+    if user:
+        line = re.sub(r"(?<![\w])" + re.escape(user) + r"(?![\w])", "<user>", line)
+    return line
+def option(name, default=""):
+    try:
+        return args[args.index(name) + 1]
+    except (ValueError, IndexError):
+        return default
+out = pathlib.Path(option("--out", os.getcwd()))
+scratch = pathlib.Path(option("--scratch-parent", "/nonexistent"))
+def emit(text):
+    print(redact(text), flush=True)
+try:
+    info = out.lstat()
+    if not out.is_dir() or out.is_symlink() or info.st_uid != os.getuid():
+        raise ValueError("output must be an existing caller-owned directory")
+    if "--out" in args and info.st_mode & 0o077:
+        raise ValueError("--out requires an owner-only directory (chmod 0700)")
+    out = out.resolve()
+    if out == scratch.resolve() or scratch.resolve() in out.parents:
+        raise ValueError("output must be outside the credential-bearing scratch parent")
+    # Exclusive creation refuses symlinks and previous evidence, rather than
+    # clobbering either. Choose a fresh output directory for another run.
+    full = (out / "full.log").open("x", encoding="utf-8")
+    summary = (out / "summary.txt").open("x", encoding="utf-8")
+except (OSError, ValueError) as exc:
+    emit("BLOCKED output setup: " + str(exc))
+    emit("RESULT BLOCKED passed=0 failed=0 blocked=1 head=unknown msb=unknown validator=missing host=" + os.uname().sysname + " summary=unavailable")
+    sys.exit(2)
+def record(text):
+    text = redact(text)
+    full.write(text + "\n"); full.flush()
+    print(text, flush=True)
+head = "unknown"
+try:
+    proc = subprocess.run(["git", "-C", option("--acq-checkout"), "rev-parse", "HEAD"], capture_output=True, text=True, timeout=10)
+    if proc.returncode == 0 and re.fullmatch(r"[0-9a-f]{40,64}\n?", proc.stdout):
+        head = proc.stdout.strip()
+except (OSError, subprocess.TimeoutExpired):
+    pass
+host = os.uname()
+python_version = "unknown (selected interpreter unavailable)"
+try:
+    proc = subprocess.run([option("--python", "python3"), "--version"], capture_output=True, text=True, timeout=10)
+    if proc.returncode == 0:
+        python_version = proc.stdout.strip()
+except (OSError, subprocess.TimeoutExpired):
+    pass
+header = ["AI-assisted native session evidence", "script sha256: " + hashlib.sha256(script.read_bytes()).hexdigest(),
+          "git HEAD: " + head, "uname -srm: " + " ".join((host.sysname, host.release, host.machine)),
+          "python version: " + python_version,
+          "date UTC: " + datetime.datetime.now(datetime.timezone.utc).isoformat()]
+for line in header:
+    record(line)
+steps = []; context = []; msb = "unknown"; validator = "missing"; log_only = False
+env = dict(os.environ, ACQ_NATIVE_REPORT_CHILD="1")
+# Keep bash 3.2 when invoked with that interpreter, rather than choosing PATH bash.
+bash = os.environ.get("BASH", "/bin/bash")
+launcher = []
+try:
+    decoded = json.loads(os.environ.get("ACQ_NATIVE_REPORT_ARGV", "[]"))
+    for index, candidate in enumerate(decoded):
+        if pathlib.Path(candidate).name == "bash" and os.path.isfile(candidate):
+            bash = candidate
+            launcher = decoded[:index + 1]
+            break
+except (OSError, KeyError):
+    pass
+if not os.path.isfile(bash):
+    bash = "/bin/bash"
+if not launcher:
+    launcher = [bash]
+try:
+    child = subprocess.Popen([*launcher, str(script), *args], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    def interrupted(signum, _frame):
+        # Wait for the collector's bounded cleanup and pipe EOF, never leave
+        # a background writer holding the terminal open after RESULT.
+        child.send_signal(signum)
+    for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+        signal.signal(signum, interrupted)
+    for raw in child.stdout:
+        line = redact(raw.rstrip("\n"))
+        if line == "ACQ_NATIVE_FULL_LOG_BEGIN":
+            log_only = True
+            continue
+        if line == "ACQ_NATIVE_FULL_LOG_END":
+            log_only = False
+            continue
+        if log_only:
+            full.write(line + "\n"); full.flush()
+            continue
+        record(line)
+        if line in ("validator=provisioned", "validator=operator", "validator=missing"):
+            validator = line.split("=", 1)[1]
+        if line.startswith("step:"):
+            context = []
+        if re.fullmatch(r"msb 0\.8\.4", line):
+            msb = "0.8.4"
+        match = re.match(r"^(PASS|FAIL|BLOCKED) (.+)$", line)
+        if match:
+            status, label = match.groups()
+            observation = "completed as asserted" if status == "PASS" else "assertion failed" if status == "FAIL" else "not qualified; see evidence"
+            steps.append((status, label, observation, context[-20:]))
+            context = []
+        else:
+            context.append(line)
+            context = context[-20:]
+    code = child.wait()
+except (OSError, KeyboardInterrupt) as exc:
+    record("BLOCKED supervisor interrupted or unable to launch: " + type(exc).__name__)
+    code = 2
+if code != 0 and not any(s[0] != "PASS" for s in steps):
+    steps.append(("BLOCKED", "collector exited without qualification", "exit " + str(code), context[-20:]))
+counts = {s: sum(row[0] == s for row in steps) for s in ("PASS", "FAIL", "BLOCKED")}
+status = "FAIL" if counts["FAIL"] else "BLOCKED" if counts["BLOCKED"] else "PASS"
+header.append("msb version: " + msb)
+header.append("validator=" + validator)
+summary.write("\n".join(redact(line) for line in header) + "\n\n")
+for state, label, observation, _ in steps:
+    summary.write(redact(f"{state}  {label}  ({observation})") + "\n")
+tally = f"passed={counts['PASS']} failed={counts['FAIL']} blocked={counts['BLOCKED']}"
+summary.write("\n" + tally + "\n")
+for state, label, _, evidence in steps:
+    if state != "PASS":
+        summary.write(redact("\nEvidence: " + label + "\n" + "\n".join(evidence[:20])) + "\n")
+summary.flush(); summary.close()
+record(f"RESULT {status} {tally} head={head[:12]} msb={msb} validator={validator} host={host.sysname} {host.machine} summary={out / 'summary.txt'}")
+full.close()
+sys.exit(1 if status == "FAIL" else 2 if status == "BLOCKED" else 0)
+REPORT_PY
+fi
+CHECKOUT='' MSB='' KEEP=0 DRY=0 NONE=0 EXPECTED_HEAD=''
+PASS=0 FAIL=0 BLOCK=0 SEQ=0 SCRATCH='' CHILD='' WATCH=''
+CONTRACT=0 SESSION=0 CONTROL_JOB='' FEED='' FG='' FG_WATCH=''
+CONTROL_OK=0 VERSION_OK=0 SESSION_READY=0
+SCRATCH_PARENT='' PYTHON=''
+SETUP_VALIDATOR=0 VALIDATOR_PYTHON='' VALIDATOR_BOOTSTRAP='' VALIDATOR=missing
+usage() {
+  printf '%s\n' 'Usage: bash verify-session-native.sh --acq-checkout DIR --expected-head SHA --scratch-parent DIR [--msb PATH] [--provider-none] [--dry-run] [--keep]' \
+    'SHA must be 12-40 hexadecimal characters matching checkout HEAD.' \
+    'Scratch parent must already exist: absolute, owner-only 0700, no symlinks or unsafe ancestors; child path <=40 characters.' \
+    'Optional --out DIR: existing owner-only directory outside scratch (default cwd); fresh full.log and summary.txt required.' \
+    'Optional --python PATH: Python >=3.12; Ubuntu 24.04 ships 3.12. Linux needs readable/writable /dev/kvm.' \
+    '--validator-python ABS_PATH: trusted operator-provisioned Python with PyYAML 6.0.3 and jsonschema 4.26.0; lexical venv path preserved.' \
+    '--setup-validator-online: opt in to ~100-300 MB of hash-pinned PyPI downloads into private scratch; otherwise no dependency downloads.' \
+    '--validator-bootstrap-python PATH: setup interpreter (default python3); Linux requires Python 3.12, macOS accepts 3.12-3.14.' \
+    'Online setup and --validator-python are alternatives; bootstrap option requires online setup. PREFLIGHT blocks before secrets/VMs if prerequisites fail.' \
+    'Default USAi profile needs ACQ_NATIVE_USAI_KEY already exported; it is read only over stdin.' \
+    '--provider-none tests explicit NONE instead; it does NOT qualify USAi.'
+}
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --acq-checkout|--msb|--scratch-parent|--expected-head|--python|--out|--validator-python|--validator-bootstrap-python)
+      [ "$#" -ge 2 ] || { printf '%s\n' 'BLOCKED missing option value'; usage; exit 2; }
+      case "$1" in --acq-checkout) CHECKOUT=$2 ;; --msb) MSB=$2 ;; --scratch-parent) SCRATCH_PARENT=$2 ;; --expected-head) EXPECTED_HEAD=$2 ;; --python) PYTHON=$2 ;; --out) : ;; --validator-python) VALIDATOR_PYTHON=$2 ;; --validator-bootstrap-python) VALIDATOR_BOOTSTRAP=$2 ;; esac
+      shift 2 ;;
+    --setup-validator-online) SETUP_VALIDATOR=1; shift ;;
+    --keep) KEEP=1; shift ;;
+    --dry-run) DRY=1; shift ;;
+    --provider-none) NONE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) printf '%s\n' 'Unknown option (values omitted for safety).' >&2; exit 2 ;;
+  esac
+done
+blocked() { printf 'BLOCKED %s\n' "$1"; exit 2; }
+[ "$SETUP_VALIDATOR" -eq 0 ] || [ -z "$VALIDATOR_PYTHON" ] || blocked '--setup-validator-online and --validator-python are alternatives'
+[ -z "$VALIDATOR_BOOTSTRAP" ] || [ "$SETUP_VALIDATOR" -eq 1 ] || blocked '--validator-bootstrap-python requires --setup-validator-online'
+if [ -n "$VALIDATOR_PYTHON" ]; then
+  case "$VALIDATOR_PYTHON" in /*) ;; *) blocked '--validator-python requires an absolute executable path' ;; esac
+fi
+case "$EXPECTED_HEAD" in ''|*[!0-9a-fA-F]*) blocked '--expected-head requires a 12-40 hexadecimal SHA' ;; esac
+[ "${#EXPECTED_HEAD}" -ge 12 ] && [ "${#EXPECTED_HEAD}" -le 40 ] || blocked '--expected-head requires a 12-40 hexadecimal SHA'
+[ -n "$CHECKOUT" ] && [ -d "$CHECKOUT/py-acq/src/acq_py" ] || blocked 'checkout unavailable'
+CHECKOUT=$(cd -P "$CHECKOUT" && pwd) || blocked 'checkout unavailable'
+HEAD=$(git -C "$CHECKOUT" rev-parse HEAD 2>/dev/null) || blocked 'checkout HEAD unavailable'
+EXPECTED_HEAD=$(printf '%s' "$EXPECTED_HEAD" | tr 'A-F' 'a-f')
+case "$HEAD" in "$EXPECTED_HEAD"*) ;; *) blocked 'checkout HEAD does not match --expected-head' ;; esac
+PYTHON=$(command -v "${PYTHON:-python3}") || blocked 'Python unavailable; use --python /usr/bin/python3.12'
+"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3,12) else 1)' || blocked 'Python >=3.12 required; Ubuntu 24.04 ships 3.12; use --python /usr/bin/python3.12'
+case "$SCRATCH_PARENT" in /mnt|/mnt/*) blocked 'scratch parent is on /mnt (DrvFs breaks permissions); use the Linux filesystem' ;; esac
+case "$CHECKOUT" in /mnt|/mnt/*) blocked 'checkout is on /mnt (DrvFs); clone on the Linux filesystem' ;; esac
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' 'Operator setup (run separately; never chmod /tmp or unsafe ancestors):'
+  if [ -n "$SCRATCH_PARENT" ]; then
+    printf 'mkdir -p -- %q\nchmod 0700 %q\n' "$SCRATCH_PARENT" "$SCRATCH_PARENT"
+  else
+    printf '%s\n' 'mkdir -p -- "$HOME/.acqn"' 'chmod 0700 "$HOME/.acqn"'
+  fi
+fi
+[ -n "$SCRATCH_PARENT" ] || blocked 'mandatory --scratch-parent DIR is absent'
+# Match _public_ca ancestor policy before any scratch writes or secret handling.
+SCRATCH_PARENT=$("$PYTHON" -c 'import os,pathlib,stat,sys
+try:
+ raw=sys.argv[1]; p=pathlib.Path(raw)
+ if not p.is_absolute() or ".." in p.parts or str(p)!=raw or len(raw)+len("/acqn.XXXXXX")>40:
+  raise ValueError
+ info=p.lstat()
+ if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or stat.S_IMODE(info.st_mode)!=0o700:
+  raise ValueError
+ for q in (p,*p.parents):
+  s=q.lstat()
+  if stat.S_ISLNK(s.st_mode) or s.st_mode & 0o022 or s.st_uid not in (0,os.getuid()):
+   raise ValueError
+ print(p)
+except (OSError,ValueError):
+ sys.exit(2)' "$SCRATCH_PARENT") || blocked 'scratch parent must be short, absolute, caller-owned 0700, non-symlink with safe CA ancestors'
+# Redact before persistence as well as display. No raw backend log is retained.
+REDACT='import os,re,sys
+values=[v for k,v in os.environ.items() if v and re.search(r"key|token|secret|password",k,re.I)]
+home=os.environ.get("HOME", ""); user=os.environ.get("USER", "")
+for line in sys.stdin:
+ for value in sorted(values,key=len,reverse=True): line=line.replace(value,"[REDACTED]")
+ line=re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]","",line)
+ line=re.sub(r"(?i)(bearer\s+)[^\s\"\x27,}]+",r"\1[REDACTED]",line)
+ line=re.sub(r"(?i)((?:api[_-]?key|token|secret|password)[\"\x27]?\s*[:=]\s*[\"\x27]?)[^\s\"\x27,}]+",r"\1[REDACTED]",line)
+ line=re.sub(r"\b(?:sk-[A-Za-z0-9_-]+|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|eyJ[A-Za-z0-9_.-]+)\b","[REDACTED]",line)
+ line=re.sub(r"\b[A-Za-z0-9_+=-]{48,}\b","[REDACTED-LONG-VALUE]",line)
+ if home: line=line.replace(home,"~")
+ if user: line=re.sub(r"(?<![\w])"+re.escape(user)+r"(?![\w])","<user>",line)
+ sys.stdout.write(line); sys.stdout.flush()'
+redact() { "$PYTHON" -c "$REDACT"; }
+result() {
+  local status=$1 label=$2
+  case "$status" in PASS) PASS=$((PASS+1)) ;; FAIL) FAIL=$((FAIL+1)) ;; BLOCKED) BLOCK=$((BLOCK+1)) ;; esac
+  printf '%s %s\n' "$status" "$label"
+}
+finish() {
+  if [ -n "$SCRATCH" ]; then cleanup; trap - EXIT; fi
+  printf 'passed: %d failed: %d blocked: %d\n' "$PASS" "$FAIL" "$BLOCK"
+  [ "$FAIL" -eq 0 ] || exit 1
+  [ "$BLOCK" -eq 0 ] || exit 2
+  exit 0
+}
+show_command() {
+  local arg
+  printf 'command: '
+  if [ "${1:-}" = env ] && [ "${2:-}" = -i ]; then
+    printf '(isolated env) '
+    shift 2
+    while [ "$#" -gt 0 ]; do case "$1" in *=*) shift ;; *) break ;; esac; done
+  fi
+  for arg in "$@"; do
+    [ -z "$SCRATCH" ] || arg=${arg//"$SCRATCH"/\$SCRATCH}
+    printf '%q ' "$arg" | redact
+  done
+  printf '\n'
+}
+printf '%s\n' 'AI-assisted native collector: operator-authorized VM/network execution only.' \
+  'Needs real virtualization, ~2 GB scratch, image/kit provisioning network access.' \
+  'USAi default: ACQ_NATIVE_USAI_KEY, api.gsa.usai.gov TLS access and live model enumeration.' \
+  'No ambient provider fixtures, SDK substitution, monkeypatch or CLI fallback is used.' \
+  'Layer-2 SDK selection/foreground refusal can BLOCK positive layer-1 evidence.'
+show_command git -C "$CHECKOUT" rev-parse HEAD
+printf '%s\n' "$HEAD" | redact
+printf '%s\n' 'HEAD matches --expected-head; do not describe layer-2 observations as a layer-1 success.'
+if [ "$DRY" -eq 1 ]; then
+  printf '%s\n' 'DRY RUN: no temp homes, downloads, acq execution or VMs.' \
+    '1. Private short acqn.XXXXXX child of validated --scratch-parent: HOME, MSB_HOME, ACQ_STATE_DIR, XDG roots, file secret store.' \
+    'PREFLIGHT: resolve validator, probe exact PyYAML 6.0.3/jsonschema 4.26.0, then fresh_inputs.prepare on checked-in packaged sources; no secret/VM.' \
+    'Unavailable commands, timeouts, resource/prerequisite failures are BLOCKED; validator provenance recorded in summary and RESULT.' \
+    'Classification rule: FAIL requires independently live control/transport and captured contradictory behavior; computed SHA-256 mismatch alone is integrity FAIL.' \
+    '2. Supplied msb --version must equal msb 0.8.4, otherwise checksum-verified official v0.8.4 bundle.' \
+    '3. msb exec/jobs/inspect/signal/kill --help; invoke actual checkout _capabilities.' \
+    '4. msb create --name native-contract alpine; detached sleep 20 control, inventory polls every 0.5s up to 10s; kill --job afterwards.' \
+    '5. Foreground sleep 20; inventory polls every 0.5s up to 12s, checking process alive; exact fields PASS, proven absence FAIL, otherwise BLOCKED.' \
+    '6. Kill any control job and remove probe VM BEFORE secret set -g usai (stdin only, exit 0 required), or explicit NONE.' \
+    '7. python3 -m acq_py --backend msb create --name native-session opencode PRIVATE_WORKSPACE.' \
+    '8. exec NAME -- true; attach NAME; shell NAME; run NAME (stdin closed; launch inventory checked).' \
+    '9. stop NAME; run NAME must refuse with acq start NAME; inspect proves still Stopped.' \
+    '10. start NAME; stop NAME; alter ONLY private recorded image; run NAME refuses unsupported profile, still Stopped.' \
+    '11. Restore private record; remove both VMs. --keep retains homes/logs but removes VMs.' \
+    'Every command has a deadline; output redacted before logs, display first 20 lines; FAIL=1, BLOCKED=2.'
+  if [ "$SETUP_VALIDATOR" -eq 1 ]; then
+    printf 'Would run isolated setup with bootstrap %q into $SCRATCH/validator-data (600s deadline).\n' "${VALIDATOR_BOOTSTRAP:-python3}"
+    printf '%s\n' 'Explicit online opt-in: ~100-300 MB, PyPI hash-pinned locks; Linux Python 3.12 / macOS Python 3.12-3.14.'
+  elif [ -n "$VALIDATOR_PYTHON" ]; then
+    printf 'Would use operator validator lexical path: %q (no downloads).\n' "$VALIDATOR_PYTHON"
+  else
+    printf '%s\n' 'No validator supplied: isolated private HOME has no validator; PREFLIGHT will BLOCK (no dependency downloads).'
+  fi
+  printf 'passed: 0 failed: 0 blocked: 0\n'
+  exit 0
+fi
+"$PYTHON" -c 'import sys; sys.exit(0 if sys.version_info >= (3,12) else 1)' || {
+  result BLOCKED 'Python 3.12+ required'; finish;
+}
+SCRATCH=$(mktemp -d "$SCRATCH_PARENT/acqn.XXXXXX") || exit 2
+SCRATCH=$(cd -P "$SCRATCH" && pwd) || exit 2
+cleanup() {
+  trap '' INT TERM HUP
+  # Nested capture owns a separate process group from the foreground supervisor.
+  if [ -f "$SCRATCH/foreground.child" ]; then
+    IFS= read -r nested <"$SCRATCH/foreground.child" || nested=''
+    case "$nested" in ''|*[!0-9]*) ;; *) kill -KILL -- "-$nested" 2>/dev/null || : ;; esac
+  fi
+  case "$CHILD" in ''|*[!0-9]*) ;; *) kill -KILL -- "-$CHILD" 2>/dev/null || : ;; esac
+  if [ -n "$FG" ]; then kill -KILL -- "-$FG" 2>/dev/null || :; kill -KILL "$FG" 2>/dev/null || :; fi
+  if [ -n "$WATCH" ]; then kill -KILL -- "-$WATCH" 2>/dev/null || :; fi
+  if [ -n "$FG_WATCH" ]; then kill -KILL -- "-$FG_WATCH" 2>/dev/null || :; fi
+  if [ -n "$FEED" ]; then kill -KILL "$FEED" 2>/dev/null || :; wait "$FEED" 2>/dev/null || :; FEED=''; fi
+  CHILD='' WATCH='' FG='' FG_WATCH=''
+  printf '%s\n' 'Cleanup starting (bounded backend calls; Ctrl-C ignored during removal).'
+  if [ -n "$MSB" ] && [ -x "$MSB" ] && [ -d "$SCRATCH/m" ]; then
+    kill_control
+    for name in native-session native-contract; do
+      [ "$name" != native-session ] || [ "$SESSION" -eq 1 ] || continue
+      [ "$name" != native-contract ] || [ "$CONTRACT" -eq 1 ] || continue
+      show_command ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" remove --force "$name"
+      capture 60 "$SCRATCH/cleanup-$name.log" /dev/null ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" remove --force "$name"
+      if [ "$RC" -ne 0 ] && ! sandbox_missing "$SCRATCH/cleanup-$name.log"; then
+        result BLOCKED "cleanup $name (exit $RC); homes retained for operator cleanup"
+        sed -n '1,20p' "$SCRATCH/cleanup-$name.log"
+        KEEP=1
+      else
+        case "$name" in native-contract) CONTRACT=0 ;; native-session) SESSION=0 ;; esac
+        result PASS "cleanup $name"
+        sed -n '1,20p' "$SCRATCH/cleanup-$name.log"
+      fi
+    done
+  fi
+  # Interrupt always requests removal; unresolved backend cleanup preserves evidence.
+  if [ "$KEEP" -eq 1 ]; then
+    printf 'Private scratch retained: %s (contains credential store; DO NOT paste/archive homes)\n' "$SCRATCH"
+  else
+    case "$SCRATCH" in "$SCRATCH_PARENT"/acqn.*) rm -rf -- "$SCRATCH" ;; esac
+  fi
+}
+trap cleanup EXIT
+trap 'KEEP=0; printf "BLOCKED interrupted\n"; exit 130' INT TERM HUP
+mkdir -p "$SCRATCH/h" "$SCRATCH/m" "$SCRATCH/s" "$SCRATCH/w" "$SCRATCH/bin" "$SCRATCH/logs"
+# env -i prevents inherited ACQ/MSB overrides, credentials, SSH agents and git config.
+# Guarded ${ARRAY[@]+"${ARRAY[@]}"} expansions preserve empty arrays on Bash 3.2
+# with nounset, while retaining quoting for nonempty values (including CREATE).
+ISOLATED=(env -i "PATH=$PATH" "HOME=$SCRATCH/h" "MSB_HOME=$SCRATCH/m"
+  "XDG_CONFIG_HOME=$SCRATCH/h/c" "XDG_DATA_HOME=$SCRATCH/h/d" "XDG_STATE_HOME=$SCRATCH/h/s"
+  "XDG_CACHE_HOME=$SCRATCH/h/cache" "ACQ_STATE_DIR=$SCRATCH/s" "ACQ_SECRET_STORE_DIR=$SCRATCH/h/secrets"
+  "TMPDIR=$SCRATCH" "ACQ_IMPL=python" "PYTHONPATH=$CHECKOUT/py-acq/src"
+  'PYTHONDONTWRITEBYTECODE=1' 'PYTHONNOUSERSITE=1' 'LANG=C' 'TERM=dumb')
+# Bash 3.2 fallback supervises an OS job group, not just a wrapper PID.
+# Killing host processes does NOT prove guest cleanup; remove follows on exit.
+launch_transport() {
+  if [ -n "${CAPTURE_TRANSPORT_FILE:-}" ]; then
+    # exec preserves this PID: evidence identifies transport, not its supervisor.
+    "$PYTHON" -c 'import os,pathlib,sys
+pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))
+os.execvp(sys.argv[2],sys.argv[2:])' "$CAPTURE_TRANSPORT_FILE" "$@"
+  else "$@"; fi
+}
+capture() {
+  local seconds=$1 out=$2 input=$3 pid watch monitor=$-
+  local pidfile=${CAPTURE_PIDFILE:-}
+  shift 3
+  set -m
+  if [ -z "${CAPTURE_TRANSPORT_FILE:-}" ] && command -v timeout >/dev/null 2>&1 && timeout --help 2>/dev/null | grep -q -- '--foreground'; then
+    (trap - INT TERM HUP; set -o pipefail
+      timeout --foreground -k 3 "${seconds}s" "$@" <"$input" 2>&1 | redact >"$out") &
+  else
+    (trap - INT TERM HUP; set -o pipefail
+      launch_transport "$@" <"$input" 2>&1 | redact >"$out") &
+  fi
+  pid=$!; CHILD=$pid
+  [ -z "$pidfile" ] || printf '%s\n' "$pid" >"$pidfile"
+  # Timers neither inherit collector output fds nor ignore cleanup signals.
+  (trap - INT TERM HUP
+    sleep "$seconds"
+    kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || :
+    sleep 3
+    kill -KILL -- "-$pid" 2>/dev/null || :
+    kill -KILL "$pid" 2>/dev/null || :) </dev/null >/dev/null 2>&1 &
+  watch=$!; WATCH=$watch
+  wait "$pid" 2>/dev/null; RC=$?
+  # Reap the timer group, including sleep, and any remaining pipeline children.
+  kill -KILL -- "-$watch" 2>/dev/null || :
+  wait "$watch" 2>/dev/null || :
+  kill -KILL -- "-$pid" 2>/dev/null || :
+  [ -z "$pidfile" ] || rm -f "$pidfile"
+  CHILD='' WATCH=''
+  case "$monitor" in *m*) ;; *) set +m ;; esac
+  # Report every redacted backend line to full.log without flooding the console.
+  printf '%s\n' 'ACQ_NATIVE_FULL_LOG_BEGIN'
+  cat "$out"
+  printf '\n%s\n' 'ACQ_NATIVE_FULL_LOG_END'
+  return "$RC"
+}
+sandbox_missing() {
+  grep -Eqi 'sandbox .*not found|sandbox not found|sandbox .*does not exist|no such sandbox' "$1"
+}
+mark_partial() {
+  # Failed create can leave a real VM. Confirm existence before scheduling removal.
+  local name=$1
+  observe 'check for partially created sandbox' 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" inspect "$name" --format json
+  if [ "$RC" -eq 0 ]; then
+    case "$name" in native-contract) CONTRACT=1 ;; native-session) SESSION=1 ;; esac
+  elif ! sandbox_missing "$OUT"; then
+    result BLOCKED 'partial-create existence unknown; private homes retained for operator inspection'
+    KEEP=1
+  fi
+}
+observe() {
+  local label=$1 seconds=$2
+  shift 2
+  SEQ=$((SEQ+1)); OUT="$SCRATCH/logs/$SEQ.log"
+  printf '\nstep: %s\n' "$label"
+  show_command "$@"
+  capture "$seconds" "$OUT" /dev/null "$@"
+  printf 'exit: %s\n' "$RC"
+  sed -n '1,20p' "$OUT"
+}
+success() {
+  local label=$1 seconds=$2
+  shift 2
+  observe "$label" "$seconds" "$@"
+  if [ "$RC" -eq 0 ]; then result PASS "$label"; else result BLOCKED "$label (exit $RC; no proven contradiction)"; fi
+}
+classified() {
+  local label=$1
+  if [ "$RC" -eq 0 ]; then result PASS "$label"
+  elif [ "$RC" -eq 1 ] && grep -q '^CONTRADICTION: ' "$OUT"; then result FAIL "$label (captured contradiction)"
+  else result BLOCKED "$label (exit $RC; unavailable or inconclusive)"; fi
+}
+version_result() {
+  if [ "$RC" -ne 0 ]; then result BLOCKED "native version unavailable (exit $RC)"
+  elif [ "$(cat "$OUT")" != 'msb 0.8.4' ]; then result FAIL 'exact 0.8.4 required (observed wrong binary)'
+  else VERSION_OK=1; result PASS 'exact 0.8.4'; fi
+}
+route_result() {
+  local label=$1
+  if [ "$RC" -eq 0 ]; then result PASS "$label"
+  elif [ "$RC" -ne 124 ] && [ "$RC" -lt 126 ] && [ "$SESSION_READY" -eq 1 ] &&
+    grep -Eqi 'acq:.*(refus|unsupported|unqualified)|fresh (target-guest )?preparation.*failed|foreground .*acknowledgment.*(failed|ambiguous|malformed)|this command is unsupported for the fresh plain OpenCode profile|MSB sessions require the qualified MSB 0.8.4 acknowledgment contract|requires.*plain packaged|start it with.*acq start' "$OUT"; then
+    result FAIL "$label (proven sandbox; captured acq route refusal)"
+  else result BLOCKED "$label (exit $RC; launch/contradiction unproven)"; fi
+}
+session_state() {
+  local expected=$1
+  SESSION_READY=0
+  observe 'session listed by native control' 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" list -q
+  [ "$RC" -eq 0 ] && grep -qx native-session "$OUT" || { result BLOCKED 'session listing unavailable or sandbox absent'; return 2; }
+  observe "session expected state $expected" 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" inspect native-session --format json
+  [ "$RC" -eq 0 ] || { result BLOCKED 'session state control unavailable'; return 2; }
+  observe "session state parsed ($expected)" 15 "$PYTHON" -c 'import json,sys
+try:
+ d=json.load(open(sys.argv[1])); print("Observed native status:",d["status"])
+ sys.exit(0 if d["status"]==sys.argv[2] else 2)
+except Exception as exc:
+ print("State observation blocked:",type(exc).__name__); sys.exit(2)' "$OUT" "$expected"
+  [ "$RC" -eq 0 ] || { result BLOCKED "session not proven $expected"; return 2; }
+  if [ "$CONTROL_OK" -eq 1 ] && [ "$VERSION_OK" -eq 1 ] && [ "$SESSION" -eq 1 ]; then SESSION_READY=1; fi
+}
+kill_control() {
+  [ -n "$CONTROL_JOB" ] || return 0
+  observe 'kill detached inventory control' 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" kill --job "$CONTROL_JOB" native-contract
+  if [ "$RC" -eq 0 ]; then
+    CONTROL_JOB=''
+    result PASS 'detached control kill accepted'
+  else result BLOCKED 'detached control kill refused; probe removal required'; fi
+}
+# Monotonic deadlines include CLI latency. Failed reads or early transport exits
+# cannot support absence. Each poll prints a count; only the final body is shown.
+poll_inventory() {
+  local mode=$1 seconds=$2 identity=$3
+  SEQ=$((SEQ+1)); OUT="$SCRATCH/logs/$SEQ.log"
+  show_command ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" jobs --all --limit 100 --format json native-contract
+  capture "$((seconds+3))" "$OUT" /dev/null ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import os,pathlib,subprocess,sys,time
+from datetime import datetime,timezone
+from acq_py.msb_preparation import _inventory,_job_fields
+mode,seconds,identity,binary,done,transport=sys.argv[1:]
+argv=("/bin/sh","-c","sleep 20") if mode=="control" else ("/bin/sh","-c","sleep 20; printf \"native-contract-done\\n\"","acq-native-contract")
+transport_pid=None
+def alive():
+ if mode=="control": return True
+ if pathlib.Path(done).exists() or transport_pid is None: return False
+ try:
+  os.kill(int(identity),0); os.kill(transport_pid,0)
+  status=subprocess.run(["ps","-o","stat=","-p",str(transport_pid)],stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=1)
+  return status.returncode==0 and bool(status.stdout.strip()) and not status.stdout.strip().startswith(b"Z")
+ except (OSError,subprocess.TimeoutExpired): return False
+def stamp(): return datetime.now(timezone.utc).isoformat()
+if mode=="foreground":
+ ready=time.monotonic()+2
+ while time.monotonic()<ready and not pathlib.Path(done).exists():
+  try: transport_pid=int(pathlib.Path(transport).read_text()); break
+  except (OSError,ValueError): time.sleep(0.05)
+start=time.monotonic(); deadline=start+float(seconds); last=b""; outcome=2
+print("poll start:",stamp(),"window seconds:",seconds,flush=True)
+try:
+ while time.monotonic()<deadline:
+  tick=time.monotonic()
+  if not alive(): print("Foreground ended early",flush=True); break
+  proc=subprocess.run([binary,"jobs","--all","--limit","100","--format","json","native-contract"],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=max(0.001,deadline-tick))
+  last=proc.stdout
+  if proc.returncode!=0: print("Inventory command refused:",proc.returncode,flush=True); break
+  items=_inventory(last)
+  print("poll:",stamp(),"items:",len(items),"foreground_alive:",alive() if mode=="foreground" else "n/a",flush=True)
+  if not alive(): print("Foreground ended during inventory read",flush=True); break
+  matches=[j for j in items if (j["id"]==identity if mode=="control" else j.get("command")==list(argv))]
+  if matches:
+   if len(matches)!=1: print("Ambiguous matching jobs",flush=True); break
+   status=_job_fields(matches[0],argv,None)
+   if status.state!="running": print("Matching job not running",flush=True); break
+   print("Matched exact running job:",matches[0]["id"],flush=True); outcome=0; break
+  time.sleep(max(0,min(0.5-(time.monotonic()-tick),deadline-time.monotonic())))
+ else:
+  if alive(): outcome=1
+except Exception as exc:
+ print("Inventory observation blocked:",type(exc).__name__,flush=True)
+print("poll end:",stamp(),"elapsed seconds:",round(time.monotonic()-start,3),flush=True)
+print("Final inventory body (once):",flush=True)
+sys.stdout.flush(); sys.stdout.buffer.write(last); sys.stdout.buffer.flush()
+print(); sys.exit(outcome)' "$mode" "$seconds" "$identity" "$MSB" "$SCRATCH/foreground.done" "$SCRATCH/foreground.transport"
+  cat "$OUT"
+  printf 'poll exit: %s\n' "$RC"
+}
+bundle_name() {
+  local arch
+  case "$(uname -m)" in arm64|aarch64) arch=aarch64 ;; x86_64|amd64) arch=x86_64 ;; *) return 1 ;; esac
+  case "$(uname -s)" in
+    Darwin) [ "$arch" = aarch64 ] || return 1; printf 'microsandbox-darwin-aarch64.tar.gz' ;;
+    Linux) printf 'microsandbox-linux-%s.tar.gz' "$arch" ;;
+    *) return 1 ;;
+  esac
+}
+validator_setup_hint() {
+  printf '%s\n' 'Fresh-create prerequisite remedy (operator command; network opt-in required):'
+  printf 'ACQ_PROVIDER_INPUT_DATA_DIR=%q ACQ_PROVIDER_INPUT_BOOTSTRAP_PYTHON=%q bash %q --apply --online\n' \
+    "$SCRATCH/validator-data" "${VALIDATOR_BOOTSTRAP:-python3}" "$CHECKOUT/scripts/setup-provider-input-validator"
+  printf 'Then ACQ_PROVIDER_INPUT_PYTHON=%q (preserve lexical venv path).\n' "$SCRATCH/validator-data/provider-input-validator.current/bin/python3"
+  printf '%s\n' 'For this collector rerun with --setup-validator-online --validator-bootstrap-python /path/to/python3.12 on Linux (lock requires 3.12); macOS accepts 3.12-3.14.' \
+    'Alternatively rerun with --validator-python /absolute/preprovisioned/venv/bin/python3; no downloads.'
+}
+if [ "$SETUP_VALIDATOR" -eq 1 ]; then
+  VALIDATOR_BOOTSTRAP=$(command -v "${VALIDATOR_BOOTSTRAP:-python3}") || {
+    result BLOCKED 'validator bootstrap prerequisite: Python 3.12, 3.13, or 3.14 is required'
+    validator_setup_hint; finish
+  }
+  observe 'validator setup (explicit online opt-in; hash-pinned PyPI locks)' 600 \
+    ${ISOLATED[@]+"${ISOLATED[@]}"} "ACQ_PROVIDER_INPUT_DATA_DIR=$SCRATCH/validator-data" \
+    "ACQ_PROVIDER_INPUT_BOOTSTRAP_PYTHON=$VALIDATOR_BOOTSTRAP" \
+    bash "$CHECKOUT/scripts/setup-provider-input-validator" --apply --online
+  if [ "$RC" -ne 0 ]; then
+    result BLOCKED 'validator setup prerequisite refused; exact helper diagnostic above (full.log retains all redacted output)'
+    validator_setup_hint; finish
+  fi
+  VALIDATOR_PYTHON=$SCRATCH/validator-data/provider-input-validator.current/bin/python3
+  VALIDATOR=provisioned
+elif [ -n "$VALIDATOR_PYTHON" ]; then
+  VALIDATOR=operator
+fi
+ISOLATED+=("ACQ_PROVIDER_INPUT_DATA_DIR=$SCRATCH/validator-data")
+[ -z "$VALIDATOR_PYTHON" ] || ISOLATED+=("ACQ_PROVIDER_INPUT_PYTHON=$VALIDATOR_PYTHON")
+printf 'validator=%s\n' "$VALIDATOR"
+observe 'PREFLIGHT fresh-create validator and packaged inputs (no secrets or VM)' 60 \
+  ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import subprocess,sys
+stage="acq_py.fresh_inputs import"
+try:
+ from acq_py import fresh_inputs,provider_validator
+ stage="provider validator executable resolution"
+ python=provider_validator.resolve_python()
+ print("Validator lexical Python:",python,flush=True)
+ stage="provider validator exact dependency versions (PyYAML 6.0.3, jsonschema 4.26.0)"
+ probe="import importlib.metadata as m; required={\"PyYAML\":\"6.0.3\",\"jsonschema\":\"4.26.0\"}; actual={n:m.version(n) for n in required}; print(actual); raise SystemExit(0 if actual==required else 2)"
+ proc=subprocess.run([str(python),"-I","-c",probe],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=10)
+ print(proc.stdout.decode("utf-8","replace"),flush=True)
+ if proc.returncode: raise ValueError("exact dependency probe refused")
+ print("Validator executable and exact dependency probe passed",flush=True)
+ stage="checked-in packaged sources and pinned contract validation via fresh_inputs.prepare"
+ prepared=fresh_inputs.prepare("native-preflight")
+ print("Packaged fresh-input preparation passed (unpublished private generation; no VM)",flush=True)
+except Exception as exc:
+ print("Prerequisite failed:",stage,"-",str(exc),flush=True)
+ sys.exit(2)'
+if [ "$RC" -ne 0 ]; then
+  result BLOCKED 'fresh-create prerequisite PREFLIGHT (see exact failed prerequisite above); acq sequence skipped'
+  validator_setup_hint; finish
+fi
+result PASS 'fresh-create prerequisite PREFLIGHT (validator and packaged inputs)'
+if [ "$(uname -s)" = Linux ] && { [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; }; then
+  result BLOCKED '/dev/kvm must be readable and writable; enable WSL2 nested virtualization and grant KVM access'
+  finish
+fi
+if [ -z "$MSB" ]; then
+  BUNDLE=$(bundle_name) || { result BLOCKED 'No official bundle for host'; finish; }
+  BASE=https://github.com/superradcompany/microsandbox/releases/download/v0.8.4
+  for asset in "$BUNDLE" checksums.sha256; do
+    observe "download $asset" 180 curl --proto '=https' --tlsv1.2 -fSL --max-time 170 "$BASE/$asset" -o "$SCRATCH/bin/$asset"
+    [ "$RC" -eq 0 ] || { result BLOCKED 'Official release download unavailable'; finish; }
+    result PASS "download $asset (not yet authenticated)"
+  done
+  observe 'release SHA-256 match' 30 "$PYTHON" -c 'import hashlib,pathlib,re,sys
+try:
+ p=pathlib.Path(sys.argv[1]); name=sys.argv[2]
+ matches=[line.split()[0] for line in (p/"checksums.sha256").read_text().splitlines() if len(line.split())==2 and line.split()[1].lstrip("*")==name]
+ if len(matches)!=1 or not re.fullmatch("[0-9a-fA-F]{64}",matches[0]): raise ValueError("checksum manifest unavailable or malformed")
+ actual=hashlib.file_digest((p/name).open("rb"),"sha256").hexdigest()
+ if actual!=matches[0].lower():
+  print("CONTRADICTION: computed SHA-256 differs from release manifest"); sys.exit(1)
+ print("Official release checksum matched")
+except Exception as exc:
+ print("Checksum observation blocked:",type(exc).__name__,str(exc)); sys.exit(2)' "$SCRATCH/bin" "$BUNDLE"
+  classified 'release SHA-256 match'
+  [ "$RC" -eq 0 ] || finish
+  success 'extract verified bundle' 60 tar -xzf "$SCRATCH/bin/$BUNDLE" -C "$SCRATCH/bin"
+  [ "$RC" -eq 0 ] || finish
+  MSB=$SCRATCH/bin/msb
+else
+  MSB=$("$PYTHON" -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$MSB")
+fi
+[ -x "$MSB" ] || { result BLOCKED 'MSB executable unavailable'; finish; }
+ISOLATED+=("ACQ_MSB_BIN=$MSB" "LD_LIBRARY_PATH=$(dirname "$MSB")")
+ACQ=(${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -m acq_py --backend msb)
+success 'scratch free space (~2 GB)' 15 "$PYTHON" -c \
+  'import shutil,sys; free=shutil.disk_usage(sys.argv[1]).free; print("free bytes:",free); assert free >= 2000000000' "$SCRATCH"
+[ "$RC" -eq 0 ] || finish
+if [ "${#SCRATCH}" -gt 40 ]; then result BLOCKED 'scratch path too long for MSB sockets (use a short parent)'; finish; fi
+observe 'public CA ancestor permissions precondition' 15 "$PYTHON" -c 'import os,pathlib,stat,sys
+p=pathlib.Path(sys.argv[1])
+for q in (p,*p.parents):
+ s=q.lstat()
+ if stat.S_ISLNK(s.st_mode) or s.st_mode & 0o022 or s.st_uid not in (0,os.getuid()):
+  print("Unsafe public CA ancestor:",q); sys.exit(1)
+print("All CA ancestors are non-writable by group/other")' "$SCRATCH"
+if [ "$RC" -eq 0 ]; then result PASS 'CA ancestor precondition'; else
+  result BLOCKED 'CA ancestors unsafe (including /tmp); fresh routes may refuse. Use a short operator-provisioned private parent, never chmod /tmp.'
+  finish
+fi
+observe 'exact native version' 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" --version
+version_result
+[ "$VERSION_OK" -eq 1 ] || finish
+CAPS_OK=1
+for verb in exec jobs inspect signal kill; do
+  observe "$verb capabilities output" 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" "$verb" --help
+  if [ "$RC" -ne 0 ]; then result BLOCKED "$verb help unavailable (exit $RC)"; CAPS_OK=0; continue; fi
+  observe "$verb required flags" 15 "$PYTHON" -c 'import pathlib,re,sys
+try:
+ required={"exec":("--stream","--no-stdin","--timeout","--user"),"jobs":("--all","--format","--limit"),"inspect":("--job","--format"),"signal":("--job","--signal"),"kill":("--job",)}
+ text=pathlib.Path(sys.argv[1]).read_text()
+ missing=[f for f in required[sys.argv[2]] if re.search(r"(?<![\w-])"+f+r"(?=[\s=,]|$)",text) is None]
+ if missing: print("CONTRADICTION: successful help missing flags:",", ".join(missing)); sys.exit(1)
+ print("Required flags observed")
+except Exception as exc:
+ print("Flag observation blocked:",type(exc).__name__); sys.exit(2)' "$OUT" "$verb"
+  classified "$verb required flags"
+  [ "$RC" -eq 0 ] || CAPS_OK=0
+done
+observe 'checkout capability parser against native binary' 25 ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import time,sys
+try:
+ from acq_py.msb_preparation import _capabilities,ManagedJobError
+except Exception as exc:
+ print("Capability import blocked:",type(exc).__name__); sys.exit(2)
+try:
+ _capabilities((sys.argv[1],),time.monotonic()+15); print("All required flags observed")
+except ManagedJobError as exc:
+ if str(exc) in ("unsupported MSB managed-job capabilities","requires the qualified MSB 0.8.4 acknowledgment contract"):
+  print("CONTRADICTION: native capability parser:",str(exc)); sys.exit(1)
+ print("Capability transport blocked:",str(exc)); sys.exit(2)
+except Exception as exc:
+ print("Capability runtime blocked:",type(exc).__name__); sys.exit(2)' "$MSB"
+classified 'checkout capability parser against native binary'
+[ "$RC" -eq 0 ] && [ "$CAPS_OK" -eq 1 ] || finish
+observe 'native contract probe VM' 600 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" create --name native-contract alpine
+if [ "$RC" -ne 0 ]; then
+  mark_partial native-contract
+  result BLOCKED 'native VM unavailable; foreground inventory not tested'
+else
+  CONTRACT=1
+  result PASS 'native probe VM created'
+  observe 'launch detached inventory control' 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" exec -d --no-stdin --timeout 30s --user root native-contract -- /bin/sh -c 'sleep 20'
+  CONTROL_OK=0
+  if [ "$RC" -eq 0 ]; then
+    CONTROL_JOB=$("$PYTHON" -c 'import pathlib,re,sys
+ids=set(re.findall(r"\bjob_[0-9a-f]{32}\b",pathlib.Path(sys.argv[1]).read_text()))
+if len(ids)!=1: sys.exit(2)
+print(ids.pop())' "$OUT")
+    if [ -n "$CONTROL_JOB" ]; then
+      poll_inventory control 10 "$CONTROL_JOB"
+      if [ "$RC" -eq 0 ]; then CONTROL_OK=1; result PASS 'detached control inventory and exact fields'; fi
+    fi
+  fi
+  kill_control
+  if [ "$CONTROL_OK" -ne 1 ]; then
+    result BLOCKED 'inventory question inconclusive: detached control not observed with accepted exact fields; foreground not tested'
+  else
+    printf '\nstep: foreground visibility (control proven)\n'
+    FOREGROUND=(${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" exec --stream --no-stdin --timeout 30s --user root native-contract -- /bin/sh -c 'sleep 20; printf "native-contract-done\n"' acq-native-contract)
+    show_command ${FOREGROUND[@]+"${FOREGROUND[@]}"}
+    set -m
+    (CAPTURE_PIDFILE="$SCRATCH/foreground.child"
+      CAPTURE_TRANSPORT_FILE="$SCRATCH/foreground.transport"
+      capture 35 "$SCRATCH/foreground.log" /dev/null ${FOREGROUND[@]+"${FOREGROUND[@]}"}; code=$RC
+      printf '%s\n' "$code" >"$SCRATCH/foreground.done"; exit "$code") &
+    FG=$!
+    # Bound the outer supervisor too; nested capture has a separate group.
+    (trap - INT TERM HUP; sleep 39
+      if [ -f "$SCRATCH/foreground.child" ]; then
+        IFS= read -r nested <"$SCRATCH/foreground.child" || nested=''
+        case "$nested" in ''|*[!0-9]*) ;; *) kill -KILL -- "-$nested" 2>/dev/null || : ;; esac
+      fi
+      kill -KILL -- "-$FG" 2>/dev/null || :
+      kill -KILL "$FG" 2>/dev/null || :) </dev/null >/dev/null 2>&1 &
+    FG_WATCH=$!
+    poll_inventory foreground 12 "$FG"
+    case "$RC" in
+      0) result PASS 'exact running foreground argv/job fields observed' ;;
+      1) result FAIL 'proven control; foreground alive throughout 12s window but NOT visible in inventory (layer-1 CLI acknowledgment contract wrong)' ;;
+      *) result BLOCKED 'foreground visibility inconclusive: early process exit or inventory observation failure' ;;
+    esac
+    wait "$FG"; FG_RC=$?; FG=''
+    kill -KILL -- "-$FG_WATCH" 2>/dev/null || :
+    wait "$FG_WATCH" 2>/dev/null || :; FG_WATCH=''
+    set +m
+    printf 'foreground supervisor exit: %s\n' "$FG_RC"
+    sed -n '1,20p' "$SCRATCH/foreground.log"
+    if [ "$FG_RC" -eq 0 ] && grep -qx 'native-contract-done' "$SCRATCH/foreground.log"; then
+      result PASS 'foreground output and exit zero observed'
+    else result BLOCKED 'foreground output missing or nonzero exit; transport completion unproven'; fi
+  fi
+fi
+# This is the only VM created so far in the isolated MSB home. Never seed while
+# it is running: global secret application also targets existing sandboxes.
+kill_control
+if [ "$CONTRACT" -eq 1 ]; then
+  observe 'remove probe BEFORE secret seeding' 60 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" remove --force native-contract
+  [ "$RC" -eq 0 ] || sandbox_missing "$OUT" || { result BLOCKED 'probe removal failed; secret seeding and session sequence not attempted'; finish; }
+  CONTRACT=0 CONTROL_JOB=''
+  result PASS 'probe removed; no collector sandbox running before seeding'
+fi
+if [ "$NONE" -eq 0 ]; then
+  if [ -z "${ACQ_NATIVE_USAI_KEY:-}" ]; then
+    result BLOCKED 'Missing ACQ_NATIVE_USAI_KEY: USAi create, exec, attach, shell, run and start not run'
+    finish
+  fi
+  # Anonymous pipe: secret never appears in argv, a file, display, or raw log.
+  printf '\nstep: seed private USAi store (credential input redacted)\n'
+  show_command ${ACQ[@]+"${ACQ[@]}"} secret set -g usai
+  PIPE=$SCRATCH/key.pipe
+  mkfifo "$PIPE" || { result BLOCKED 'cannot create private stdin pipe'; finish; }
+  (trap - INT TERM HUP; printf '%s\n' "$ACQ_NATIVE_USAI_KEY" >"$PIPE") &
+  FEED=$!
+  capture 60 "$SCRATCH/secret.log" "$PIPE" ${ACQ[@]+"${ACQ[@]}"} secret set -g usai
+  kill -KILL "$FEED" 2>/dev/null || :; wait "$FEED" 2>/dev/null || :; FEED=''
+  rm -f "$PIPE"
+  sed -n '1,20p' "$SCRATCH/secret.log"
+  [ "$RC" -eq 0 ] || { result BLOCKED 'private secret seeding failed'; finish; }
+  result PASS 'private secret seeded via stdin'
+  CREATE=()
+else CREATE=(--no-provider-kits); fi
+observe 'fresh plain OpenCode create' 900 ${ACQ[@]+"${ACQ[@]}"} create --name native-session ${CREATE[@]+"${CREATE[@]}"} opencode "$SCRATCH/w"
+if [ "$RC" -ne 0 ]; then
+  mark_partial native-session
+  result BLOCKED 'fresh create did not complete: session routes and stopped-record tests lack a valid sandbox'
+  finish
+fi
+SESSION=1
+result PASS 'fresh create completed'
+for verb in exec attach shell run; do
+  session_state Running || continue
+  observe "$verb pre-session inventory" 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" jobs --all --limit 100 --format json native-session
+  BEFORE=$OUT
+  [ "$RC" -eq 0 ] || { result BLOCKED "$verb baseline inventory unavailable"; continue; }
+  ARGS=("$verb" native-session)
+  [ "$verb" != exec ] || ARGS+=(-- true)
+  observe "Python session $verb (stdin closed)" 90 ${ACQ[@]+"${ACQ[@]}"} ${ARGS[@]+"${ARGS[@]}"}
+  if [ "$RC" -eq 0 ]; then
+    if [ "$verb" = attach ] || [ "$verb" = run ]; then
+      observe "$verb launch inventory" 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" jobs --all --limit 100 --format json native-session
+      [ "$RC" -eq 0 ] || { result BLOCKED "$verb launch inventory unavailable"; continue; }
+      observe "$verb OpenCode job evidence" 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import pathlib,sys
+try:
+ from acq_py.msb_preparation import _inventory
+ items=_inventory(pathlib.Path(sys.argv[1]).read_bytes())
+ old={j["id"] for j in _inventory(pathlib.Path(sys.argv[2]).read_bytes())}
+ if not any(j["id"] not in old and any("/opencode" in a for a in j.get("command",[])) for j in items):
+  print("CONTRADICTION: successful route but observed inventory has no new OpenCode argv"); sys.exit(1 if sys.argv[3]=="1" else 2)
+ print("New OpenCode argv observed; not an inference/interactive usability assertion")
+except Exception as exc:
+ print("Job evidence blocked:",type(exc).__name__); sys.exit(2)' "$OUT" "$BEFORE" "$SESSION_READY"
+      classified "$verb OpenCode job evidence"
+    else result PASS "Python $verb completed (EOF for shell)"; fi
+  else route_result "Python session $verb"; fi
+done
+success 'stop valid sandbox' 120 ${ACQ[@]+"${ACQ[@]}"} stop native-session
+[ "$RC" -eq 0 ] || finish
+session_state Stopped
+observe 'named run must not resume stopped valid profile' 60 ${ACQ[@]+"${ACQ[@]}"} run native-session
+refusal_result() {
+  local label=$1 pattern=$2
+  if [ "$RC" -ne 0 ] && [ "$RC" -ne 124 ] && [ "$RC" -lt 126 ] && grep -Eq "$pattern" "$OUT"; then result PASS "$label"
+  elif [ "$RC" -ne 124 ] && [ "$RC" -lt 126 ] && [ "$SESSION_READY" -eq 1 ] && grep -Eqi '^(New OpenCode argv observed|foreground launch acknowledged|launch admitted|sandbox [A-Za-z0-9_.-]+ (started|resumed))' "$OUT"; then
+    result FAIL "$label (captured forbidden launch/resume)"
+  else result BLOCKED "$label (exit $RC; refusal/contradiction unproven)"; fi
+}
+refusal_result 'stopped run points to explicit start' 'acq start native-session'
+check_stopped() {
+  observe 'native stopped-state observation' 20 ${ISOLATED[@]+"${ISOLATED[@]}"} "$MSB" inspect native-session --format json
+  [ "$RC" -eq 0 ] || { result BLOCKED 'stopped-state control unavailable'; return; }
+  observe 'no implicit resume (native status)' 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import json,sys
+try:
+ d=json.load(open(sys.argv[1])); status=d["status"]; print("Observed native status:",status)
+ if status=="Stopped": print("Native status is Stopped")
+ elif status=="Running" and sys.argv[2]=="1": print("CONTRADICTION: stopped sandbox implicitly resumed"); sys.exit(1)
+ else: sys.exit(2)
+except Exception as exc:
+ print("Stopped-state observation blocked:",type(exc).__name__); sys.exit(2)' "$OUT" "$SESSION_READY"
+  classified 'no implicit resume (native status)'
+}
+check_stopped
+session_state Stopped
+observe 'explicit start stopped valid profile' 300 ${ACQ[@]+"${ACQ[@]}"} start native-session
+route_result 'explicit start stopped valid profile'
+success 'stop before unsupported-record experiment' 120 ${ACQ[@]+"${ACQ[@]}"} stop native-session
+[ "$RC" -eq 0 ] || finish
+session_state Stopped
+success 'save and alter ONLY private host record image' 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import json,pathlib
+from acq_py import state
+p=state.record_path("msb","native-session"); data=p.read_text(); (pathlib.Path.home()/"record-backup").write_text(data)
+d=json.loads(data); d["image"]="unsupported-native-test"; state.atomic_write_text(p,json.dumps(d)); print("Private image field changed; no native config changed")'
+[ "$RC" -eq 0 ] || finish
+observe 'unsupported recorded profile named run' 60 ${ACQ[@]+"${ACQ[@]}"} run native-session
+refusal_result 'unsupported recorded profile refused' 'plain packaged|recorded fresh profile|unsupported'
+check_stopped
+success 'restore private host record' 15 ${ISOLATED[@]+"${ISOLATED[@]}"} "$PYTHON" -c 'import pathlib
+from acq_py import state
+state.atomic_write_text(state.record_path("msb","native-session"),(pathlib.Path.home()/"record-backup").read_text()); print("Private record restored")'
+finish
