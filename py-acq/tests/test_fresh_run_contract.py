@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -97,7 +98,7 @@ def test_named_run_valid_stopped_profile_requires_explicit_start(monkeypatch, tm
 @pytest.mark.parametrize("unsupported", ["image", "kits"])
 def test_named_run_unsupported_profile_refuses_before_the_job_inventory(
         monkeypatch, tmp_path, capsys, unsupported):
-    from acq_py import fresh_launch
+    from acq_py import errors, fresh_launch, lock
 
     setup(monkeypatch, tmp_path, capsys)
     if unsupported == "image":
@@ -109,9 +110,32 @@ def test_named_run_unsupported_profile_refuses_before_the_job_inventory(
         kit_msb._cli_kits_path("box").write_text(
             "schema=1\nextra=" + kitspec.builtin_kit_ref("git-ssh-sign") + "\n")
 
+    held = False
+    reads = []
+    original_read = state.record_read
+
+    @contextmanager
+    def locked(*args):
+        nonlocal held
+        assert not held
+        held = True
+        try:
+            yield
+        finally:
+            held = False
+
+    def read(*args):
+        assert held, "session route selected a record outside the lifecycle lock"
+        reads.append(args)
+        return original_read(*args)
+
     def forbidden(*args, **kwargs):
         raise AssertionError("job inventory read before the profile refusal")
 
+    monkeypatch.setattr(lock, "sandbox_lock", locked)
+    monkeypatch.setattr(state, "record_read", read)
     monkeypatch.setattr(fresh_launch, "_admission_attempts", forbidden)
     rc, doc = invoke(capsys, "run", "box")
     assert rc != 0 and "error" in doc, doc
+    assert reads == [("msb", "box")]
+    assert doc["error"]["code"] == errors.UNSUPPORTED

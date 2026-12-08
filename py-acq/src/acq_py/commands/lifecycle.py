@@ -1995,12 +1995,12 @@ def _run_msb_by_name(name: str, emit_json: bool, parsed) -> int:
     """No unlock-to-name-resolution gap between legacy heal and session launch."""
     try:
         fresh_launch.require_session_backend()
-        # Host record only: an unsupported recorded profile must not cost a job
-        # inventory read (session_guard_locked, inside the refresh offer). The
-        # authoritative check still runs under the lifecycle lock below.
-        early = state.record_read("msb", name)
-        if early is not None and early.get("agent") == "opencode":
-            fresh_launch.existing_profile(name, early)
+        # Refuse unsupported recorded profiles under the lifecycle lock before
+        # the refresh offer can read the job inventory via session_guard_locked.
+        with lock.sandbox_lock("msb", name):
+            early = state.record_read("msb", name)
+            if early is not None and early.get("agent") == "opencode":
+                fresh_launch.existing_profile(name, early)
         _offer_msb_refresh(name, emit_json, parsed)
         with fresh_launch.own_launch(name) as ownership:
             with lock.sandbox_lock("msb", name):
