@@ -3,7 +3,7 @@ title: "M1 assembly review and decision boundaries"
 description: "Fixed-input audit, proposed ADR mapping and outstanding acceptance work for the opt-in candidate"
 status: draft
 tier: 2
-last_updated: "2026-12-03"
+last_updated: "2026-12-08"
 related_files: ["docs/adr/README.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
 ---
 

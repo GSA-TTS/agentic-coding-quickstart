@@ -141,6 +141,7 @@ jobs:
             'scripts/gen-provenance' \
             '.github/workflows/release.yml' \
             '.github/workflows/tier3-release-gate.yml' \
+            '.github/workflows/qualification-currency.yml' \
             '.github/workflows/python-quality.yml' \
             '.github/workflows/python-vectors.yml' \
             '.github/workflows/pre-commit.yml' \

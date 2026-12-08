@@ -3,7 +3,7 @@ title: "Release Gate Setup (maintainer)"
 description: "Independent Bash stable wiring and administrator prerequisites for Python preview publication"
 status: canonical
 tier: 3
-last_updated: "2026-12-03"
+last_updated: "2026-12-08"
 audience: "maintainers"
 keywords: ["release", "release-please", "tier-3", "gate", "required check", "token"]
 related_files: ["docs/howto/qualification.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", ".github/workflows/release.yml", ".github/workflows/build-assets.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
@@ -75,8 +75,8 @@ or a prerelease label do not satisfy those prerequisites. See
   repository-scoped contents, pull-request and issue permissions needed by
   tagging/comment/label operations. Do not print or persist token values.
 - **Required-check policy:** `tier3-release-gate.yml` runs by manual dispatch,
-  as a reusable workflow, and monthly for advisory default-branch currency monitoring,
-  not on ordinary PRs or pushes. Monthly results do not qualify a publication candidate.
+  or as an unconditional strict reusable workflow, not on ordinary PRs or pushes.
+  Separate `qualification-currency.yml` monthly reports do not qualify a candidate.
   Remove its job name from any required PR checks before this change merges;
   otherwise PRs may wait forever for a check that never reports. No ruleset
   change or waiver is implemented here. A future release workflow for the

@@ -1,0 +1,45 @@
+# Monthly ledger reporting, not live qualification or publication authorization.
+# Separate from tier3-release-gate.yml so scheduled reusable callers stay strict.
+# Ordinary blocked evidence is reported successfully; input/tool failures fail.
+# Operator review and a calendar backstop are required; success delivers no notice.
+# Candidate-owned trust and monitoring policy: ADR-0062, docs/howto/qualification.md.
+name: Tier-3 qualification currency
+
+on:
+  schedule:
+    - cron: '17 6 1 * *' # First of each month at 06:17 UTC.
+
+concurrency:
+  group: tier3-qualification-currency-${{ github.sha }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  currency:
+    name: Tier-3 qualification currency
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.12'
+
+      - name: Evaluate qualification currency
+        run: |
+          rc=0
+          PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.currency > currency.md 2>&1 || rc=$?
+          cat currency.md
+          {
+            echo '### Tier-3 qualification currency'
+            echo
+            cat currency.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"

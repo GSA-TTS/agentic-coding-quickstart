@@ -10,8 +10,9 @@ entries would put the current directory back on ``sys.path``.
 
 The resolver is acq's own (``acq_py.hostexec``), loaded by file path from this
 checkout's ``py-acq/src``. The package is often imported without that directory
-on ``sys.path`` (future gate integration must set ``PYTHONPATH`` to the base only),
-and loading by path pins it to the copy that sits beside this package.
+on ``sys.path``; loading by path selects the copy beside this package, including
+when candidate-owned evaluation imports it. ADR-0062 defines the trust policy;
+path loading does not establish independent review or publication authorization.
 """
 
 from __future__ import annotations

@@ -81,7 +81,7 @@ def _expiry_rows(ledger: Ledger, statuses: list[CellStatus], now: datetime, look
         entry = latest_entry(ledger, status.backend, status.platform)
         if entry is None:
             continue
-        expiry = datetime.fromisoformat(entry.recorded_at) + timedelta(days=MAX_AGE_DAYS)
+        expiry = (datetime.fromisoformat(entry.recorded_at) + timedelta(days=MAX_AGE_DAYS)).astimezone(timezone.utc)
         if today <= expiry.date() <= through:
             rows.append((expiry.isoformat(), status.backend, status.platform, "evidence"))
     for waiver in ledger.waivers:
@@ -101,6 +101,7 @@ def report(
     """Render current cells plus expiries due from ``now`` through the lookahead."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
+    now = now.astimezone(timezone.utc)
     if lookahead_days < 0:
         raise ValueError("lookahead_days must not be negative")
     statuses = evaluate(ledger, now=now, changed_paths=changed_paths, oracle_digest=oracle_digest)

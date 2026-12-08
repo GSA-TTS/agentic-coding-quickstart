@@ -81,6 +81,32 @@ def test_report_includes_inclusive_evidence_and_waiver_expiry():
     assert "2026-12-18 | msb | linux-aarch64 | waiver" not in output
 
 
+@pytest.mark.parametrize("expiry, expected", [
+    ("2026-12-18T00:30:00+14:00", "2026-12-17T10:30:00+00:00"),
+    ("2026-12-17T23:30:00-12:00", None),
+    ("2026-11-08T00:30:00+14:00", "2026-11-07T10:30:00+00:00"),
+    ("2026-11-06T23:30:00-12:00", "2026-11-07T11:30:00+00:00"),
+])
+def test_evidence_expiry_dates_use_utc_at_both_boundaries(expiry, expected):
+    # Use midnight for the lower edge so evidence expiring today is still current.
+    now = NOW.replace(hour=0)
+    recorded = datetime.fromisoformat(expiry) - timedelta(days=90)
+    output = report(ledger([entry(*CLAIMED[0], recorded)]), now=now)
+    if expected is None:
+        assert "none within lookahead" in output
+    else:
+        assert f"| {expected} | msb | linux-x86_64 | evidence |" in output
+
+
+@pytest.mark.parametrize("offset", [14, -12])
+def test_report_clock_is_normalized_to_utc(offset):
+    now = NOW.replace(hour=23).astimezone(timezone(timedelta(hours=offset)))
+    doc = ledger(waivers=[
+        {"backend": "msb", "platform": "linux-x86_64", "reason": "edge", "expires": "2026-12-17"},
+    ])
+    assert report(doc, now=now) == report(doc, now=now.astimezone(timezone.utc))
+
+
 def test_future_and_age_boundaries_are_handled_exactly():
     future = ledger([entry(*cell, NOW + timedelta(days=1)) for cell in CLAIMED])
     assert "7 claimed cells: 0 qualified, 0 waived, 7 blocked. Gate FAILS." in report(future)

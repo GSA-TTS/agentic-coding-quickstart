@@ -3,10 +3,10 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-12-03"
+last_updated: "2026-12-08"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
-related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
+related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", ".github/workflows/qualification-currency.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
 load_priority: "on-demand"
 review_cycle: "quarterly"
 ---
@@ -505,16 +505,16 @@ Without enforceable CODEOWNERS, maintainer audit is the control; see
 `--recorded-at <ISO 8601 UTC>`.
 
 The strict gate, `python3 -m qualification.gate check`, runs only by manual dispatch
-or reusable call. Each claimed cell needs a `PASS` under 90 days old, a version meeting
+or reusable call, unconditionally even for scheduled callers. Each claimed cell needs a `PASS` under 90 days old, a version meeting
 its floor with `major.minor` equal to the ledger's accepted version, and no Tier-3-surface
 change; uncertainty fails closed. Before Python publication, evaluate the exact reviewed,
 accepted-main candidate; evaluate again if it changes before tag or Release.
 
 ### Monthly advisory monitoring and operator action
 
-The default branch's `17 6 1 * *` schedule runs the advisory
-`python3 -m qualification.currency` reporter, not the strict gate. This draft uses a
-40-day evidence-or-waiver-expiry lookahead. Valid `blocked` or `waived` results do not
+The separate `qualification-currency.yml` workflow's default-branch `17 6 1 * *`
+schedule runs `python3 -m qualification.currency`, not the strict gate. This draft uses a
+40-day inclusive UTC evidence-or-waiver-expiry lookahead. Valid `blocked` or `waived` results do not
 fail it; malformed input, evaluator errors, and tooling failures do. It is not a PR/push
 required check or Bash release gate, and neither proves live qualification nor replaces
 strict candidate evaluation.
@@ -522,12 +522,12 @@ strict candidate evaluation.
 @pburkholder accepted responsibility to review the Actions report monthly and keep a
 calendar backstop for missing, delayed, or disabled runs; this does not claim one exists.
 GitHub cron notices go to the schedule editor, not the team; schedules are best effort and
-public-repo inactivity can disable them. Do not claim notice, calendar entry, or live run
-without observed evidence.
+public-repo inactivity for 60 days can auto-disable them. Successful reports deliver no
+warning notification; do not claim notice, calendar entry, or live run without observed evidence.
 
 For each review:
 
-1. Find the latest scheduled report with `gh run list --workflow 'Tier-3 release gate'
+1. Find the latest scheduled report with `gh run list --workflow qualification-currency.yml
    --event schedule --limit 1`; record its URL, date, outcome, and summary review in the
    approved tracking record.
 2. For a missing, delayed, disabled, or tooling-failed run, correct configuration through

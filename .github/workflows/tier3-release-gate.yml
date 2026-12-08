@@ -3,9 +3,8 @@
 # unexpired maintainer waiver. This job evaluates recorded evidence; it does not
 # run live backend qualification.
 #
-# Run manually, through a reusable-workflow call, or monthly to monitor evidence
-# currency on the default branch. Monthly results are advisory warnings, not
-# release-candidate qualification. No development-PR or push triggers; this is
+# Run manually or through a reusable-workflow call. Monthly advisory reporting
+# lives in qualification-currency.yml. No development-PR or push triggers; this is
 # not a required PR check or a Bash release gate.
 #
 # The release candidate supplies both the ledger and the evaluator's rules, so
@@ -20,8 +19,6 @@ name: Tier-3 release gate
 on:
   workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: '17 6 1 * *' # First of each month at 06:17 UTC.
 
 concurrency:
   group: tier3-release-gate-${{ github.sha }}
@@ -35,8 +32,6 @@ jobs:
     name: Tier-3 release gate
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      GITHUB_EVENT_NAME: ${{ github.event_name }}
     steps:
       # Full history: the gate diffs each transcript's recorded revision against
       # HEAD to see whether the Tier-3 surface changed since it was recorded.
@@ -55,24 +50,9 @@ jobs:
       # -P removes Python's implicit working-directory import path; it does not
       # isolate the evaluator from the candidate. Preserve its exit status after
       # writing the report to the job summary, so blocked evidence fails the job.
-      # Scheduled reports are advisory for ordinary blocked evidence. Malformed
-      # input and evaluator/tool failures still fail; manual and reusable calls
-      # retain strict gate exit propagation.
-      - name: Evaluate qualification currency
-        if: ${{ env.GITHUB_EVENT_NAME == 'schedule' }}
-        run: |
-          rc=0
-          PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.currency > currency.md 2>&1 || rc=$?
-          cat currency.md
-          {
-            echo '### Tier-3 qualification currency'
-            echo
-            cat currency.md
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit "$rc"
-
+      # Reusable calls retain the caller's triggering event, including schedule.
+      # Never route by that event: every invocation must run the strict gate.
       - name: Evaluate the gate
-        if: ${{ env.GITHUB_EVENT_NAME != 'schedule' }}
         run: |
           rc=0
           PYTHONPATH="$GITHUB_WORKSPACE" python -P -m qualification.gate check > gate.md 2>&1 || rc=$?
