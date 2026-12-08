@@ -534,6 +534,16 @@ function Ensure-GitBash {
     }
 }
 
+function Confirm-MsbBackup {
+    param([Parameter(Mandatory = $true)][string]$Found)
+
+    Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 is unverified."
+    # Match ordinary Confirm-Action consent, including explicit -Yes and dry runs.
+    if (-not (Confirm-Action "Backup complete? Install exact msb $MsbPinnedVersion now?")) {
+        throw "Leaving existing msb $Found and catalog untouched. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0077."
+    }
+}
+
 function Ensure-Msb {
     if ($NoMsb) {
         Write-Warn "Skipping msb install because -NoMsb was set."
@@ -557,6 +567,7 @@ function Ensure-Msb {
             if (-not (Confirm-Action "Install msb $MsbPinnedVersion now?")) {
                 throw "acq requires msb $MsbMinVersion or newer. Install msb $MsbPinnedVersion, then re-run this installer."
             }
+            Confirm-MsbBackup -Found $found
             Install-MsbPinned -MsbVersion $MsbPinnedVersion
             Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed"
             return
@@ -572,11 +583,7 @@ function Ensure-Msb {
             Write-Warn "Found msb $found at $($msb.Source)."
             Write-Warn "acq refuses msb $MsbBlockedVersionMin-$MsbBlockedVersionMax because those releases migrate 0.6.x sandbox state one-way, into a form the 0.6.x line cannot read."
             Write-Host "  $MsbFixedVersion fixed the historical defect; the approved target is exact $MsbPinnedVersion."
-            Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 is unverified."
-
-            if (-not (Confirm-Action "Backup complete? Install exact msb $MsbPinnedVersion now?")) {
-                throw "acq refuses msb $found. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0077."
-            }
+            Confirm-MsbBackup -Found $found
 
             Install-MsbPinned -MsbVersion $MsbPinnedVersion
             Assert-MsbSupported -Context "exact msb $MsbPinnedVersion installation completed"

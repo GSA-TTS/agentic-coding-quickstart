@@ -6,6 +6,121 @@ load './helper.bash'
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+# Exercise the stable installer's replacement seam without downloading binaries.
+_replacement_script() {
+  local name
+  for name in confirm msb_version_blocked version_ge msb_catalog_ahead \
+    confirm_msb_backup update_msb_to_fixed replace_active_msb; do
+    sed -n "/^$name() {/,/^}/p" "$REPO_ROOT/install.sh"
+  done
+  cat <<'SH'
+MSB_PINNED_VERSION=0.8.4 MSB_FIXED_VERSION=0.7.3
+MSB_BLOCKED_VERSION_MIN=0.7.0 MSB_BLOCKED_VERSION_MAX=0.7.2
+ASSUME_YES=0 NON_INTERACTIVE=1 DRY_RUN=0
+info() { printf '%s\n' "$*"; }
+warn() { printf '%s\n' "$*"; }
+step() { printf '%s\n' "$*"; }
+msb_stale_downgrade_journal() { echo journal-probe; }
+clear_stale_downgrade_journal() { echo journal-cleared; }
+remove_upstream_brew_msb() { echo binary-removed; }
+install_msb_pinned() { echo binary-installed; }
+recover_migrated_catalog() { echo catalog-rolled-back; }
+SH
+}
+
+@test "installer replacement: successful blocked listing cannot bypass backup refusal" {
+  local script; script=$(_replacement_script)
+  printf 'existing-sandbox\n' > "$STUBDIR/.msb_sandbox_list"
+  run msb list
+  assert_success
+  run bash -c "$script"'
+    msb_stale_downgrade_journal() { :; }
+    replace_active_msb msb 0.7.2'
+  assert_failure 1
+  assert_output --partial 'consistent MSB_HOME backup'
+  refute_output --partial 'binary-installed'
+  refute_output --partial 'binary-removed'
+}
+
+@test "installer replacement: rollback fallback acknowledges backup exactly once" {
+  local script; script=$(_replacement_script)
+  run bash -c "$script"'
+    confirm() {
+      printf "confirmation: %s\n" "$1"
+      case "$1" in *"Backup complete?"*) return 0 ;; *) return 1 ;; esac
+    }
+    msb_catalog_ahead() { return 0; }
+    replace_active_msb msb 0.7.2'
+  assert_success
+  assert_output --partial 'catalog-rolled-back'
+  assert_output --partial 'binary-installed'
+  [ "$(printf '%s\n' "$output" | grep -c 'confirmation: .*Backup complete?')" -eq 1 ]
+}
+
+@test "installer replacement: backup refusal precedes every recovery side effect" {
+  local script; script=$(_replacement_script)
+  run bash -c "$script"'
+    confirm() { echo "confirmation: $1"; return 1; }
+    replace_active_msb msb 0.7.2'
+  assert_failure 1
+  assert_output --partial 'Leaving the existing msb and catalog untouched'
+  refute_output --partial 'journal-probe'
+  refute_output --partial 'journal-cleared'
+  refute_output --partial 'catalog-rolled-back'
+  refute_output --partial 'binary-removed'
+  refute_output --partial 'binary-installed'
+}
+
+@test "installer replacement: explicit yes accepts backup even non-interactively" {
+  local script; script=$(_replacement_script)
+  run bash -c "$script"'
+    ASSUME_YES=1
+    msb_stale_downgrade_journal() { :; }
+    replace_active_msb msb 0.6.8'
+  assert_success
+  assert_output --partial 'consistent MSB_HOME backup'
+  assert_output --partial 'binary-installed'
+}
+
+@test "installer replacement: dry-run forward asks backup once and never installs" {
+  local script; script=$(_replacement_script)
+  run bash -c "$script"'
+    DRY_RUN=1
+    confirm() { echo "confirmation: $1"; return 0; }
+    msb_catalog_ahead() { return 0; }
+    replace_active_msb msb 0.7.2'
+  assert_success
+  assert_output --partial '[dry-run] install exact msb 0.8.4'
+  refute_output --partial 'binary-installed'
+  refute_output --partial 'catalog-rolled-back'
+  [ "$(printf '%s\n' "$output" | grep -c 'confirmation: .*Backup complete?')" -eq 1 ]
+}
+
+@test "installer replacement: dry-run still refuses backup without explicit yes" {
+  local script; script=$(_replacement_script)
+  run bash -c "$script"'
+    DRY_RUN=1
+    replace_active_msb msb 0.7.2'
+  assert_failure 1
+  refute_output --partial 'journal-probe'
+  refute_output --partial 'binary-installed'
+}
+
+@test "installer replacement: fresh install never asks for existing-home backup" {
+  local block
+  block=$(sed -n '/^if \[ "$INSTALL_MSB" -eq 1 \]; then$/,/^# Done$/p' "$REPO_ROOT/install.sh")
+  run bash -c "$(_replacement_script)"'
+    INSTALL_MSB=1 ASSUME_YES=1
+    command() { case "$*" in "-v msb") return 1 ;; *) builtin command "$@" ;; esac; }
+    msb_report_candidates() { :; }
+    verify_active_msb_supported() { echo verified; }
+    '"$block"
+  assert_success
+  assert_output --partial 'binary-installed'
+  refute_output --partial 'Backup complete?'
+  refute_output --partial 'consistent MSB_HOME backup'
+}
+
 @test "msb exact pin: untested catalog callers only probe version" {
   for version in 0.7.8 0.7.11 0.8.0 0.8.3 0.8.5 0.9.0 1.0.0; do
     run env STUB_MSB_VERSION="$version" bash -c '. "$1/acq.backends/msb-version-policy.sh"; acq_msb_check_catalog_version msb' _ "$REPO_ROOT"

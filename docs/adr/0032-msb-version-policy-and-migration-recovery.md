@@ -230,6 +230,9 @@ fail-closed parsing.
 
 For a blocked `msb` that has **already** migrated the catalog, the legacy installer
 offers exact 0.8.4 installation after stopping writers and taking a consistent backup.
+That acknowledgement applies once to every existing-install replacement, not just
+the forward offer: a successful blocked-version listing or rollback fallback also
+precedes installation of migration-crossing 0.8.4 (see [ADR-0077](0077-exact-msb-admission-before-catalog-access.md)).
 The following migration observations apply only to the historical 0.7.3 recovery.
 
 Forward is strictly safer, and that is verifiable rather than assumed. The
