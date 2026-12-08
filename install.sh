@@ -1135,6 +1135,19 @@ recover_migrated_catalog() {
   ok "  Sandbox catalog rolled back for msb $MSB_ROLLBACK_VERSION."
 }
 
+# Every existing-install replacement crosses the exact pin's migrations (ADR-0077).
+confirm_msb_backup() {
+  info "  Exact msb $MSB_PINNED_VERSION crosses catalog migrations: stop all writers"
+  info "  and take a consistent MSB_HOME backup first. See ADR-0077."
+  # Use the ordinary consent policy: explicit --yes accepts; non-interactive
+  # without --yes declines. A dry run still goes through this gate.
+  if ! confirm "  Backup complete? Install exact msb $MSB_PINNED_VERSION now?"; then
+    warn "  Leaving the existing msb and catalog untouched. Back up consistently"
+    warn "  before installing exact msb $MSB_PINNED_VERSION."
+    return 1
+  fi
+}
+
 # Move a blocked msb FORWARD to the fixed line instead of rolling it back.
 #
 # This is the preferred recovery, and upstream agrees: its migration guide says to
@@ -1154,7 +1167,7 @@ update_msb_to_fixed() {
   info "  migrations: stop all writers and take a consistent MSB_HOME backup first."
   warn "  Native 0.8.4 behavior is unverified; see ADR-0077."
 
-  if ! confirm "  Backup complete? Install exact msb $MSB_PINNED_VERSION now?"; then
+  if ! confirm "  Move forward to exact msb $MSB_PINNED_VERSION now?"; then
     return 1
   fi
 
@@ -1212,6 +1225,10 @@ remove_upstream_brew_msb() {
 replace_active_msb() {
   active="$1"
   active_version="$2"
+
+  # Consent precedes even journal cleanup or catalog probes, so declining has
+  # no replacement-side effects and rollback fallback cannot bypass the gate.
+  confirm_msb_backup || return 1
 
   # A wedged downgrade journal blocks catalog-opening msb commands, so clear it
   # before any state probe — otherwise msb_catalog_ahead misreads the

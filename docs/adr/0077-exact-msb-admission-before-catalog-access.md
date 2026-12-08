@@ -4,6 +4,7 @@ description: "Bound MSB admission and select exact 0.8.4 artifacts without float
 status: proposed
 tier: 2
 date: 2026-12-05
+last_updated: 2026-12-08
 decision_makers: ["Bret Mogilefsky"]
 category: architecture
 nist_controls: ["CM-3", "SA-11", "SI-17", "SR-11"]
@@ -59,6 +60,15 @@ There is no automatic downgrade of a migrated home. Stop all writers and take a
 consistent backup of the MSB home before the first catalog-opening command with
 0.8.4. Recovery means restoring a consistent pre-upgrade backup with its matching
 binary, or using the migrating binary's upstream-supported recovery.
+
+The stable installers require one stopped-writer/consistent-backup acknowledgement
+before replacing any existing msb with exact 0.8.4, including successful legacy
+catalog listings and rollback fallback. Refusal leaves that replacement path
+untouched; fresh installs do not ask for an existing-home backup. Dry runs retain
+the acknowledgement gate. Bash `confirm()` treats explicit `--yes` as consent
+for ordinary installer gates and otherwise declines non-interactive requests;
+PowerShell's `Confirm-Action` likewise accepts explicit `-Yes`. Neither consent
+authorizes msb's separate interactive rollback-plan review.
 
 Observed on macOS arm64 (a rehearsal with the verified 0.7.7 and 0.8.4 release
 bundles in a throwaway home): the first catalog-opening 0.8.4 command migrates

@@ -177,6 +177,41 @@ teardown() {
   assert_success
 }
 
+@test "windows stable installer: every existing replacement shares backup acknowledgement" {
+  local body helper
+  body=$(sed -n '/^function Ensure-Msb {/,/^}/p' "$REPO_ROOT/install.ps1")
+  helper=$(sed -n '/^function Confirm-MsbBackup {/,/^}/p' "$REPO_ROOT/install.ps1")
+  [ "$(printf '%s\n' "$body" | grep -c 'Confirm-MsbBackup -Found')" -eq 2 ]
+  [ "$(printf '%s\n' "$helper" | grep -c 'Backup complete?')" -eq 1 ]
+  # Both existing-install branches acknowledge immediately before replacement.
+  [ "$(printf '%s\n' "$body" | sed '/^[[:space:]]*$/d' | grep -A1 'Confirm-MsbBackup -Found' | grep -c 'Install-MsbPinned')" -eq 2 ]
+  ! printf '%s\n' "$body" | sed -n '/Write-Step "msb is not installed"/,$p' | grep -q 'Confirm-MsbBackup'
+}
+
+@test "windows stable installer: backup refusal throws before replacement" {
+  command -v pwsh >/dev/null 2>&1 || skip 'PowerShell unavailable; backup refusal execution unverified'
+  run env ACQ_TEST_INSTALLER_PATH="$REPO_ROOT/install.ps1" pwsh -NoProfile -Command '
+    $text = Get-Content -Raw -LiteralPath $env:ACQ_TEST_INSTALLER_PATH
+    $stable = $text.Substring(0, $text.IndexOf("if (`$Channel -cne"))
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($stable, [ref]$null, [ref]$null)
+    foreach ($f in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)) {
+      Invoke-Expression $f.Extent.Text
+    }
+    $MsbMinVersion="0.6.9"; $MsbBlockedVersionMin="0.7.0"; $MsbBlockedVersionMax="0.7.2"; $MsbPinnedVersion="0.8.4"
+    $script:calls=0; $script:installs=0
+    function Get-Command { [pscustomobject]@{ Source="fixture-msb" } }
+    function Get-MsbVersion { $script:found }
+    function Confirm-Action { param($Prompt) if ($Prompt -like "Backup complete?*") { $script:calls++; return $false }; return $true }
+    function Install-MsbPinned { $script:installs++ }
+    foreach ($version in "0.6.8", "0.7.2") {
+      $script:found=$version; $script:calls=0
+      try { Ensure-Msb; exit 1 } catch {
+        if ($_.Exception.Message -notlike "*catalog untouched*" -or $script:calls -ne 1 -or $script:installs -ne 0) { exit 1 }
+      }
+    }'
+  assert_success
+}
+
 @test "windows PowerShell: acq.ps1 parses when pwsh is available" {
   command -v pwsh >/dev/null 2>&1 || skip "pwsh not available"
 
