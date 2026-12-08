@@ -5,6 +5,50 @@ load 'helper'
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+@test "local sources: parent traversal across a symlink is rejected without altering registration" {
+  mkdir -p "$STUBDIR/actual/nested" "$STUBDIR/actual/team" "$STUBDIR/team"
+  ln -s "$STUBDIR/actual/nested" "$STUBDIR/link"
+  local before
+  before=$(_acq_config_read_field kit_sources)
+  run "$ACQ" kit-source add "$STUBDIR/link/../team"
+  assert_failure
+  assert_output --partial 'parent traversal across a symlink'
+  assert_equal "$(_acq_config_read_field kit_sources)" "$before"
+  run "$ACQ" kit-source add "$STUBDIR/actual/nested/../team"
+  assert_success
+  assert_equal "$(_acq_source_registry_locals)" "$STUBDIR/actual/team"
+  run "$ACQ" kit-source rm "$STUBDIR/link/../team"
+  assert_failure
+  assert_equal "$(_acq_source_registry_locals)" "$STUBDIR/actual/team"
+  ln -s "$STUBDIR/actual/team" "$STUBDIR/alias"
+  run "$ACQ" kit-source add "$STUBDIR/alias"
+  assert_success
+  run "$ACQ" kit-source rm "$STUBDIR/alias"
+  assert_success
+}
+
+@test "source mutations: environment override cannot replace persistent lookup or revocation inputs" {
+  local pin=1111111111111111111111111111111111111111
+  acq_kit_source_set github.com/Acme/saved --ref "$pin"
+  acq_kit_source_set github.com/Acme/sibling --ref "$pin"
+  export ACQ_KIT_SOURCES="github.com/temporary/kits@$pin"
+  acq_backend_kit_source_revoked() { acq_kit_source_prefixes "$1" > "$STUBDIR/remaining"; }
+  # Updating a different case must replace, not duplicate, the persistent entry.
+  acq_kit_source_set github.com/acme/saved --ref "$pin"
+  assert_equal "$(ACQ_KIT_SOURCES='' acq_kit_sources_entries | grep -ic 'github.com/acme/saved|')" 1
+  acq_kit_source_rm github.com/ACME/saved
+  run cat "$STUBDIR/remaining"
+  assert_line 'github.com/Acme/'
+  refute_output --partial 'github.com/temporary/'
+  local before
+  before=$(_acq_config_read_field kit_sources)
+  run acq_kit_source_rm github.com/temporary/kits
+  assert_failure
+  assert_output --partial 'not registered'
+  assert_equal "$(_acq_config_read_field kit_sources)" "$before"
+  assert_equal "$ACQ_KIT_SOURCES" "github.com/temporary/kits@$pin"
+}
+
 @test "local sources: relative spaced paths register idempotently alongside default and remote sources" {
   mkdir -p "$STUBDIR/collections with spaces%20/team/demo"
   touch "$STUBDIR/collections with spaces%20/team/demo/spec.yaml"
