@@ -58,6 +58,7 @@ teardown() { acq_teardown_stubs; }
     set -euo pipefail
     . "$1/acq.backends/msb.sh"
     _acq_msb_service_binding() { printf "TEST_KEY\ttest.invalid\n"; }
+    acq_provider_selection_load() { return 0; }
     acq_secret_resolve() { printf synthetic; }
     _acq_msb_bind_secrets_into() { export OTHER_KEY=synthetic; names+=(OTHER_KEY); }
     _acq_msb_cli() { return 0; }
@@ -124,7 +125,7 @@ teardown() { acq_teardown_stubs; }
       [ "$4" = "TEST_KEY@$2.invalid" ] || return 1
       printf "verified %s\n" "$2" >&3
     }
-    _acq_msb_secret_refeed usai "" TEST_KEY global.invalid 3>&1
+    _acq_msb_secret_refeed usai "" 3>&1
     [ "${TEST_KEY+x}" != x ]
   ' _ "$REPO_ROOT"
   assert_success

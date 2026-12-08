@@ -7317,7 +7317,7 @@ _acq_msb_refeed_one() {
   return 1
 }
 
-# _acq_msb_secret_refeed SERVICE SCOPE ENV HOST [OLD_ENV OLD_HOST] — bind or
+# _acq_msb_secret_refeed SERVICE SCOPE [OLD_ENV OLD_HOST] — bind or
 # rotate a secret across sandboxes via `msb modify --secret ENV@HOST` (stopped
 # sandboxes accept new bindings; running ones rotate existing bindings live,
 # while adding a new binding to a running sandbox requires a stop first). A
@@ -7334,7 +7334,7 @@ _acq_msb_refeed_one() {
 # would leak the token to any `ps -ww` for the life of the child. The var is
 # unset immediately after the sweep.
 _acq_msb_secret_refeed() {
-  local service="$1" scope_name="$2" _old_env="${5:-}" _old_host="${6:-}"
+  local service="$1" scope_name="$2" _old_env="${3:-}" _old_host="${4:-}"
   local applied=0 failed=0 sb targets rc previous i
   # OPT-OUT of the live-refeed sweep. A GLOBAL `acq secret set -g <svc>` normally
   # re-feeds EVERY running sandbox so a rotated key takes effect without recreate.
@@ -7408,6 +7408,7 @@ _acq_msb_secret_apply_one() (
   val=$(acq_secret_resolve "$service" "$sb") && [ -n "$val" ] || return 1
   local flags=() names=() restart=()
   if [ "${_ACQ_MSB_SECRET_RESTART:-0}" = 1 ]; then
+    acq_provider_selection_load msb "$sb" || return 1
     _acq_msb_bind_secrets_into flags names "$sb" || return 1
     restart=(--restart)
   fi
@@ -7546,7 +7547,7 @@ acq_backend_secret_set() {
   _binding=$(_acq_msb_service_binding "$service" "$scope_name") || _binding=""
   _env=$(printf '%s' "$_binding" | cut -f1)
   _host=$(printf '%s' "$_binding" | cut -f2)
-  applied=$(_acq_msb_secret_refeed "$service" "$scope_name" "$_env" "$_host" "$_old_env" "$_old_host") || return 1
+  applied=$(_acq_msb_secret_refeed "$service" "$scope_name" "$_old_env" "$_old_host") || return 1
 
   _acq_msb_secret_set_guidance "$service" "$_env" "$_host" "$applied"
   return 0

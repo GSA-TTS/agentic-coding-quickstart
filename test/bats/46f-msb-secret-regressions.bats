@@ -3,6 +3,60 @@ load helper
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+restart_selection_probe() {
+  local mode="$1"
+  run bash -c '
+      set -euo pipefail
+      ACQ_SOURCE_ONLY=1 . "$1/acq"
+      . "${MSB_REVIEW_SOURCE:-$1/acq.backends/msb.sh}"
+      ACQ_RESOLVED_BACKEND=msb
+      record=$(_acq_provenance_file msb box)
+      mkdir -p "$(dirname "$record")"
+      printf "schema=1\n" > "$record"
+      case "$2" in
+        default) printf "provider_selection=default\n" >> "$record" ;;
+        explicit) printf "provider_selection=explicit\nprovider_kits=%s\n" "$USAI_KIT" >> "$record" ;;
+      esac
+      acq_secret_meta_store usai box api.gsa.usai.gov USAI_API_KEY
+      printf "synthetic-provider\n" | acq_secret_store acq.box.usai
+      printf "synthetic-github\n" | acq_secret_store acq.box.github
+      unset USAI_API_KEY GITHUB_TOKEN GH_TOKEN
+      ACQ_PROVIDER_KITS=""; ACQ_PROVIDER_KITS_FROM_ENV=1; ACQ_PROVIDER_KITS_FROM_CLI=""
+      _acq_msb_cli() {
+        if [ "$1" = list ]; then printf "box\n"; return 0; fi
+        if [ "${USAI_API_KEY:-}" = synthetic-provider ]; then
+          printf "delivery count 1\n" >&3
+        else
+          printf "delivery count 0\n" >&3
+          return 1
+        fi
+      }
+      _acq_msb_secret_restore_startup() { echo restored >&3; }
+      _ACQ_MSB_SECRET_RESTART=1
+      _acq_msb_secret_refeed github box 3>&1
+      [ "${USAI_API_KEY+x}${GITHUB_TOKEN+x}" = "" ]
+      [ "$ACQ_PROVIDER_KITS_FROM_ENV" = 1 ]
+  ' _ "$REPO_ROOT" "$mode"
+  assert_success
+  assert_line 'delivery count 1'
+  assert_line restored
+  assert_line '1'
+  refute_output --partial synthetic-provider
+  refute_output --partial synthetic-github
+}
+
+@test "MSB restart loads recorded default provider despite explicitly empty ambient selection" {
+  restart_selection_probe default
+}
+
+@test "MSB restart loads recorded explicit provider despite explicitly empty ambient selection" {
+  restart_selection_probe explicit
+}
+
+@test "MSB legacy facts-free restart loads default provider despite explicitly empty ambient selection" {
+  restart_selection_probe legacy
+}
+
 @test "MSB binder validates effective metadata rather than shadowed global metadata" {
   mkdir -p "$STUBDIR/secrets/meta"
   printf 'malformed\n' > "$STUBDIR/secrets/meta/acq.custom"
@@ -226,7 +280,7 @@ assert re.search(r"^## 101\. MSB still fails authentication after saving a new U
   run bash -c '
     . "$1/acq.backends/common.sh"; . "$1/acq.backends/msb.sh"
     _acq_msb_cli() { return 7; }
-    _acq_msb_secret_refeed github newbox GITHUB_TOKEN github.com
+    _acq_msb_secret_refeed github newbox
   ' _ "$REPO_ROOT"
   assert_failure
   assert_output --partial 'cannot inspect'

@@ -22,6 +22,7 @@ teardown() { acq_teardown_stubs; }
 @test "MSB restart refuses an invalid other credential and does not modify" {
   run bash -c '
     . "${MSB_REVIEW_SOURCE:-$1/acq.backends/msb.sh}"
+    acq_provider_selection_load() { return 0; }
     acq_debug() { :; }
     acq_secret_resolve() { printf fixture; }
     _acq_msb_service_binding() {
@@ -295,6 +296,7 @@ restoration_payload_probe() {
         export ACQ_SECRET_STORE_DIR="$2"
         . "$1/acq.backends/secret-store.sh"
         . "${MSB_REVIEW_SOURCE:-$1/acq.backends/msb.sh}"
+        acq_provider_selection_load() { return 0; }
         acq_debug() { :; }
         acq_secret_resolve() { printf fixture; }
         mkdir -p "$ACQ_SECRET_META_DIR"
