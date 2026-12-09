@@ -117,6 +117,7 @@ load 'helper'
   for c in "${cases[@]}"; do
     verb="${c%%|*}"; sub="${c#*|}"
     status=$(cat "$STUBDIR/help-$i.rc")
+    # shellcheck disable=SC2034 # read by bats-assert's assert_output/refute_output
     output=$(cat "$STUBDIR/help-$i.out")
     [ "$status" -eq 0 ] || { echo "acq $verb --help exited $status" >&2; return 1; }
     assert_output --partial "$sub"

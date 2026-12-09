@@ -90,6 +90,25 @@ class KitRepo:
         return f"git+{self.url}#ref={commit or self.pin}&dir={directory}"
 
 
+def test_registered_remote_catalog_uses_real_pinned_tree(kit_repo, monkeypatch, capsys):
+    from acq_py import kit_catalog
+
+    repo = "github.com/acme/catalog"
+    kits.set_source(repo, kit_repo.pin, "kits")
+    fetch = kit_fetch.fetch
+    monkeypatch.setattr(kit_fetch, "fetch", lambda ref, backend: fetch(
+        ref.replace(f"https://{repo}.git", kit_repo.url), backend))
+    rows = kit_catalog.remote_sources()
+    assert len(rows) == 1 and rows[0]["discovery_status"] == "reachable"
+    assert any(k["id"] == f"source/{repo}/team" for k in rows[0]["kits"])
+    for spelling in ("list", "ls"):
+        assert cli.main(["kit", spelling, "--json"]) == 0
+        doc = json.loads(capsys.readouterr().out)
+        assert doc["command"] == "kit list"
+        assert doc["data"]["remote_sources"] == rows
+        assert doc["data"]["extra"] == []
+
+
 @pytest.fixture
 def kit_repo(tmp_path_factory, monkeypatch) -> KitRepo:
     if os.name == "nt":

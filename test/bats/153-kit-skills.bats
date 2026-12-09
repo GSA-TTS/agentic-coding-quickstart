@@ -51,6 +51,10 @@ SPEC
   run "$ACQ" kit skills list
   assert_success
   assert_output --partial 'local/team/engineering-skills/grill-me'
+  local inventory="$output"
+  run "$ACQ" kit skills ls
+  assert_success
+  assert_output "$inventory"
   run "$ACQ" kit skills show engineering-skills/grill-me
   assert_success
   assert_output --partial 'description: Ask probing questions'

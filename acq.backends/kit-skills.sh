@@ -2,7 +2,7 @@
 # Read-only bundled skill inspection; never run kit or skill commands.
 
 _acq_kit_skills_usage() {
-  printf '%s\n' 'acq kit skills list [SANDBOX]' \
+  printf '%s\n' 'acq kit skills list [SANDBOX] (alias: ls)' \
     'acq kit skills show KIT/SKILL [--sandbox SANDBOX] [--hashes]' \
     'Inspect bundled skills; use the qualified identity from list on collisions.'
 }
@@ -175,7 +175,7 @@ acq_kit_skills() {
   local action="${1:-}" wanted='' sandbox='' hashes='' row
   [ "$#" -eq 0 ] || shift
   case "$action" in
-    list) [ "$#" -le 1 ] || { _acq_kit_skills_usage >&2; return 2; }; sandbox="${1:-}" ;;
+    list|ls) [ "$#" -le 1 ] || { _acq_kit_skills_usage >&2; return 2; }; sandbox="${1:-}" ;;
     show)
       [ "$#" -ge 1 ] || { _acq_kit_skills_usage >&2; return 2; }
       wanted="$1"; shift

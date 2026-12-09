@@ -98,6 +98,35 @@ _acq_source_catalog_root() {
   kit_translate_fetch "git+https://$repo.git#ref=$ref&dir=$dir" "$cache/$key"
 }
 
+# Listing includes providers as available content, without changing selection.
+acq_remote_kits_list() {
+  local entries repo ref dir root spec kit found
+  entries=$(acq_kit_sources_entries) || return 1
+  while IFS='|' read -r repo ref dir; do
+    [ -n "$repo" ] || continue
+    _acq_kit_source_is_control_plane "$repo" && continue
+    printf '\nAvailable remote kits: %s (ref=%s, dir=%s)\n' "$repo" "$ref" "$dir"
+    if ! root=$(_acq_source_catalog_root "$repo" "$ref" "$dir"); then
+      printf '  (unavailable: source discovery failed)\n'
+      echo "acq: warning: kit source '$repo' unavailable for discovery." >&2
+      continue
+    fi
+    found=0
+    for spec in "$root"/*/spec.yaml; do
+      [ -f "$spec" ] && [ -r "$spec" ] || continue
+      kit="${spec%/spec.yaml}"; kit="${kit##*/}"
+      _acq_local_kit_name_ok "$kit" || continue
+      found=1
+      printf '  - source/%s/%s' "$repo" "$kit"
+      [ ! -f "$root/$kit/provider-input.json" ] || printf ' (provider)'
+      printf '\n'
+    done
+    [ "$found" -eq 1 ] || printf '  (no kits discovered)\n'
+  done <<EOF
+$entries
+EOF
+}
+
 _acq_source_catalog() {
   local entries repo ref dir root spec kit
   entries=$(acq_kit_sources_entries) || return 1

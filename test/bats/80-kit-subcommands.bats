@@ -13,6 +13,35 @@ teardown() { acq_teardown_stubs; }
 
 load 'helper'
 
+@test "kit list: unknown flags and extra operands are usage errors for either spelling" {
+  local spelling operand
+  for spelling in list ls; do
+    for operand in --unknown unexpected; do
+      run "$ACQ" kit "$spelling" "$operand"
+      assert_failure 2
+      assert_output --partial 'unexpected arguments'
+      refute_output --partial 'Pinned acq kits'
+    done
+  done
+}
+
+@test "kit ls: matches list output and refused-input status" {
+  local expected expected_status
+  run "$ACQ" kit list
+  assert_success
+  expected="$output"
+  run "$ACQ" kit ls
+  assert_success
+  assert_output "$expected"
+  export ACQ_EXTRA_KITS='git+https://example.test/kits.git#ref=main&dir=kit&invalid=field'
+  run "$ACQ" kit list
+  assert_failure
+  expected="$output"; expected_status="$status"
+  run "$ACQ" kit ls
+  assert_failure "$expected_status"
+  assert_output "$expected"
+}
+
 @test "kit list: shows the configured patterns ref and the built-in kits" {
   run "$ACQ" kit list
   local want_ref

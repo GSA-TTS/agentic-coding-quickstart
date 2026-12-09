@@ -27,10 +27,29 @@ forward-migration compatibility increment. See [ADR-0074](adr/0074-separate-sour
 
 ---
 
+## ShellCheck 0.12 pipeline warnings
+
+**Status:** corrected by consuming pipeline input fully, identified during kit-interface
+verification on 2026-12-09. ShellCheck 0.12.0 reports eleven `SC2337` warnings
+when the bounded runner checks `acq` and all `acq.backends/*.sh`: five in
+`common.sh` and six in `kit-translate.sh`. The same batch invocation against
+the pre-integration source reproduces all eleven findings. Individual-file
+invocations do not reproduce the complete batch result.
+
+The warnings concern producer pipelines ending in `grep -q` under `pipefail`:
+an early consumer exit can change the pipeline status. This is lint evidence,
+not a demonstrated runtime failure for these inputs.
+
+The affected predicates now use `grep` with stdout redirected to `/dev/null`
+instead of `grep -q`, preserving match status while consuming producer output.
+Verify with the bounded `scripts/run-shellcheck` runner and the offline Bash
+suite; rule suppression is unnecessary. Relevant files are
+`acq.backends/common.sh` and `acq.backends/kit-translate.sh`.
+
 ## Tracked follow-up: duplicate skill names inside one parent kit
 
-**Status:** deferred at the user's request; GitHub filing pending restored
-authentication. This entry is the durable local tracking record.
+**Status:** deferred at the user's request. This entry is the durable local
+tracking record.
 
 The initial Bash `kit skills` inventory derives a skill identity from its parent
 kit and containing directory basename. A kit containing both
@@ -45,14 +64,13 @@ hash output; short `KIT/SKILL` lookup remains convenient when unambiguous and
 fails clearly otherwise. Cover both catalog and recorded-sandbox inspection.
 Do not require new manifests or execute skill instructions to establish identity.
 
-**Pickup trigger:** the next skill-introspection increment. File the GitHub
-follow-up when authentication is restored, referring to
+**Pickup trigger:** the next skill-introspection increment, referring to
 [`acq.backends/kit-skills.sh`](../acq.backends/kit-skills.sh).
 
 ## Tracked follow-up: kit and skill hash debugging, pin and checkout semantics
 
-**Status:** design follow-up requested by the user; GitHub filing pending restored
-authentication. Current source hashes are not hashes of an active agent session.
+**Status:** design follow-up requested by the user, tracked here. Current source
+hashes are not hashes of an active agent session.
 
 Define a debugging view that distinguishes the registered selector, resolved Git
 commit, recorded applied revision, current source-file hashes, guest-file hashes,

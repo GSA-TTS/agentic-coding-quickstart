@@ -405,7 +405,7 @@ _acq_provider_fact_safe_url() {
   esac
   # Keep provider facts data-only: allow RFC 3986 URL punctuation needed by
   # configured endpoints, but reject shell syntax before facts reach a backend.
-  if ! printf '%s' "$1" | LC_ALL=C grep -qE '^https://[A-Za-z0-9._~:/?%&=+,@#-]+$'; then
+  if ! printf '%s' "$1" | LC_ALL=C grep -E '^https://[A-Za-z0-9._~:/?%&=+,@#-]+$' >/dev/null; then
     return 1
   fi
   local suffix hex
@@ -3476,8 +3476,8 @@ ACQ_PROVIDER_KIT_DEFAULT="agentic-coding-patterns/${USAI_PROVIDER_KIT_NAME}"
 _acq_kit_source_repo_ok() {
   local repo="${1:-}"
   [ -n "$repo" ] && [ "${#repo}" -le 200 ] || return 1
-  printf '%s' "$repo" | LC_ALL=C grep -qE \
-    '^[a-z0-9][a-z0-9.-]*/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$'
+  printf '%s' "$repo" | LC_ALL=C grep -E \
+    '^[a-z0-9][a-z0-9.-]*/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' >/dev/null
 }
 
 # _acq_kit_source_normalize_repo ARG — accept what a human pastes (a bare
@@ -4156,7 +4156,7 @@ _acq_provider_credential_id_ok() {
     ''|*[!a-z0-9-]*) return 1 ;;
   esac
   # Bounded, lower-case, and never starting/ending with '-'.
-  printf '%s' "$1" | LC_ALL=C grep -qE '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$'
+  printf '%s' "$1" | LC_ALL=C grep -E '^[a-z0-9]([a-z0-9-]{0,30}[a-z0-9])?$' >/dev/null
 }
 
 # KEY_ENV grammar: an upper-case environment variable name.
@@ -4167,7 +4167,7 @@ _acq_provider_credential_env_ok() {
   case " $ACQ_PROVIDER_FORBIDDEN_KEY_ENVS " in
     *" $1 "*) return 1 ;;
   esac
-  printf '%s' "$1" | LC_ALL=C grep -qE '^[A-Z][A-Z0-9_]*$'
+  printf '%s' "$1" | LC_ALL=C grep -E '^[A-Z][A-Z0-9_]*$' >/dev/null
 }
 
 # _acq_provider_credential_env_owner KEY_ENV — echo the built-in service that
@@ -4186,8 +4186,8 @@ _acq_provider_credential_env_owner() {
 _acq_provider_credential_host_ok() {
   local host="${1:-}"
   [ -n "$host" ] && [ "${#host}" -le 253 ] || return 1
-  printf '%s' "$host" | LC_ALL=C grep -qE \
-    '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$'
+  printf '%s' "$host" | LC_ALL=C grep -E \
+    '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$' >/dev/null
 }
 
 # _acq_provider_fact_strict_url_ok URL [HOST] — provider-KIT facts are stricter

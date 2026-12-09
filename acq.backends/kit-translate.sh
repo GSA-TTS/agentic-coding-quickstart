@@ -568,7 +568,7 @@ kit_translate_fetch() (
           return 1
           ;;
       esac
-      if printf '%s' "$dir" | LC_ALL=C grep -q '[^A-Za-z0-9._/-]'; then
+      if printf '%s' "$dir" | LC_ALL=C grep '[^A-Za-z0-9._/-]' >/dev/null; then
         echo "kit-translate: unsafe kit dir (illegal characters)" >&2
         return 1
       fi
@@ -1338,7 +1338,7 @@ kit_spec_has_shortcut() {
       }
     }
     END { if (found) print "yes" }
-  ' "$spec" | grep -q yes
+  ' "$spec" | grep yes >/dev/null
 }
 
 # ---------------------------------------------------------------------------
@@ -2083,9 +2083,9 @@ EOF
     else
       case "$vp" in
         /*)
-          if printf '%s' "$vp" | LC_ALL=C grep -q '[^A-Za-z0-9._/-]'; then
+          if printf '%s' "$vp" | LC_ALL=C grep '[^A-Za-z0-9._/-]' >/dev/null; then
             echo "kit: validate: volume path has illegal characters: '$vp'" >&2; errs=$((errs + 1))
-          elif printf '%s' "$vp" | LC_ALL=C grep -Eq '//|/\.\.?(/|$)|/$'; then
+          elif printf '%s' "$vp" | LC_ALL=C grep -E '//|/\.\.?(/|$)|/$' >/dev/null; then
             echo "kit: validate: volume path must be normalized (no . or .. segments, no //, no trailing /): '$vp'" >&2; errs=$((errs + 1))
           fi ;;
         *) echo "kit: validate: volume path must be absolute: '$vp'" >&2; errs=$((errs + 1)) ;;
@@ -2096,9 +2096,9 @@ EOF
     fi
     if [ -z "$vs" ]; then
       echo "kit: validate: volume size is required (path: '${vp:-<missing>}')" >&2; errs=$((errs + 1))
-    elif ! printf '%s' "$vs" | LC_ALL=C grep -Eq '^[0-9]+(\.[0-9]+)?[kKmMgGtTpP]?$'; then
+    elif ! printf '%s' "$vs" | LC_ALL=C grep -E '^[0-9]+(\.[0-9]+)?[kKmMgGtTpP]?$' >/dev/null; then
       echo "kit: validate: volume size must be a portable byte-size (e.g. 20G, 512m; no b/ib suffix — msb rejects them): '$vs'" >&2; errs=$((errs + 1))
-    elif printf '%s' "$vs" | LC_ALL=C grep -Eq '^0+(\.0+)?[kKmMgGtTpP]?$'; then
+    elif printf '%s' "$vs" | LC_ALL=C grep -E '^0+(\.0+)?[kKmMgGtTpP]?$' >/dev/null; then
       echo "kit: validate: volume size must be non-zero: '$vs'" >&2; errs=$((errs + 1))
     elif [ "$vt" != "tmpfs" ]; then
       vbytes=$(printf '%s' "$vs" | awk '{
