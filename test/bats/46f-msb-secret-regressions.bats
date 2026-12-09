@@ -56,7 +56,77 @@ restart_selection_probe() {
 @test "MSB legacy facts-free restart loads default provider despite explicitly empty ambient selection" {
   restart_selection_probe legacy
 }
-
+registry_selection_probe() {
+  run bash -c '
+    set -euo pipefail
+    export ACQ_PROVIDER_KITS=""
+    ACQ_SOURCE_ONLY=1 . "$1/acq"
+    . "${MSB_REVIEW_SOURCE:-$1/acq.backends/msb.sh}"
+    ACQ_RESOLVED_BACKEND=msb
+    record=$(_acq_provenance_file msb box); mkdir -p "${record%/*}"
+    printf "schema=1\nprovider_selection=default\n" > "$record"
+    printf "schema=1\nprovider_selection=explicit\nprovider_kits=\n" > "$(_acq_provenance_file msb excluded)"
+    unset USAI_API_KEY GITHUB_TOKEN GH_TOKEN
+    _acq_msb_cli() { case "$1" in
+      list) printf "box\nexcluded\n" ;;
+      modify) printf "backend %s\n" "$*" >&3 ;;
+      *) return 1 ;;
+    esac; }
+    _acq_msb_secret_restore_startup() { printf "restored %s\n" "$1" >&3; }
+    case "$2" in
+      restart) printf "synthetic-key\n" | acq_backend_secret_set box usai --restart 3>&1 ;;
+      remove) printf "synthetic-key\n" | acq_secret_store acq.box.usai
+        acq_backend_secret_rm box usai 3>&1
+        [ ! -e "$ACQ_SECRET_STORE_DIR/acq.box.usai" ] ;;
+      rotate) printf "synthetic-key\n" | acq_backend_secret_set -g usai 3>&1 ;;
+      propagate) printf "synthetic-key\n" | acq_secret_store acq.usai
+        acq_backend_secret_propagate usai 3>&1 ;;
+      list) printf "synthetic-key\n" | acq_secret_store acq.box.usai
+        acq_backend_secret_ls box ;;
+    esac
+    [ ! -e "$ACQ_SECRET_META_DIR/acq.box.usai" ] && [ ! -e "$ACQ_SECRET_META_DIR/acq.usai" ]
+  ' _ "$REPO_ROOT" "$1"
+  assert_success
+  refute_output --partial synthetic-key
+  refute_output --partial 'backend modify excluded'
+}
+@test "MSB USAi restart uses registry endpoint with empty ambient selection and no sidecar" {
+  registry_selection_probe restart
+  assert_line 'backend modify box --secret USAI_API_KEY@api.gsa.usai.gov --restart'
+  assert_line 'restored box'
+}
+@test "MSB USAi removal unbinds registry endpoint with empty ambient selection and no sidecar" {
+  registry_selection_probe remove; assert_line 'backend modify box --secret-rm USAI_API_KEY'
+}
+@test "MSB global USAi rotation uses recorded selection with no endpoint sidecar" {
+  registry_selection_probe rotate; assert_line 'backend modify box --secret USAI_API_KEY@api.gsa.usai.gov'
+}
+@test "MSB USAi propagation uses recorded selection with no endpoint sidecar" {
+  registry_selection_probe propagate; assert_line 'backend modify box --secret USAI_API_KEY@api.gsa.usai.gov'
+}
+@test "MSB USAi listing resolves registry endpoint despite empty ambient selection" {
+  registry_selection_probe list
+  assert_output --partial 'USAI_API_KEY@api.gsa.usai.gov'; refute_output --partial '(unmapped)'
+}
+@test "MSB binder ignores ambiguous dotted legacy sidecars for exact and unrelated prefixes" {
+  local sandbox
+  for sandbox in foo foobar unrelated; do
+    run bash -c '
+      set -euo pipefail
+      export ACQ_SECRET_STORE_DIR="$2"
+      . "$1/acq.backends/common.sh"; . "$1/acq.backends/secret-store.sh"
+      . "${MSB_REVIEW_SOURCE:-$1/acq.backends/msb.sh}"
+      mkdir -p "$ACQ_SECRET_META_DIR"
+      printf "api.invalid\tCUSTOM_KEY\n" > "$ACQ_SECRET_META_DIR/acq.foo.bar.custom"
+      unset GITHUB_TOKEN GH_TOKEN
+      acq_provider_delivery_ids() { return 0; }; acq_secret_resolve() { return 1; }
+      flags=(); names=()
+      _acq_msb_bind_secrets_into flags names "$3"
+      [ "${#flags[@]}" = 0 ]
+    ' _ "$REPO_ROOT" "$STUBDIR/secrets" "$sandbox"
+    assert_success; assert_output ''
+  done
+}
 @test "MSB binder validates effective metadata rather than shadowed global metadata" {
   mkdir -p "$STUBDIR/secrets/meta"
   printf 'malformed\n' > "$STUBDIR/secrets/meta/acq.custom"

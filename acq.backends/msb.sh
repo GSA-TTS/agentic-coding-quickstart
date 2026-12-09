@@ -330,7 +330,7 @@ ACQ_MSB_GITHUB_HOST="${ACQ_MSB_GITHUB_HOST:-github.com,api.github.com,codeload.g
 # msb's `--secret ENV@HOST[,HOST...]` accepts that form (verified msb 0.6.7).
 # The optional SANDBOX arg gives scoped-sidecar precedence over the global one.
 _acq_msb_service_binding() {
-  local _service="$1" _sandbox="${2:-}" _meta _host _env _rc _ids
+  local _service="$1" _sandbox="${2:-}" _meta _host _env _rc
   # Sidecar FIRST: an explicit `--host` recorded at `acq secret set`
   # must win over the compiled-in usai/github mapping — the sbx backend gives
   # the user's host the same precedence, and a compiled-in short-circuit here
@@ -356,11 +356,13 @@ _acq_msb_service_binding() {
   if command -v acq_provider_binding_host_env >/dev/null 2>&1; then
     # Unknown custom services are genuinely unmapped. A known provider whose
     # facts/registry cannot be resolved is a failure, not permission to skip it.
-    if command -v acq_provider_delivery_ids >/dev/null 2>&1; then
-      _ids=$(acq_provider_delivery_ids "$_sandbox" 2>/dev/null) || return 1
-      if ! grep -Fxq -- "$_service" <<<"$_ids"; then printf '\t\n'; return 0; fi
+    _rc=0
+    _meta=$(acq_provider_binding_host_env "$_service" "$_sandbox" 2>/dev/null) || _rc=$?
+    if [ "$_rc" -ne 0 ]; then
+      [ "$_rc" -eq 1 ] || return 1
+      _acq_msb_provider_unknown "$_service" "$_sandbox" || return 1
+      printf '\t\n'; return 0
     fi
-    _meta=$(acq_provider_binding_host_env "$_service" "$_sandbox" 2>/dev/null) || return 1
     if [ -n "$_meta" ]; then
       local _tab
       _tab=$(printf '\t')
@@ -373,6 +375,20 @@ _acq_msb_service_binding() {
     return 1
   fi
   printf '\t\n'
+}
+
+# Endpoint identity is independent of ambient delivery selection. Only a service
+# absent from both the credential registry/defaults and target facts is unknown.
+# Lookup failures must not turn a known provider into a successful unmapped skip.
+_acq_msb_provider_unknown() {
+  local service="$1" sandbox="$2" key_env ids
+  command -v acq_provider_credential_key_env >/dev/null 2>&1 || return 1
+  command -v acq_provider_sandbox_provider_ids >/dev/null 2>&1 || return 1
+  key_env=$(acq_provider_credential_key_env "$service" 2>/dev/null) || return 1
+  [ -z "$key_env" ] || return 1
+  ids=$(acq_provider_sandbox_provider_ids "${ACQ_RESOLVED_BACKEND:-}" "$sandbox" 2>/dev/null) || return 1
+  if grep -Fxq -- "$service" <<<"$ids"; then return 1; fi
+  return 0
 }
 
 # Strict MSB sidecar lookup: 2 means absent; 1 means malformed/unreadable.
@@ -416,6 +432,8 @@ _acq_msb_secret_meta_services() {
     case "$base" in acq.*) rest=${base#acq.} ;; *) continue ;; esac
     if [ -n "$sandbox" ] && [ "${base#acq.${sandbox}.}" != "$base" ]; then
       service=${base#acq.${sandbox}.}
+      # Legacy dotted scopes/services are ambiguous, not current service names.
+      case "$service" in *.*) continue ;; esac
     else
       case "$rest" in *.*) continue ;; *) service="$rest" ;; esac
     fi
@@ -7335,7 +7353,7 @@ _acq_msb_refeed_one() {
 # unset immediately after the sweep.
 _acq_msb_secret_refeed() {
   local service="$1" scope_name="$2" _old_env="${3:-}" _old_host="${4:-}"
-  local applied=0 failed=0 sb targets rc previous i
+  local applied=0 failed=0 sb targets rc previous
   # OPT-OUT of the live-refeed sweep. A GLOBAL `acq secret set -g <svc>` normally
   # re-feeds EVERY running sandbox so a rotated key takes effect without recreate.
   # That is correct for an operator, but destructive for an out-of-band caller
@@ -7366,14 +7384,9 @@ _acq_msb_secret_refeed() {
     [ -n "$sb" ] || continue
     _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null || continue
     if [ -z "$scope_name" ] && [ "${_ACQ_MSB_PREVIOUS_CAPTURED:-0}" = 1 ]; then
-      _old_env=''; _old_host=''
-      for ((i=0; i<${#_ACQ_MSB_PREVIOUS_TARGETS[@]}; i++)); do
-        [ "${_ACQ_MSB_PREVIOUS_TARGETS[$i]}" = "$sb" ] || continue
-        previous=${_ACQ_MSB_PREVIOUS_BINDINGS[$i]}
-        _old_env=$(printf '%s' "$previous" | cut -f1)
-        _old_host=$(printf '%s' "$previous" | cut -f2)
-        break
-      done
+      previous=$(_acq_msb_secret_previous_target "$sb")
+      _old_env=$(printf '%s' "$previous" | cut -f1)
+      _old_host=$(printf '%s' "$previous" | cut -f2)
     fi
     rc=0
     _acq_msb_secret_apply_one "$service" "$sb" "$_old_env" "$_old_host" </dev/null || rc=$?
@@ -7395,11 +7408,24 @@ EOF
   [ "$failed" -eq 0 ]
 }
 
+_acq_msb_secret_previous_target() {
+  local i
+  for ((i=0; i<${#_ACQ_MSB_PREVIOUS_TARGETS[@]}; i++)); do
+    [ "${_ACQ_MSB_PREVIOUS_TARGETS[$i]}" = "$1" ] || continue
+    printf '%s' "${_ACQ_MSB_PREVIOUS_BINDINGS[$i]}"
+    return 0
+  done
+  return 0
+}
+
 # Resolve each sandbox separately: a global rotation must not overwrite a
 # sandbox-scoped credential or endpoint. Subshell keeps transient exports local.
 # Returns 2 (not applicable) when the target has no endpoint mapping for SERVICE.
 _acq_msb_secret_apply_one() (
   local service="$1" sb="$2" old_env="${3:-}" old_host="${4:-}" binding env_name host val
+  if [ "${_ACQ_MSB_SECRET_RESTART:-0}" = 1 ]; then
+    acq_provider_selection_load msb "$sb" || return 1
+  fi
   binding=$(_acq_msb_service_binding "$service" "$sb") || { _acq_msb_binding_error "$service"; return 1; }
   env_name=$(printf '%s' "$binding" | cut -f1)
   host=$(printf '%s' "$binding" | cut -f2)
@@ -7408,7 +7434,6 @@ _acq_msb_secret_apply_one() (
   val=$(acq_secret_resolve "$service" "$sb") && [ -n "$val" ] || return 1
   local flags=() names=() restart=()
   if [ "${_ACQ_MSB_SECRET_RESTART:-0}" = 1 ]; then
-    acq_provider_selection_load msb "$sb" || return 1
     _acq_msb_bind_secrets_into flags names "$sb" || return 1
     restart=(--restart)
   fi
