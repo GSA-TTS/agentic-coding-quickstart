@@ -58,11 +58,11 @@ backend). The oracle checks ``sbx secret ls --json`` first and reports BLOCKED
                             timeout, or no usable ``bash`` is BLOCKED. Windows
                             runs only the canary: acq does not request that mount
                             there, so its record and cell-guest checks do not apply.
-                            The cell's console output names these skipped checks
-                            and the canary. Operators post it alongside the
-                            transcript: transcript.json stores only the output
-                            hash and exit status, not these control details, so
-                            a Windows msb PASS must be read with the console output.
+                             One fixed stderr line declares the bounded scope:
+                             QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary
+                             The harness allowlists it into transcript scope and
+                             ledger PR text; missing/malformed/duplicate scope
+                             cannot become a Windows msb PASS. No raw output is stored.
 
 Not covered here, because they need something an unattended run on one host
 cannot provide: swap-on-the-wire substitution (an endpoint that reports the
@@ -785,6 +785,7 @@ class Cell:
     def ro_mount(self) -> None:
         """oracle 1 (msb): the trusted-config mount is read-only in this guest; acq records it; msb enforces ``:ro``."""
         if self.windows:
+            print("QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary", file=sys.stderr)
             print(f"ro mount: {WINDOWS_RO_MOUNT}", file=sys.stderr)
         else:
             self.ro_mount_record_and_effect()

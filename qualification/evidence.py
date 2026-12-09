@@ -43,7 +43,7 @@ def evidence_blocks(text: str) -> list[EvidenceBlock]:
 def verify_evidence(ledger: Ledger, blocks: list[bytes]) -> list[tuple[str, str | None]]:
     """Rebuild each hashed transcript's entry; the gate separately checks its oracle against Git."""
     # Deferred import keeps ledger's established public API without a module cycle.
-    from .ledger import entry_from_transcript
+    from .ledger import entry_from_transcript, historical_identity
 
     by_hash = {e.transcript_sha256: e for e in ledger.entries}
     results = []
@@ -56,7 +56,9 @@ def verify_evidence(ledger: Ledger, blocks: list[bytes]) -> list[tuple[str, str 
         try:
             doc = json.loads(raw)
             rebuilt = entry_from_transcript(
-                doc, raw, platform=entry.platform, oracle_digest=lambda rev, path: entry.oracle_sha256 or None
+                doc, raw, platform=entry.platform,
+                oracle_digest=lambda rev, path: entry.oracle_sha256 or ("0" * 64 if historical_identity(entry) else None),
+                _historical_entry=entry,
             )
         except (LedgerError, ValueError) as exc:
             results.append((digest, f"{entry.backend}/{entry.platform}: {exc}"))

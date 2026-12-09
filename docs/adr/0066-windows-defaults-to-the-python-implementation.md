@@ -237,13 +237,38 @@ It must report PASS; a canary FAIL fails the cell and an inconclusive run blocks
 The historical gate-3 entry above remains a record of the earlier exception.
 acq still does not request the trusted-config mount on Windows, so the cell skips
 only its `ro_host_config` record check and `ro_effect` guest/host-directory check
-there. Other platforms retain both checks. This bounded qualification decision
-requires reading a Windows msb cell PASS with the cell's console output, which
-the operator posts alongside the transcript and which names the canary and both
-skipped checks. `transcript.json` records only the output hash and exit status
-for the observed output, not these control details. This amendment
+there. Other platforms retain both checks. The initial disclosure used console
+output, which the normal harness discarded; the amendment below replaces that
+incomplete recording contract. This amendment
 does not change acq's platform gate or establish complete Windows control parity;
 see [the qualification guide](../howto/qualification.md#oracle-1--read-only-trusted-config-mount).
+
+## Qualification recording amendment (2026-12-09): durable bounded scope
+
+The approved choice is a fixed, allowlisted scope statement carried in the
+transcript, ledger entry and visible generated PR text, rather than relying on
+operators to post console output the harness discards. The statement identifies
+the skipped `ro_host_config` and `ro_effect` checks and the standalone canary basis.
+Arbitrary oracle output remains digest-only. An exit-zero Windows/MSB run without
+the statement, or with malformed/duplicate scope, is BLOCKED, not PASS.
+
+This preserves the bounded canary decision, not full acq mount parity. Windows/MSB
+uses transcript v2; new Windows/MSB PASS recording requires v2 and exact scope,
+including manually supplied evidence and direct ledger append. Historical v1
+evidence remains decodable without rewriting
+its bytes or hashes. The ledger retains v1 with an optional fixed scope field,
+but scope-less Windows/MSB PASS is grandfathered only for the three immutable
+entries already committed (MSB 0.7.11; revisions `ad4f66bd6c92`, `548ad9540f41`,
+`a05f74d4bdaf`, recorded 2026-11-07/08), keyed by the full recorded identity and
+transcript hash, never schema version or a caller-supplied date. They were recorded
+before the scope field existed; `ro_host_config` and `ro_effect` were skipped or
+not exercised. This limited coverage is documented in the qualification guide;
+existing currency rules still apply, and historical verification does not permit
+new scope-less recordings. The scope field is reproduced field for field by the
+evidence audit. Raw-output storage was rejected
+because it could publish secrets; console-only disclosure was rejected because
+it does not survive normal recording. See the qualification guide and
+`qualification/tests/test_scope.py` for the protocol and regression evidence.
 
 ## Links
 

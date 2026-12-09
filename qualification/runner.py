@@ -6,8 +6,9 @@ any other exit -> FAIL. A missing/unexecutable command, a timeout, or an
 unqualified cell records BLOCKED, never a pass. The reproduction rule then
 confirms or escalates a FAIL.
 
-The command's raw output is *digested, never persisted*: only its SHA-256 is
-kept, so a secret the oracle happens to print never reaches the transcript. The
+The command's raw output is *digested, never persisted*. A fixed allowlisted
+Windows/MSB scope statement is also kept, so its skipped controls remain visible
+without a secret the oracle happens to print reaching the transcript. The
 harness never records ``os.environ`` and never injects a secret into the command.
 """
 
@@ -32,6 +33,7 @@ from .model import (
     sha256_hex,
 )
 from .repro import reproduce
+from .scope import extract_scope, windows_msb
 
 # Harness exit codes (PASS/FAIL/BLOCKED mirror qualify-msb-ro-mount; FLAKY is the
 # escalation signal a caller uses to file the tracking issue).
@@ -177,11 +179,18 @@ def _single_run(
         _stop(proc, grace)
         raise
 
-    # Digest only: raw stdout/stderr is discarded so a secret it may have printed
-    # is never persisted.
+    return _completed_run(command, environment, proc.returncode, stdout, stderr)
+
+
+def _completed_run(command, environment, returncode, stdout, stderr) -> Transcript:
+    """Keep only the output digest and the allowlisted cell scope, never raw text."""
     output_sha256 = sha256_hex(stdout + stderr)
-    detail = f"exit {proc.returncode}"
-    return Transcript(classify_exit(proc.returncode), environment, tuple(command), output_sha256, detail, _now())
+    detail, verdict, scope = f"exit {returncode}", classify_exit(returncode), None
+    if windows_msb(environment):
+        scope, problem = extract_scope(stderr)
+        if problem and (verdict is Verdict.PASS or problem != "missing Windows/MSB scope line"):
+            verdict, detail = Verdict.BLOCKED, problem
+    return Transcript(verdict, environment, tuple(command), output_sha256, detail, _now(), scope)
 
 
 def run_cell(
@@ -240,6 +249,7 @@ def transcript_document(result: CellResult) -> dict:
     verbatim. Write it with :func:`qualification.model.canonical_transcript_bytes`.
     """
     attempts = []
+    scoped = windows_msb(result.environment)
     for t in result.attempts:
         env = t.environment
         attempts.append(
@@ -266,8 +276,10 @@ def transcript_document(result: CellResult) -> dict:
                 "recorded_at": t.recorded_at,
             }
         )
+        if scoped:
+            attempts[-1]["scope"] = t.scope
     return {
-        "schema_version": 1,
+        "schema_version": 2 if scoped else 1,
         "outcome": result.outcome.value,
         "attempts": attempts,
     }

@@ -172,6 +172,7 @@ TIER3_SURFACE = (
     "qualification/cli.py",
     "qualification/model.py",
     "qualification/runner.py",
+    "qualification/scope.py",
     "qualification/repro.py",
 )
 

@@ -94,6 +94,20 @@ refused, since they would mislabel the cell, and so is a backend below the ADR-0
 floors (msb below 0.7.7 or in 0.7.0–0.7.2, sbx below 0.39.0), since a run on it is not
 evidence.
 
+Windows/MSB runs carry their bounded read-only scope in the transcript, ledger
+entry and visible PR text: `ro_host_config` and `ro_effect` were skipped, with
+standalone canary enforcement as the basis. No companion console output is needed.
+New Windows/MSB PASS recordings require transcript v2 and this exact scope; v1
+decoding is not permission to record new scope-less evidence. The three immutable
+Windows/MSB PASS entries recorded on 2026-11-07/08 (MSB 0.7.11, revisions
+`ad4f66bd6c92`, `548ad9540f41`, `a05f74d4bdaf`) are the only scope-less exceptions.
+They were **recorded before the scope field existed; `ro_host_config` and
+`ro_effect` were skipped or not exercised**. Their PASS is bounded, not proof of
+those two controls. The evaluator preserves their exact identities, subject to
+the existing currency/binding rules; dates or schema v1 alone grant no exemption.
+Existing transcript bytes and hashes are unchanged; historical verification does
+not authorize appending an old entry as new evidence.
+
 The ledger PR carries each `transcript.json` inline, byte for byte, in a collapsed
 block with its SHA-256: the lines inside the block, each ending in a newline, are the
 file, and hash to the `transcript_sha256` its ledger entry records. Anyone can check
@@ -193,11 +207,16 @@ the `ro_host_config` record check and `ro_effect` guest/host-directory check bec
 there is no acq-requested mount to inspect. Instead it runs the same committed
 canary and reports its real result: PASS qualifies **msb's `:ro` host enforcement**,
 not acq's mount request; FAIL fails the cell; no conclusion or inability to run
-blocks it with the reason. The cell's console output names the canary and both
-skipped checks; the operator posts that output alongside the transcript.
-`transcript.json` records only the output hash and exit status for the observed
-output, not control names or skipped checks. A Windows msb cell PASS must therefore
-be read together with its console output.
+blocks it with the reason. The oracle emits exactly one fixed stderr line:
+`QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary`.
+The harness accepts only that exact ASCII statement (LF or CRLF), retaining the
+structured `scope` in each Windows/MSB attempt and the ledger entry; the generated
+PR text visibly names both skipped checks and the standalone canary basis.
+A missing line on exit 0, or a malformed/duplicate marker, gives BLOCKED instead
+of PASS. Other output is hashed, never persisted. Windows/MSB transcripts use
+schema v2; other cells still use v1. The decoder accepts historical v1 evidence
+unchanged, and the ledger's v1 schema gains only an optional, fixed `scope` field.
+Canonical transcript bytes and `transcript_sha256` rules are unchanged.
 This does not change acq's Windows platform gate or waive other controls.
 
 Outside Windows it also checks that acq's sandbox record declares the mount

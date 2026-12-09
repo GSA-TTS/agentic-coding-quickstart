@@ -1,4 +1,4 @@
-"""Strict decoding of version-1 transcript evidence; no oracle execution."""
+"""Strict decoding of version-1/2 transcript evidence; no oracle execution."""
 
 from datetime import datetime
 import re
@@ -6,6 +6,7 @@ import re
 from .matrix import MSB, SBX
 from .model import Environment, Transcript, Verdict
 from .repro import reproduce
+from .scope import validate_scope, windows_msb
 
 _REV = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -46,11 +47,16 @@ def _environment(doc, where):
     return Environment(**doc)
 
 
-def _attempt(doc, index):
+def _attempt(doc, index, version):
     where = f"attempts[{index}]"
-    _fields(doc, Transcript.__dataclass_fields__, where)
+    fields = set(Transcript.__dataclass_fields__)
+    _fields(doc, fields if version == 2 else fields - {"scope"}, where)
     verdict = Verdict(doc["verdict"])
     env = _environment(doc["environment"], f"{where}.environment")
+    scope = doc.get("scope")
+    validate_scope(scope, applicable=windows_msb(env))
+    if version == 2 and windows_msb(env) and verdict is Verdict.PASS and scope is None:
+        raise ValueError(f"{where}: Windows/MSB PASS requires scope")
     commands = doc["commands"]
     if not isinstance(commands, list) or not commands:
         raise ValueError(f"{where}: commands must be a non-empty list")
@@ -65,7 +71,7 @@ def _attempt(doc, index):
     _string(doc["recorded_at"], f"{where}.recorded_at", empty=True)
     if doc["recorded_at"]:
         _timestamp(doc["recorded_at"], f"{where}.recorded_at")
-    return Transcript(verdict, env, tuple(commands), digest, doc["detail"], doc["recorded_at"])
+    return Transcript(verdict, env, tuple(commands), digest, doc["detail"], doc["recorded_at"], scope)
 
 
 def validated_attempts(doc):
@@ -76,11 +82,11 @@ def validated_attempts(doc):
     The recorded length supplies the configurable budget absent from schema v1.
     """
     _fields(doc, ("schema_version", "outcome", "attempts"), "transcript")
-    if type(doc["schema_version"]) is not int or doc["schema_version"] != 1:
-        raise ValueError("transcript: schema_version must be integer 1")
+    if type(doc["schema_version"]) is not int or doc["schema_version"] not in (1, 2):
+        raise ValueError("transcript: schema_version must be integer 1 or 2")
     if not isinstance(doc["attempts"], list) or not doc["attempts"]:
         raise ValueError("transcript: attempts must be a non-empty list")
-    attempts = tuple(_attempt(a, i) for i, a in enumerate(doc["attempts"]))
+    attempts = tuple(_attempt(a, i, doc["schema_version"]) for i, a in enumerate(doc["attempts"]))
     first = attempts[0].environment
     for attempt in attempts[1:]:
         env = attempt.environment

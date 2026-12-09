@@ -403,15 +403,14 @@ def test_canary_requires_one_well_formed_result_unless_exit_1_confirms_a_failure
     assert c.blocked == (["ro-mount canary"] if exit_code == 2 else [])
 
 
-def test_windows_qualification_docs_require_console_output_alongside_the_transcript():
+def test_windows_qualification_docs_carry_scope_in_transcript_and_pr():
     for name in ("docs/howto/qualification.md",
                  "docs/adr/0066-windows-defaults-to-the-python-implementation.md"):
         text = (REPO_ROOT / name).read_text()
-        assert "console output" in text
-        assert "alongside the transcript" in text
-        assert "`transcript.json` records only the output hash and exit status" in text
-        assert "The transcript names the canary" not in text
-    assert "a Windows msb PASS must be read with the console output" in qbc.__doc__
+        assert "transcript" in text and "PR text" in text
+        assert "ro_host_config" in text and "ro_effect" in text
+    assert "ledger PR text" in qbc.__doc__
+    assert "QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary" in qbc.__doc__
 
 
 def test_an_unreadable_pid1_environment_is_a_reported_gap(tmp_path, capsys):
@@ -445,6 +444,7 @@ def test_windows_msb_reports_the_ro_mount_canary_result(tmp_path, capsys, canary
     assert not any(call[2] == "exec" and "ro=" in call[-1] for call in fake.calls)
     assert raw.msb_removed == [c.names.canary_sandbox]
     err = capsys.readouterr().err
+    assert err.splitlines().count("QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary") == 1
     assert f"{report}: ro-mount canary:" in err
     assert "scripts/qualify-msb-ro-mount" in err
     assert "msb's :ro host enforcement, not acq's mount request" in err
