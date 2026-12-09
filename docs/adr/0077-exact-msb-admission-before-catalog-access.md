@@ -4,7 +4,7 @@ description: "Bound MSB admission and select exact 0.8.4 artifacts without float
 status: proposed
 tier: 2
 date: 2026-12-05
-last_updated: 2026-12-08
+last_updated: 2026-12-09
 decision_makers: ["Bret Mogilefsky"]
 category: architecture
 nist_controls: ["CM-3", "SA-11", "SI-17", "SR-11"]
@@ -48,10 +48,12 @@ Historical 0.7.3 remains the defect-fix threshold and 0.6.18 the rollback target
 floating `msb self update` is not an exact recovery mechanism. Upstream installers
 support explicit version selection since 0.7.15, but acq retains verified bundles.
 
-**0.8.4 behavior is unverified on native macOS, Windows, and Linux hosts.**
-Admission is a maintainer-selected candidate, not qualification evidence. Existing
-ledger entries and historical transcripts are unchanged. Offline tests prove
-selection and refusal wiring, not migration, runtime, firmware, or VM behavior.
+**Exact-code session qualification remains outstanding.** The platform rehearsals
+below establish limited migration and recovery observations about the release
+binaries, not qualification of this code, its SDK pair or foreground contract.
+Admission remains a maintainer-selected candidate and this decision remains
+proposed; existing ledger entries and historical transcripts are unchanged.
+Offline tests prove selection and refusal wiring, not native runtime qualification.
 
 ## Consequences
 
@@ -81,9 +83,34 @@ the sandbox stopped; a later `msb start` then works and guest data written under
 0.7.7 is intact. `--format json` is refused for this repair. A sandbox created
 on 0.8.4 needs none of this. Restoring the pre-upgrade backup with its matching
 0.7.7 binary also worked, and `msb self downgrade 0.7.7` driven by 0.8.4
-succeeded in that home. Linux and Windows layouts, several sandboxes at once,
-and a running sibling VM are not observed: those remain unverified, and Linux
-and Windows migration is expected on the next stopped start.
+succeeded in that home.
+
+Observed on Linux x86_64 under WSL2 with KVM: the same 0.7.7 to 0.8.4 migration
+advances 29 to 33 migrations, and the existing sandbox starts without repair.
+The guest marker survives, and restoring the backup with 0.7.7 works.
+
+Observed on Windows x64: the same migration advances 29 to 33 migrations and
+the existing sandbox starts normally in a private home under the user profile.
+If an ancestor of `MSB_HOME` grants Modify to another account, both start and
+`msb self repair --sandbox NAME` refuse with "private storage grants access to
+another account". An A/B/A rehearsal with the same binaries and path refused
+with the inherited ancestor ACL, started with the ancestor hardened, and refused
+again after restoring the ACL. Backup restoration with 0.7.7 preserves the marker.
+The upstream owner acknowledged the report; upstream main already adds ACE detail
+to the diagnostic. That source change is not evidence about the pinned bundle.
+
+These observations do not qualify the SDK pair, exact-code session flow or
+foreground contract. Several sandboxes at once, a running sibling VM, other
+platforms and versions, and 0.9.x remain outside this qualification. No production
+qualification or ledger acceptance is claimed.
+
+## Links / tracking
+
+- Native rehearsals R7–R9: GSA-TTS/agentic-coding-quickstart#787.
+- Corrected platform discussion: GSA-TTS/agentic-coding-quickstart#801.
+- Windows ancestor-ACL report: superradcompany/microsandbox#2284.
+
+## Distribution gate
 
 The separate Homebrew formula must carry the same version and three platform
 digests before coordinated distribution. Moving the pin later cannot roll back
