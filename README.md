@@ -347,7 +347,7 @@ Step 1. On a managed device, ask your IT administrator to enable it.
 
 - **How it works, customizing, extra kits, optional integrations (web UI, editors):**
   [docs/CONCEPTS.md](docs/CONCEPTS.md)
-- **Deeper `acq` how-to, backend selection, manual install, Windows preview validation:**
+- **Deeper `acq` how-to, backend selection, manual install, local and team kits, Windows preview validation:**
   [docs/howto/acq.md](docs/howto/acq.md)
 - **Choosing between the msb and sbx backends:**
   [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md)
@@ -379,6 +379,12 @@ symlinks these into `~/.agents/skills` so your agent discovers them automaticall
 | **Patterns** | Development workflows        | `accessibility-review`, `uswds-prototype`, `test-generation`, `secure-code-review`  |
 
 ---
+
+## Removing ACQ
+
+To remove ACQ, Microsandbox, sandboxes, and saved credentials, use
+`acq uninstall`. If ACQ is broken, the standalone Mac uninstaller works without
+it. See [the removal guide](docs/howto/uninstall.md) before deleting sandbox work.
 
 ## Getting Help
 

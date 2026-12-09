@@ -24,6 +24,11 @@ review_cycle: "quarterly"
 
 ## Qualify this host in one command
 
+The cell oracle uses nonce-scoped `QUAL_<NONCE>` and `QUAL_S_<NONCE>` credential
+environment names. They stay outside acq's reserved process-control namespaces;
+the run banner lists both names, and sbx teardown removes custom secrets only
+when their environment name exactly matches one of this run's names.
+
 On any macOS, Linux (with `/dev/kvm`) or Windows x64 host that has `msb` and/or
 `sbx` installed and logged in, with Python >= 3.12 (`python3` on macOS and Linux, where plain `python` is often
 absent; `py -3.12` on Windows) and `gh` logged in with permission to push a branch and open

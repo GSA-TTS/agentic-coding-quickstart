@@ -132,6 +132,7 @@ def test_strict_tier_drops_the_baseline_but_keeps_deny_default(monkeypatch, tmp_
         "allow@codeload.github.com",
         "allow@github.com",
         "allow@registry.npmjs.org",  # the bundled opencode kit's pinned binary
+        "allow@models.dev",  # the bundled kit's optional public model enrichment
         "allow@dns",
     ]
 

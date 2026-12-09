@@ -190,8 +190,7 @@ about a month; mandatory exact-candidate evaluation before publication remains
 the safety boundary. Before retiring weekly monitoring, the team should nominate
 a monitoring operator and confirm monthly review plus review before each Python
 publication candidate (see Links / tracking for ownership acceptance).
-A Python candidate
-that changes none of the Tier-3 surface needs no new live run, so the gate can
+A Python candidate that changes none of the Tier-3 surface needs no new live run, so the gate can
 evaluate existing transcripts. A claimed cell may carry a dated, reasoned waiver in the ledger,
 which lowers the bar: the gate reports it as waived and blocks again once it
 expires. Cells that cannot reach a verdict are visible as blocked,
@@ -276,7 +275,10 @@ and it makes no remount attempt in the cell's own guest. Those stay with the Tie
 in `docs/KNOWN_FAILURE_MODES.md`. The oracle runs every acq subprocess against a
 private configuration and state tree, and gives every identifier that reaches a
 backend's own store a per-run nonce, so a run leaves the operator's own credentials
-and acq state as it found them. A run must be recorded at a commit that is on `main`.
+and acq state as it found them. Credential environment names use `QUAL_<NONCE>`
+and `QUAL_S_<NONCE>`, outside acq's reserved process-control namespaces. The
+banner and exact-name sbx cleanup use those same generated names. A run must
+be recorded at a commit that is on `main`.
 
 ## Correction (2026-11-09): the CODEOWNERS review is not enforced on this fork
 
@@ -350,10 +352,8 @@ are in `docs/howto/qualification.md` and `docs/howto/release-gate-setup.md`.
 ## Amendment (2026-12-07): monthly advisory currency report
 
 **Status of this amendment:** proposed (2026-12-07), pending human content review.
-
-This proposed amendment would make the scheduled workflow produce
-a monthly report rather than failing merely because
-ordinary evidence is blocked. It reports every claimed cell as qualified, waived or
+This proposed amendment would make the scheduled workflow produce a monthly report rather than
+failing merely because ordinary evidence is blocked. It reports every claimed cell as qualified, waived or
 blocked using the same evaluator as the strict gate, plus current evidence and
 ledger-waiver expiries from the report date through 40 days later, inclusive. This
 lookahead covers the next monthly review interval. Evidence follows the existing

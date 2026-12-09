@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "repository": "github.com/GSA-TTS/agentic-coding-patterns",
-  "ref": "941a286f912b99475429c3c00db49a99af5b241e",
+  "ref": "bdb88c52edded742a1acc4397f2d08c0630befbc",
   "directory": "integrations/isolation/acq-kits",
   "kits": {
     "zscaler-ca-certificate": {
@@ -47,7 +47,7 @@
         "files/home/playbook-clone.sh": {
           "git_blob": "fb9afd54c6d92c55f11dc1b0f1716926281b0399",
           "size": 15067,
-          "upstream_mode": "100644"
+          "upstream_mode": "100755"
         },
         "spec.yaml": {
           "git_blob": "f914c3d4bae87eeb4fe53bbb0381a9cd6523773c",
@@ -88,18 +88,28 @@
           "upstream_mode": "100644"
         },
         "files/home/opencode-config/render-provider-config.mjs": {
-          "git_blob": "81bbcbeed49976004613f99a63e63d7b1eea2460",
-          "size": 43386,
+          "git_blob": "0dfe3d8bc26dca452f505ca181081e50ffad4952",
+          "size": 45257,
+          "upstream_mode": "100755"
+        },
+        "files/home/opencode-config/runtime-model-preparation.mjs": {
+          "git_blob": "d325bc696c718ce5743a33cc07874d8a1df39020",
+          "size": 105317,
+          "upstream_mode": "100644"
+        },
+        "files/home/opencode-config/runtime-preparation-source.mjs": {
+          "git_blob": "9b3d4ecf4fd0e2919924141e5fb0ca2610926db3",
+          "size": 11370,
           "upstream_mode": "100644"
         },
         "files/home/opencode-install.sh": {
           "git_blob": "6ba74443480496ac2f500a8e5664cedfb3e1a573",
           "size": 14019,
-          "upstream_mode": "100644"
+          "upstream_mode": "100755"
         },
         "spec.yaml": {
-          "git_blob": "3ef248773117f5aec06742442e1bce136e723365",
-          "size": 8840,
+          "git_blob": "cbd64ba8443a8ca7ea08df8213265b4df35c0609",
+          "size": 9161,
           "upstream_mode": "100644"
         }
       }

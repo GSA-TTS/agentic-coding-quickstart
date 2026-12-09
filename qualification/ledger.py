@@ -353,7 +353,7 @@ def _rewrite(target: Path, mutate) -> None:
     """Re-read the ledger document, apply ``mutate(doc)``, and write it back."""
     doc = json.loads(target.read_text(encoding="utf-8"))
     mutate(doc)
-    target.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    target.write_bytes((json.dumps(doc, indent=2) + "\n").encode("utf-8"))
 
 
 def append_entry(path: str | Path, entry: Entry, *, retire_waiver: bool = False) -> None:

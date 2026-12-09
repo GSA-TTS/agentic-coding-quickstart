@@ -237,6 +237,31 @@ def test_record_appends_an_entry_and_is_idempotent_guarded(tmp_path):
         append_entry(path, e)
 
 
+@pytest.mark.platform_shared
+def test_record_writes_exact_lf_bytes_under_crlf_text_translation(tmp_path, monkeypatch):
+    import io
+    from dataclasses import asdict
+
+    path = tmp_path / "ledger.json"
+    original = doc(waivers=[waiver("msb", "macos-arm64")])
+    path.write_bytes((json.dumps(original, indent=2) + "\n").encode("utf-8"))
+    real_open = Path.open
+
+    def windows_open(self, mode="r", *args, **kwargs):
+        if mode == "w" and kwargs.get("newline") is None:
+            return io.TextIOWrapper(real_open(self, "wb"), encoding="utf-8", newline="\r\n")
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", windows_open)
+    raw = canon(transcript())
+    parsed = entry_from_transcript(json.loads(raw), raw, oracle_digest=committed_oracle)
+    append_entry(path, parsed)
+    expected = {**original, "entries": [asdict(parsed)]}
+    written = path.read_bytes()
+    assert b"\r" not in written
+    assert written == (json.dumps(expected, indent=2) + "\n").encode("utf-8")
+
+
 def test_record_rejects_unusable_transcripts():
     raw = b"{}"
     with pytest.raises(LedgerError):

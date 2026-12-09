@@ -30,7 +30,7 @@
           "source_revision": "0000000000000000000000000000000000000000",
           "backend": null,
           "backend_version": null,
-          "kit_control_plane_ref": "941a286f912b99475429c3c00db49a99af5b241e"
+          "kit_control_plane_ref": "bdb88c52edded742a1acc4397f2d08c0630befbc"
         }
       },
       "normalize": []

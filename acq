@@ -60,6 +60,34 @@ export ACQ_SCRIPT_DIR
 # The resolved path of this acq script (for version output).
 ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
 
+# Uninstall must work before normal backend/config discovery, even with a broken
+# installation. Load all cleanup functions before removing their source files.
+_acq_uninstall_args=("$@")
+_acq_uninstall_offset=0
+while [ "$_acq_uninstall_offset" -lt "$#" ]; do
+  case "${_acq_uninstall_args[$_acq_uninstall_offset]}" in
+    --backend|--image) _acq_uninstall_offset=$((_acq_uninstall_offset + 2)) ;;
+    --backend=*|--image=*) _acq_uninstall_offset=$((_acq_uninstall_offset + 1)) ;;
+    *) break ;;
+  esac
+done
+if [ "${_acq_uninstall_args[$_acq_uninstall_offset]:-}" = uninstall ]; then
+  if [ "$_acq_uninstall_offset" -gt 0 ]; then
+    echo 'acq: uninstall is backend-independent; use acq uninstall without global options.' >&2
+    exit 2
+  fi
+  shift
+  set +e
+  # shellcheck source=acq.backends/uninstall-files.sh
+  . "${ACQ_SCRIPT_DIR}/acq.backends/uninstall-files.sh"
+  # shellcheck source=acq.backends/msb-version-policy.sh
+  . "${ACQ_SCRIPT_DIR}/acq.backends/msb-version-policy.sh"
+  # shellcheck source=acq.backends/uninstall.sh
+  . "${ACQ_SCRIPT_DIR}/acq.backends/uninstall.sh"
+  uninstall_main "$@"
+  exit "$?"
+fi
+
 # Source common backend-agnostic logic.
 # shellcheck disable=SC1091
 . "${ACQ_SCRIPT_DIR}/acq.backends/common.sh"
@@ -68,7 +96,10 @@ ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
 # It overrides the DEFAULT provider kit (which is otherwise data in config.yaml),
 # so the same fixtures keep working after the default moved out of code.
 if [ -n "${BATS_TEST_NAME:-}" ] && [ -n "${ACQ_TEST_USAI_KIT:-}" ]; then
+  # Consumed by sourced adapter functions; single-file lint cannot see the reads.
+  # shellcheck disable=SC2034
   USAI_KIT="$ACQ_TEST_USAI_KIT"
+  # shellcheck disable=SC2034
   ACQ_PROVIDER_KIT_DEFAULT="$ACQ_TEST_USAI_KIT"
 fi
 # ---------------------------------------------------------------------------
@@ -127,6 +158,7 @@ Usage:
   acq [--backend sbx|msb] <subcommand> [args...]
 
 Subcommands:
+  uninstall [--dry-run] [--yes]             Remove ACQ and all MSB data (not SBX).
   run AGENT PATH [...] [-- AGENT_ARGS...]  Create+attach a sandbox, or re-attach
                                            an existing one, and launch AGENT
                                            (e.g. opencode) or a shell.
@@ -399,6 +431,12 @@ built-in kits are always applied) and to set the DEFAULT answer for the
 per-sandbox GitHub-token-scoping prompt. Choices persist to
 ~/.config/acq/config.yaml and pre-populate the picker shown at `acq create`,
 where a single sandbox may deviate without changing the global default.
+
+Local personal/team/org kits appear as local/<collection>/<kit> toggles.
+Set local_kit_dirs in config.yaml to colon-separated absolute directories
+containing kit folders (each with spec.yaml). Spaces in paths are supported.
+Collection folder names must be unique. Default: ${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits.
+Discovery is automatic and does not execute kit content. Enable kits explicitly.
 
 Non-interactive (CI / piped) invocations make no changes and just print the
 current configuration. Set ACQ_NO_PROMPT=1 to force this behavior. The
@@ -1658,7 +1696,7 @@ case "$subcommand" in
     # picker pre-populated with those defaults so THIS sandbox can deviate.
     create_agent=$(first_positional "$@")
     _acq_apply_configured_extra_kits || exit 1
-    create_time_kit_picker
+    create_time_kit_picker || exit 1
     _build_kit_list "$create_agent" || exit 1
     _acq_require_provider_selection || exit 1
     _acq_require_kit_refs || exit 1
@@ -1806,7 +1844,7 @@ case "$subcommand" in
         # for this create (persisted per-sandbox by the existing kit-record path).
         maybe_first_run_configure
         _acq_apply_configured_extra_kits || exit 1
-        create_time_kit_picker
+        create_time_kit_picker || exit 1
         _build_kit_list "$first" || exit 1
         _acq_require_provider_selection || exit 1
         _acq_require_kit_refs || exit 1

@@ -428,6 +428,30 @@ def test_advise_reports_only_a_token_it_stored(monkeypatch, tmp_path):
 
 
 @pytest.mark.provider_key
+def test_scope_prompt_store_contention_warns_and_creation_continues(monkeypatch, tmp_path, capsys):
+    from acq_py import lock
+
+    _msb_env(monkeypatch, tmp_path)
+    ws = _github_ws(monkeypatch, tmp_path)
+    _write_config("scope_github_token: yes\n")
+    _terminal(monkeypatch, answer="\n", token=TOKEN)
+    monkeypatch.setenv("ACQ_SANDBOX_LOCK_TIMEOUT", "0.01")
+    real_scope = msb.github_scope
+
+    def contended_scope(sandbox, value):
+        with lock.secret_store_lock():
+            real_scope(sandbox, value)
+
+    monkeypatch.setattr(msb, "github_scope", contended_scope)
+    rc, _, out, err = _main(capsys, "--backend", "msb", "create", "opencode", str(ws), "--name", "adv")
+    assert rc == 0
+    assert "GitHub scoping skipped" in err and "secret-store lock" in err
+    assert "continuing" in err and TOKEN not in out + err
+    assert not secretstore.exists("github", "adv")
+    assert msb.held_read("adv").present
+
+
+@pytest.mark.provider_key
 @pytest.mark.parametrize("verb", ["create", "run"])
 def test_the_scope_prompt_does_not_hold_the_sandbox_lock(monkeypatch, tmp_path, capsys, verb):
     # A prompt waits on the user; holding the lifecycle lock meanwhile would

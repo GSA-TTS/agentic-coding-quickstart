@@ -946,6 +946,35 @@ def test_unchecked_msb_without_a_usai_record_is_skipped_without_a_hint(monkeypat
     assert msb.rotate_stale_hint() is None
 
 
+def test_unchecked_msb_counts_possible_binding_without_opening_catalog(
+    monkeypatch, tmp_path, capsys, msb_children, sbx_calls
+):
+    _sbx_rows(monkeypatch, tmp_path, _row("global", "sbx-cs-g1"), msb_on=True)
+    _msb_catalog(tmp_path, {"box": "running"})
+    msb.HeldRecord("box", complete=True).save()
+    secretstore.set_secret("usai", None, NEW)
+    real = msb._modify
+
+    def uncertain(name, flags, secret_env=None, timeout=None):
+        assert real(name, flags, secret_env, timeout)
+        return False
+
+    with monkeypatch.context() as patch:
+        patch.setattr(msb, "_modify", uncertain)
+        with pytest.raises(msb.MsbError):
+            msb.secret_feed(secretstore.GLOBAL, "usai", "")
+    assert msb.held_read("box").bindings == {}
+    assert msb.held_read("box").possible_bindings
+    msb_children.clear()
+    monkeypatch.setenv("ACQ_MSB_VERSION", "0.6.0")
+    rc, doc, out, err = _rotate(capsys, monkeypatch, "sbx")
+    assert rc == 1
+    assert doc["error"]["backends"][1]["not_refed"]
+    assert "acq's records say box hold the USAi key" in doc["error"]["remediation"]
+    assert [argv for argv, _ in msb_children if "--version" not in argv] == []
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children + sbx_calls], out, err)
+
+
 # ---------------------------------------------------------------------------
 # ACQ_ROTATE_TIMEOUT must be a positive number of seconds.
 # ---------------------------------------------------------------------------

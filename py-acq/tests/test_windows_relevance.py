@@ -70,6 +70,7 @@ REQUIRED = {
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
+    "scripts/build-uninstaller",  # builds the macOS uninstall.command; no Windows job runs it.
     "scripts/stage-posix-runtime",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",

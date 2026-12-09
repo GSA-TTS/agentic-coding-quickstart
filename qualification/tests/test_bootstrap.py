@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -87,9 +88,11 @@ class BootstrapTests(unittest.TestCase):
     def test_bound_git_entry_qualifies_then_surface_change_blocks(self):
         from qualification.ledger import git_oracle_digest
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # In-process gate/ledger Git calls must see the fixture's repository, not
+        # repository/index selectors inherited when Git launches commit hooks.
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        with patch.dict(os.environ, env, clear=True), tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
-            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
             env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
 
             def git(*args):

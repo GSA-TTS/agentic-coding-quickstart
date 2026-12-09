@@ -12,7 +12,7 @@ import argparse
 import hashlib
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import Iterable
 
 from . import hostexec
@@ -81,7 +81,7 @@ def _expiry_rows(ledger: Ledger, statuses: list[CellStatus], now: datetime, look
         entry = latest_entry(ledger, status.backend, status.platform)
         if entry is None:
             continue
-        expiry = (datetime.fromisoformat(entry.recorded_at) + timedelta(days=MAX_AGE_DAYS)).astimezone(timezone.utc)
+        expiry = (datetime.fromisoformat(entry.recorded_at) + timedelta(days=MAX_AGE_DAYS)).astimezone(UTC)
         if today <= expiry.date() <= through:
             rows.append((expiry.isoformat(), status.backend, status.platform, "evidence"))
     for waiver in ledger.waivers:
@@ -101,7 +101,7 @@ def report(
     """Render current cells plus expiries due from ``now`` through the lookahead."""
     if now.tzinfo is None:
         raise ValueError("now must be timezone-aware")
-    now = now.astimezone(timezone.utc)
+    now = now.astimezone(UTC)
     if lookahead_days < 0:
         raise ValueError("lookahead_days must not be negative")
     statuses = evaluate(ledger, now=now, changed_paths=changed_paths, oracle_digest=oracle_digest)
@@ -126,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         ledger = load_ledger(args.ledger)
-        sys.stdout.write(report(ledger, now=datetime.now(timezone.utc), changed_paths=_changed_paths,
+        sys.stdout.write(report(ledger, now=datetime.now(UTC), changed_paths=_changed_paths,
                                 oracle_digest=_oracle_digest) + "\n")
         return 0
     except LedgerError as exc:

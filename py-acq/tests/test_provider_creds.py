@@ -630,6 +630,26 @@ def _one_owner_ws(monkeypatch, tmp_path):
     return ws
 
 
+@pytest.mark.parametrize("backend", ["sbx", "msb"])
+def test_github_scope_store_contention_is_a_structured_timeout(monkeypatch, tmp_path, capsys, backend):
+    from acq_py import lock, secretstore
+
+    (_sbx_env if backend == "sbx" else _env)(monkeypatch, tmp_path)
+    ws = _one_owner_ws(monkeypatch, tmp_path)
+    monkeypatch.setattr(sys, "stdin", io.StringIO("test-scoping-input\n"))
+    monkeypatch.setenv("ACQ_SANDBOX_LOCK_TIMEOUT", "0.01")
+    with lock.secret_store_lock():
+        rc, doc, out, err = _invoke_full(
+            capsys, "--backend", backend, "github-scope", "mybox", str(ws), "--json"
+        )
+    assert rc == 1 and doc["error"]["code"] == "timeout"
+    assert "secret-store lock" in doc["error"]["message"]
+    assert "retry" in doc["error"]["remediation"]
+    assert "test-scoping-input" not in out + err
+    assert not secretstore.exists("github", "mybox")
+    assert provider_creds.github_scope_read(backend, "mybox") is None
+
+
 def test_github_scope_token_never_exposed(monkeypatch, tmp_path, capsys):
     # On sbx the token travels only as the backend child's stdin, never argv or
     # output, and the acq store holds it under the sandbox scope.

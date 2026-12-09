@@ -3,14 +3,14 @@
 import hashlib
 import json
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from qualification import currency
 from qualification.ledger import parse_ledger
 
-NOW = datetime(2026, 11, 7, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 ORACLE = "scripts/qualify-backend-cell"
 ORACLE_SHA = "e" * 64
 CLAIMED = (
@@ -104,7 +104,7 @@ def test_report_clock_is_normalized_to_utc(offset):
     doc = ledger(waivers=[
         {"backend": "msb", "platform": "linux-x86_64", "reason": "edge", "expires": "2026-12-17"},
     ])
-    assert report(doc, now=now) == report(doc, now=now.astimezone(timezone.utc))
+    assert report(doc, now=now) == report(doc, now=now.astimezone(UTC))
 
 
 def test_future_and_age_boundaries_are_handled_exactly():

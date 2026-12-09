@@ -7,6 +7,22 @@ from fixtures import ROOT
 
 
 class StandardPathTests(unittest.TestCase):
+    def test_acq_hook_covers_secret_terminal_helper_changes(self):
+        config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
+        match = re.search(r'(?m)^      - id: test-acq\n(.*?)(?=^      - id:|\Z)',
+                          config, re.S)
+        self.assertIsNotNone(match, 'terminal regressions must be wired into the standard hook suite')
+        hook = match.group(1)
+        self.assertRegex(hook, r'(?m)^        entry: bash scripts/test-acq-bats$')
+        self.assertRegex(hook, r'(?m)^        pass_filenames: false$')
+        pattern = re.search(r"(?m)^        files: '([^']+)'$", hook).group(1)
+        for path in ['test/secret-terminal.py', 'test/bats/47-secret-terminal.bats',
+                     'acq.backends/secret-store.sh']:
+            self.assertRegex(path, pattern)
+        for path in ['test/secret-terminalXpy', 'test/secret-terminal.py.bak',
+                     'docs/secret-terminal.py']:
+            self.assertNotRegex(path, pattern)
+
     def test_hook_executes_suite_and_covers_dependency_closure(self):
         config = (ROOT / '.pre-commit-config.yaml').read_text(encoding='utf-8')
         match = re.search(r'(?m)^      - id: test-qualification\n(.*?)(?=^      - id:|\Z)',

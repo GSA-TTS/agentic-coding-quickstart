@@ -6,7 +6,7 @@
 # set of interactive widgets so `acq configure` (and the create-time picker) can
 # offer a friendly, colorful selection UI — modeled on the multiselect installers
 # users already like — WITHOUT pinning a TUI dependency (gum/fzf/whiptail). See
-# ADR-0031.
+# ADR-0031 and ADR-0049.
 #
 # Two public functions:
 #
@@ -101,6 +101,19 @@ _acq_prompt_term_cols() {
   esac
   [ "$c" -ge 20 ] || c=80
   printf '%s' "$c"
+}
+
+# Reserve a header and a trailing cursor line so repaint never reaches scrollback.
+_acq_prompt_view_rows() {
+  local rows="" size=""
+  if [ -t 0 ]; then
+    size=$(stty size 2>/dev/null) || size=""
+    rows="${size%% *}"
+  fi
+  [ -n "$rows" ] || rows="${LINES:-24}"
+  case "$rows" in ''|*[!0-9]*) rows=24 ;; esac
+  [ "$rows" -gt 2 ] || rows=3
+  printf '%s' "$((rows - 2))"
 }
 
 # _acq_prompt_fit PLAIN MAXCOLS — echo PLAIN truncated to at most MAXCOLS display
@@ -334,22 +347,22 @@ acq_prompt_multiselect() {
   trap '_acq_prompt_on_int' INT
   [ -z "${ACQ_PROMPT_TEST_INPUT:-}" ] && printf '\033[?25l' >&2
 
-  local rendered=0
+  local rendered=0 view_rows top=1 bottom _hdr
+  view_rows=$(_acq_prompt_view_rows)
+  [ "$view_rows" -le "$n" ] || view_rows="$n"
   while :; do
-    # Repaint: move the cursor up over the previously rendered block (if any),
-    # then redraw every row. Header is drawn once above the block.
+    # Scroll a fixed-height window to keep the cursor visible, including wraps.
+    [ "$cursor" -ge "$top" ] || top="$cursor"
+    [ "$cursor" -lt "$((top + view_rows))" ] || top=$((cursor - view_rows + 1))
+    [ "$top" -le "$((n - view_rows + 1))" ] || top=$((n - view_rows + 1))
+    bottom=$((top + view_rows - 1))
     if [ "$rendered" -gt 0 ]; then
       printf '\033[%dA' "$rendered" >&2
-    else
-      # Header is printed ONCE, above the repainted block, so the up-by-N repaint
-      # never touches it. Fit it to one physical line too (a wrapped header would
-      # otherwise shift everything below it by the wrap count).
-      local _hdr
-      _hdr=$(_acq_prompt_fit "? Select kits (dimmed rows are always applied · ↑/↓ move · SPACE toggle · ENTER confirm · q cancel)" "$cols")
-      printf '%s%s%s\n' "$_P_B" "$_hdr" "$_P_R" >&2
     fi
-    i=1
-    while [ "$i" -le "$n" ]; do
+    _hdr=$(_acq_prompt_fit "? Select kits [$top-$bottom/$n] · ↑/↓ move · SPACE toggle · ENTER confirm · q cancel" "$cols")
+    printf '\033[K%s%s%s\n' "$_P_B" "$_hdr" "$_P_R" >&2
+    i="$top"
+    while [ "$i" -le "$bottom" ]; do
       # Assemble each row as ONE plain string (checkbox + label + description
       # [+ tag]), fit it to the terminal width so it never soft-wraps, THEN wrap
       # the whole thing in a single color span. Fitting the plain text (color
@@ -378,7 +391,7 @@ acq_prompt_multiselect() {
       printf '\033[K%s\n' "$line" >&2
       i=$((i + 1))
     done
-    rendered="$n"
+    rendered=$((view_rows + 1))
 
     _acq_prompt_read_key
     key="$_ACQ_PROMPT_KEY"

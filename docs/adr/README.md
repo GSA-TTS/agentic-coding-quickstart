@@ -1,3 +1,11 @@
+---
+title: "Architecture decision records"
+description: "Index of numeric canonical decision records and their recorded status"
+status: canonical
+tier: 2
+last_updated: "2026-12-04"
+---
+
 # Architecture decision records
 
 All recorded decisions use numeric canonical identifiers. The
@@ -71,3 +79,4 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0069](0069-sbx-base-kit-is-acq-owned.md) | acq supplies the sbx sandbox base kit instead of a built-in agent | accepted |
 | [0070](0070-msb-base-image-is-acq-owned.md) | msb's shell agent and the ro-mount canary use acq's base image | accepted |
 | [0053](0053-opt-in-python-prerelease-channel.md) | Use an isolated Python prerelease channel while Bash remains the default | approved |
+| [0076](0076-credential-revisions-and-applied-bindings.md) | Use opaque credential revisions and per-instance applied-binding records | proposed |
