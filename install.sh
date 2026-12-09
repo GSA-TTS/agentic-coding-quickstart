@@ -1156,7 +1156,7 @@ confirm_msb_backup() {
 #
 # The historical fixed threshold remains 0.7.3. Recovery now selects exact 0.8.4
 # and crosses later migrations, requiring a consistent backup first (ADR-0077).
-# Native behavior remains unverified; floating latest is not an approved target.
+# Native session qualification remains outstanding; floating latest is not approved.
 update_msb_to_fixed() {
   blocked_msb="$1"
   blocked_version="$2"
@@ -1165,7 +1165,7 @@ update_msb_to_fixed() {
   info "  msb $MSB_FIXED_VERSION fixed the historical compatibility defect. The approved"
   info "  install target is exact $MSB_PINNED_VERSION, not latest. This crosses newer catalog"
   info "  migrations: stop all writers and take a consistent MSB_HOME backup first."
-  warn "  Native 0.8.4 behavior is unverified; see ADR-0077."
+  warn "  Native 0.8.4 session qualification is outstanding; see ADR-0077."
 
   if ! confirm "  Move forward to exact msb $MSB_PINNED_VERSION now?"; then
     return 1
@@ -1393,8 +1393,8 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
     info  "    ./scripts/verify-msb-pin --install   # verified pinned release bundle"
     info  "  Upstream installers require explicit --version selection; an asset URL is"
     info  "  not a pin. Use exact msb $MSB_PINNED_VERSION, not floating self update."
-    info  "  Stop writers and back up MSB_HOME consistently first. Native behavior is"
-    info  "  unverified; do not auto-downgrade a migrated home. See ADR-0077."
+    info  "  Stop writers and back up MSB_HOME consistently first. Native session"
+    info  "  qualification is outstanding; do not auto-downgrade a migrated home. See ADR-0077."
   fi
 fi
 

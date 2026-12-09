@@ -537,7 +537,7 @@ function Ensure-GitBash {
 function Confirm-MsbBackup {
     param([Parameter(Mandatory = $true)][string]$Found)
 
-    Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 is unverified."
+    Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 session qualification is outstanding."
     # Match ordinary Confirm-Action consent, including explicit -Yes and dry runs.
     if (-not (Confirm-Action "Backup complete? Install exact msb $MsbPinnedVersion now?")) {
         throw "Leaving existing msb $Found and catalog untouched. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0077."
