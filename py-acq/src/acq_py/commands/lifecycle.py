@@ -2634,6 +2634,12 @@ def _start_locked(command: str, name: str, emit_json: bool) -> int:
             fresh_launch.existing_profile(name, record)
         except msb.MsbError as exc:
             return common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
+    try:
+        # Exclusion applies to legacy sessions too; restart must not even stop
+        # an instance whose foreground cleanup or preparation is unresolved.
+        fresh_launch.session_guard_locked(name)
+    except msb.MsbError as exc:
+        return common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
     was_running, exit_code = _resume_ready(command, name, record, emit_json)
     if exit_code is not None:
         return exit_code
