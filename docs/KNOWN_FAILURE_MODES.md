@@ -27,6 +27,62 @@ forward-migration compatibility increment. See [ADR-0074](adr/0074-separate-sour
 
 ---
 
+## Tracked follow-up: duplicate skill names inside one parent kit
+
+**Status:** deferred at the user's request; GitHub filing pending restored
+authentication. This entry is the durable local tracking record.
+
+The initial Bash `kit skills` inventory derives a skill identity from its parent
+kit and containing directory basename. A kit containing both
+`files/one/grill-me/SKILL.md` and `files/two/grill-me/SKILL.md` therefore emits the
+same identity twice. Even fully qualified `show` cannot select either entry.
+Distinct parent-kit source locations are already disambiguated; this remaining
+case is duplication within one parent kit.
+
+**Acceptance:** list exposes distinct, stable identifiers incorporating relative
+skill location when needed; each listed identifier round-trips through show and
+hash output; short `KIT/SKILL` lookup remains convenient when unambiguous and
+fails clearly otherwise. Cover both catalog and recorded-sandbox inspection.
+Do not require new manifests or execute skill instructions to establish identity.
+
+**Pickup trigger:** the next skill-introspection increment. File the GitHub
+follow-up when authentication is restored, referring to
+[`acq.backends/kit-skills.sh`](../acq.backends/kit-skills.sh).
+
+## Tracked follow-up: kit and skill hash debugging, pin and checkout semantics
+
+**Status:** design follow-up requested by the user; GitHub filing pending restored
+authentication. Current source hashes are not hashes of an active agent session.
+
+Define a debugging view that distinguishes the registered selector, resolved Git
+commit, recorded applied revision, current source-file hashes, guest-file hashes,
+and harness/session-loaded content where the harness can actually report it.
+Local checkouts are mutable and can switch branches or contain uncommitted edits;
+show that evidence without treating a clean Git commit as proof of delivered or
+loaded bytes. Keep unknown/unavailable states explicit.
+
+**Acceptance:**
+
+- Export copyable hashes with the algorithm, measured layer and relative file
+  identity, including supporting resources; compare layers without conflating them.
+- Define pin/unpin and checkout behavior separately for remote sources, local
+  working trees and existing sandbox snapshots, including when changes take effect.
+- Keep user checkout changes explicit; do not overwrite dirty work or implicitly
+  switch a host branch during read-only inspection.
+- Define whether reproducing a recorded revision uses a separate checkout/cache
+  or changes an existing tree. Document failure, refresh and rollback boundaries.
+- Preserve manifest-free skill discovery; report available version/provenance
+  metadata as evidence, not as a mandatory skill format or unsupported assurance.
+- Verify supported backend/harness combinations live and document unavailable
+  session-level evidence honestly.
+
+**Pickup trigger:** agree this behavior after the initial read-only skill view is
+reviewed. Keep the duplicate-name follow-up independently actionable. Relevant
+anchors: [kit inspection guide](howto/acq.md#inspecting-skills-within-kits-bash)
+and [ADR-0078](adr/0078-floating-kit-sources-and-picker.md).
+
+---
+
 ## 1. "Unknown Agent" Error on sbx create
 
 ### Symptoms

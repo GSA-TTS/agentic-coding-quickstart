@@ -59,6 +59,7 @@ from . import (  # noqa: F401
     envelope,
     errors,
     hostexec,
+    legacy_kit_source,
     lock,
     migration,
     msb,
@@ -73,7 +74,7 @@ from .commands import common, configure, creds, kit, lifecycle, secret, session
 # and ADR-0056 §1).
 KNOWN_COMMANDS = frozenset(
     "version doctor help backend configure create run ls stop start restart rm exec attach shell cp ports "
-    "secret kit kit-source provider-credential github-scope usai-rotate-api-key".split()
+    "secret kit provider-credential github-scope usai-rotate-api-key".split()
 )
 
 
@@ -227,7 +228,7 @@ def _scan_globals(args: list[str]) -> tuple[_Globals, list[str]]:
     if i >= len(args):
         return flags, []
     verb = args[i]
-    if not verb.startswith("-") and verb not in KNOWN_COMMANDS:
+    if not verb.startswith("-") and verb not in KNOWN_COMMANDS and verb not in legacy_kit_source.ALIASES:
         return flags, args[i:]
     rest = [verb]
     i += 1
@@ -403,7 +404,7 @@ def build_parser() -> _Parser:
     kit_update_p.add_argument("name", help="sandbox name")
     kit_update_p.add_argument("--yes", "-y", action="store_true", help="skip the confirmation prompt")
 
-    kit_source_parser = sub.add_parser("kit-source", help="manage trusted kit repositories")
+    kit_source_parser = kit_sub.add_parser("source", help="manage trusted kit repositories")
     kit_source_sub = kit_source_parser.add_subparsers(dest="kit_source_command", metavar="SUBCOMMAND")
     kit_source_add = kit_source_sub.add_parser("add", help="trust a kit repository at a pinned commit")
     kit_source_add.add_argument("repo", help="host/owner/repo (clone URL or git+https ref is normalized)")
@@ -755,9 +756,9 @@ def _is_mutating(parsed) -> bool:
     if cmd == "backend":
         return parsed.backend_command in ("set", "unset")
     if cmd == "kit":
+        if parsed.kit_command == "source":
+            return parsed.kit_source_command in ("add", "rm")
         return parsed.kit_command in ("apply", "update")
-    if cmd == "kit-source":
-        return parsed.kit_source_command in ("add", "rm")
     return False
 
 
@@ -850,6 +851,9 @@ def _migration_pre_step(emit_json: bool, command: str) -> int | None:
 def _command_label(parsed) -> str:
     """The full verb a handler reports in its envelope (``secret set``, not
     ``secret``), so a pre-step refusal names the same command."""
+    if parsed.command == "kit" and parsed.kit_command == "source":
+        sub = parsed.kit_source_command
+        return f"kit source {sub}" if sub else "kit source"
     sub = getattr(parsed, parsed.command.replace("-", "_") + "_command", None)
     return f"{parsed.command} {sub}" if sub else parsed.command
 
@@ -966,8 +970,19 @@ def main(argv: list[str] | None = None) -> int:
 
 def _main(argv: list[str] | None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
+    # Retain invocation-local output spelling, including error envelopes.
+    _, positional = _scan_globals(args)
+    _, legacy = legacy_kit_source.normalize(positional)
+    token = legacy_kit_source.legacy_output.set(legacy)
+    try:
+        return _main_canonical(args)
+    finally:
+        legacy_kit_source.legacy_output.reset(token)
 
+
+def _main_canonical(args: list[str]) -> int:
     flags, args = _scan_globals(args)
+    args, _ = legacy_kit_source.normalize(args)
     emit_json = flags.emit_json
     backend_override = flags.backend
     if flags.image_missing:
@@ -1192,10 +1207,10 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
             return secret.run_secret_rm(parsed, emit_json, _backend)
         return secret.run_secret_ls(parsed, emit_json, _backend)
 
-    if parsed.command == "kit":
+    if parsed.command == "kit" and parsed.kit_command != "source":
         subcmd = parsed.kit_command
         if subcmd is None:
-            return common._usage_failure("kit", "kit requires a subcommand: list | validate | apply | check | update", emit_json)
+            return common._usage_failure("kit", "kit requires a subcommand: list | validate | apply | check | update | source", emit_json)
         if subcmd == "list":
             return kit.run_kit_list(emit_json)
         if subcmd == "validate":
@@ -1208,17 +1223,17 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
             return kit.run_kit_update(parsed, emit_json, backend_override)
         return common._usage_failure(f"kit {subcmd}", f"unknown kit subcommand: {subcmd}", emit_json)
 
-    if parsed.command == "kit-source":
+    if parsed.command == "kit" and parsed.kit_command == "source":
         subcmd = parsed.kit_source_command
         if subcmd is None:
-            return common._usage_failure("kit-source", "kit-source requires a subcommand: add | ls | rm", emit_json)
+            return common._usage_failure("kit source", "kit source requires a subcommand: add | ls | rm", emit_json)
         if subcmd == "add":
             return kit.run_kit_source_add(parsed, emit_json)
         if subcmd == "ls":
             return kit.run_kit_source_ls(emit_json)
         if subcmd == "rm":
             return kit.run_kit_source_rm(parsed, emit_json, backend_override)
-        return common._usage_failure(f"kit-source {subcmd}", f"unknown kit-source subcommand: {subcmd}", emit_json)
+        return common._usage_failure(f"kit source {subcmd}", f"unknown kit source subcommand: {subcmd}", emit_json)
 
     if parsed.command == "provider-credential":
         subcmd = parsed.provider_credential_command

@@ -107,6 +107,19 @@ def test_kit_source_add_requires_full_ref(monkeypatch, tmp_path, capsys):
     assert doc["error"]["code"] == "kit_ref_not_pinned"
 
 
+def test_nested_sources_and_legacy_alias_keep_json_identity(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    for args, label in ((["kit", "source"], "kit source"), (["kit-source"], "kit-source")):
+        rc, doc = _invoke(capsys, "--backend", "msb", *args, "add", TEAM_REPO, "--ref", FULL_REF, "--json")
+        assert rc == 0 and doc["command"] == f"{label} add"
+        rc, doc = _invoke(capsys, *args, "ls", "--json")
+        assert rc == 0 and doc["command"] == f"{label} ls"
+        rc, doc = _invoke(capsys, *args, "rm", TEAM_REPO, "--json")
+        assert rc == 0 and doc["command"] == f"{label} rm"
+        rc, doc = _invoke(capsys, *args, "add", TEAM_REPO, "--json")
+        assert rc == 2 and doc["command"] == f"{label} add"
+
+
 def test_kit_source_add_full_ref_persists_and_lists(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
 

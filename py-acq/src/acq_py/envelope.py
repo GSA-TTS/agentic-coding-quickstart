@@ -13,6 +13,8 @@ changing its meaning/type bumps ``SCHEMA_VERSION``.
 
 from __future__ import annotations
 
+from .legacy_kit_source import output_command
+
 SCHEMA_VERSION = 1
 
 
@@ -20,7 +22,7 @@ def success(command: str, data: dict) -> dict:
     """Build a success envelope: ``{schema_version, command, data}``."""
     return {
         "schema_version": SCHEMA_VERSION,
-        "command": command,
+        "command": output_command(command),
         "data": data,
     }
 
@@ -36,6 +38,6 @@ def error(command: str, code: str, message: str, remediation: str | None = None)
         body["remediation"] = remediation
     return {
         "schema_version": SCHEMA_VERSION,
-        "command": command,
+        "command": output_command(command),
         "error": body,
     }

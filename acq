@@ -195,10 +195,10 @@ Subcommands:
                                            var and destination host.
   provider-credential ls                   List pinned provider bindings.
   provider-credential rm PROVIDER          Remove a configured binding.
-  kit-source add REPO [--ref REF]          Pin a remote source (default: current commit).
+  kit source add PATH_OR_REPO [--ref REF]  Register local kits or pin a remote source.
                  [--allow-unpinned]       Explicitly allow a branch/tag or omitted ref.
-  kit-source ls                            Trusted sources + published provider kits.
-  kit-source rm REPO                       Stop trusting a kit repository.
+  kit source ls                            Local and remote sources + provider kits.
+  kit source rm PATH_OR_REPO               Unregister a local collection or repository.
   usai-rotate-api-key                      Rotate the USAi API key.
   version                                  Show acq version + backend info.
   doctor [NAME]                            Backend health check, or non-enforcing
@@ -327,6 +327,9 @@ Usage:
   acq kit apply NAME KITREF    Apply a kit to an existing sandbox (mid-life)
   acq kit check SANDBOX        Report if a sandbox is on the pinned bundle
   acq kit update SANDBOX [--yes]  Refresh the built-in bundle and floating selections
+  acq kit source add|ls|rm       Manage local and remote kit sources
+  acq kit skills list [NAME]    List skills found in kit source files
+  acq kit skills show KIT/SKILL [--sandbox NAME] [--hashes]
 
 See docs/BACKEND_GUIDE.md and docs/adr/0011-msb-backend-and-neutral-kits.md.
 KITUSAGE
@@ -372,15 +375,17 @@ PROVIDERCREDUSAGE
 
 _acq_kit_source_usage() {
   cat >&2 <<'KITSOURCEUSAGE'
-acq kit-source — local collections and trusted remote repositories
+acq kit source — local collections and trusted remote repositories
 
 Usage:
-  acq kit-source add PATH                        Register a local kit collection
-  acq kit-source add REPO [--ref REF] [--dir DIR]  Pin a repository (default: current commit)
-  acq kit-source add REPO --allow-unpinned [--ref BRANCH] [--dir DIR]
+  acq kit source add PATH                        Register a local kit collection
+  acq kit source add REPO [--ref REF] [--dir DIR]  Pin a repository (default: current commit)
+  acq kit source add REPO --allow-unpinned [--ref BRANCH] [--dir DIR]
                                                 Explicitly follow HEAD, a branch or tag
-  acq kit-source ls                              List local and remote sources
-  acq kit-source rm PATH_OR_REPO                  Unregister a collection or repository
+  acq kit source ls                              List local and remote sources
+  acq kit source rm PATH_OR_REPO                  Unregister a collection or repository
+
+Compatibility alias: acq kit-source add|ls|rm (no deprecation warning).
 
 REPO is host/owner/repo (a pasted clone URL or git+https ref is normalized).
 PATH is an existing local directory; use ./ for an unambiguous relative path.
@@ -665,6 +670,8 @@ U
 #   ""        -> not an acq-owned verb (unknown / passthrough); caller decides.
 # The FIRST word of VERB is classified (so "secret set" -> secret).
 _acq_verb_backend_help_kind() {
+  case "$1" in 'kit skills'|'kit skills '*) printf 'acqonly'; return ;; esac
+  case "$1" in 'kit source'|'kit source '*) printf 'acqonly'; return ;; esac
   case "${1%% *}" in
     run|ls|stop|rm|exec|cp|ports|secret|kit) printf 'shared' ;;
     start|restart|create|shell|version|doctor|github-scope|usai-rotate-api-key|backend|provider-credential|kit-source) printf 'acqonly' ;;
@@ -679,6 +686,8 @@ _acq_verb_backend_help_kind() {
 # TOPIC is matched, so a multi-word topic like "secret set" routes to `secret`.
 _acq_print_topic_help() {
   local topic="$1" head
+  case "$topic" in 'kit skills'|'kit skills '*) _acq_kit_skills_usage; return 0 ;; esac
+  case "$topic" in 'kit source'|'kit source '*) _acq_kit_source_usage; return 0 ;; esac
   head="${topic%% *}"
   case "$head" in
     secret)    _acq_secret_usage; return 0 ;;
@@ -1197,6 +1206,19 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Legacy alias boundary; remove this module and call when retiring kit-source.
+# shellcheck source=acq.backends/legacy-kit-source.sh
+. "${ACQ_SCRIPT_DIR}/acq.backends/legacy-kit-source.sh"
+_acq_legacy_kit_source_args "$@"
+set -- ${ACQ_CANONICAL_ARGS[@]+"${ACQ_CANONICAL_ARGS[@]}"}
+# Multiword dispatch reuses the single source handler below.
+if [ "${1:-}" = kit ] && [ "${2:-}" = source ]; then
+  shift 2; set -- 'kit source' "$@"
+elif [ "${1:-}" = help ] && [ "${2:-}" = kit ] && [ "${3:-}" = source ]; then
+  shift 3; set -- help 'kit source' "$@"
+elif [ "${1:-}" = help ] && [ "${2:-}" = kit ] && [ "${3:-}" = skills ]; then
+  shift 3; set -- help 'kit skills' "$@"
+fi
 subcommand="${1:-}"
 
 # ---------------------------------------------------------------------------
@@ -1367,6 +1389,12 @@ case "$subcommand" in
     shift
     sub2="${1:-}"
     case "$sub2" in
+      skills)
+        shift
+        acq_resolve_backend_best_effort "${explicit_backend}"
+        acq_kit_skills "$@"
+        exit $?
+        ;;
       list)
         # Show the pinned built-in kits (no backend needed). A refused extra
         # or provider ref is never listed (the refusal does not name it).
@@ -2394,7 +2422,7 @@ case "$subcommand" in
     esac
     ;;
 
-  kit-source)
+  'kit source')
     # Trusted kit sources: which repositories acq will FETCH kits from. Trust does
     # not extend to the validation control plane (the validator + schemas stay
     # pinned to the Patterns release), so a new source can ship kits but cannot
@@ -2404,8 +2432,8 @@ case "$subcommand" in
       add)
         shift
         if [ "$#" -lt 1 ]; then
-          echo "acq: kit-source add: missing repository" >&2
-          echo "     usage: acq kit-source add REPO --ref REF [--dir DIR]" >&2
+          echo "acq: kit source add: missing path or repository" >&2
+          echo "     usage: acq kit source add PATH_OR_REPO [--ref REF] [--dir DIR]" >&2
           exit 1
         fi
         acq_kit_source_set "$@" || exit 1
@@ -2416,8 +2444,8 @@ case "$subcommand" in
       rm)
         shift
         if [ "$#" -ne 1 ]; then
-          echo "acq: kit-source rm: expected one local path or remote repository" >&2
-          echo "     usage: acq kit-source rm PATH_OR_REPO" >&2
+          echo "acq: kit source rm: expected one local path or remote repository" >&2
+          echo "     usage: acq kit source rm PATH_OR_REPO" >&2
           exit 1
         fi
         # Also revokes the owner prefix from the backend's own allowlist when no
@@ -2433,8 +2461,8 @@ case "$subcommand" in
         exit 2
         ;;
       *)
-        echo "acq: unknown kit-source subcommand '${1}'." >&2
-        echo "     Try: acq kit-source add | ls | rm | --help" >&2
+        echo "acq: unknown kit source subcommand '${1}'." >&2
+        echo "     Try: acq kit source add | ls | rm | --help" >&2
         exit 1
         ;;
     esac

@@ -154,6 +154,8 @@ _acq_optin_kit_ref() {
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/source-registry.sh"
 # shellcheck source=acq.backends/kit-sources.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/kit-sources.sh"
+# shellcheck source=acq.backends/kit-skills.sh
+. "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/kit-skills.sh"
 
 # _acq_apply_configured_extra_kits — fold the configured-default extra kits
 # (config.yaml `extra_kits:`, written by `acq configure`) into ACQ_EXTRA_KITS and
@@ -969,7 +971,7 @@ _acq_selected_support_kit_refs() {
   if [ "$skip_provider" != "1" ]; then
     provider_refs=$(_acq_selected_provider_kit_refs) || {
       echo "acq: the configured provider kit could not be resolved (see above)." >&2
-      echo "     Fix 'provider_kit:' / 'kit_sources:' (acq kit-source ls)," >&2
+      echo "     Fix 'provider_kit:' / 'kit_sources:' (acq kit source ls)," >&2
       echo "     or unset ACQ_PROVIDER_KITS." >&2
       return 1
     }
@@ -1026,7 +1028,7 @@ _acq_require_provider_selection() {
   [ -n "${ACQ_PROVIDER_SELECTION_ERROR:-}" ] || return 0
   echo "acq: the configured provider kit could not be resolved:" >&2
   printf '%s\n' "$ACQ_PROVIDER_SELECTION_ERROR" >&2
-  echo "     Fix 'provider_kit:' / 'kit_sources:' (see: acq kit-source ls)," >&2
+  echo "     Fix 'provider_kit:' / 'kit_sources:' (see: acq kit source ls)," >&2
   echo "     or unset ACQ_PROVIDER_KITS." >&2
   return 1
 }
@@ -3678,7 +3680,7 @@ _acq_kit_source_resolve_repo() {
   case "$want" in
     */*) found=$(_acq_kit_source_entry_for_repo "$want") || {
            echo "acq: kit source '$shown' is not trusted." >&2
-           echo "     Add it first: acq kit-source add $shown --ref <sha>" >&2
+           echo "     Add it first: acq kit source add $shown --ref <sha>" >&2
            return 1
          }
          printf '%s\n' "${found%%|*}"
@@ -3697,12 +3699,12 @@ $(acq_kit_sources_entries)
 EOF
   if [ "$count" -eq 0 ]; then
     echo "acq: kit source name '$shown' is not registered." >&2
-    echo "     See: acq kit-source ls" >&2
+    echo "     See: acq kit source ls" >&2
     return 1
   fi
   if [ "$count" -gt 1 ]; then
     echo "acq: kit source name '$shown' is ambiguous; use host/owner/repo." >&2
-    echo "     See: acq kit-source ls" >&2
+    echo "     See: acq kit source ls" >&2
     return 1
   fi
   printf '%s\n' "$found"
@@ -3762,7 +3764,7 @@ _acq_kit_source_ref_trusted() {
   fi
   echo "acq: provider_kit names an untrusted remote ref: $(kit_ref_display "$ref")" >&2
   if [ -n "$repo" ]; then
-    echo "     Trust its source first: acq kit-source add $repo --ref <sha>" >&2
+    echo "     Trust its source first: acq kit source add $repo --ref <sha>" >&2
   else
     echo "     It must name one https repository (host/owner/repo) that is trusted." >&2
   fi
@@ -7842,7 +7844,7 @@ _acq_configure_show_current() {
   echo "      extra kits:         ${extras:-<none>}" >&2
   echo "      scope GitHub token: ${scope:-no}" >&2
   echo "      provider creds:     ${bindings:-<none>}   (acq provider-credential ls)" >&2
-  echo "      provider kit:       ${provider_kit:-$ACQ_PROVIDER_KIT_DEFAULT}   (acq kit-source ls)" >&2
+  echo "      provider kit:       ${provider_kit:-$ACQ_PROVIDER_KIT_DEFAULT}   (acq kit source ls)" >&2
   echo "      kit sources:        ${sources:-<shipped default>}" >&2
   echo "" >&2
 }
@@ -7867,7 +7869,7 @@ _acq_configure_backend_pin() {
 # kit NAMES (e.g. "openchamber paseo") under extra_kits:, not the fully-expanded
 # git refs — the ref is rebuilt from PATTERNS_KIT_REF at apply time so a later pin
 # bump moves configured kits forward automatically. Local kits use collection-
-# qualified names resolved from the source registry (ADR-0077).
+# qualified names resolved from the source registry (ADR-0078).
 acq_configure() {
   _acq_configure_show_current
   _acq_configure_backend_pin

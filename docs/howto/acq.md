@@ -740,8 +740,8 @@ separate immutable-ref contract; do not assume these Bash extensions apply to it
 
 - **Choose an optional kit shipped with acq:** run `acq configure`.
 - **Develop a kit on your own machine:** put it in the default local collection,
-  or run `acq kit-source add /path/to/collection`, then select it in configure.
-- **Share kits with a team:** register their repository with `acq kit-source add`,
+  or run `acq kit source add /path/to/collection`, then select it in configure.
+- **Share kits with a team:** register their repository with `acq kit source add`,
   preferably at a full commit hash, then select kits in configure.
 - **Try a remote collection for one invocation:** use `ACQ_KIT_SOURCES` with
   configure or fresh `create`/`run`.
@@ -756,7 +756,7 @@ for new sandboxes. The fresh-create picker can change that sandbox's selection
 without changing those defaults. One-time application does not enroll a kit for
 future resume.
 
-**Already cloned a kit repository?** Run `acq kit-source add /path/to/checkout`.
+**Already cloned a kit repository?** Run `acq kit source add /path/to/checkout`.
 The same interface accepts remote repositories such as `github.com/acme/kits`.
 See [local collections](#local-personal-team-and-organization-kits)
 for the directory layout and configuration example.
@@ -772,14 +772,14 @@ contain immediate child kit folders with `spec.yaml`.
 |---|---|---|---|---|---|---|
 | Shipped optional catalog | `acq configure` → select `openchamber` | Configure and fresh-create pickers | Selected names saved in `extra_kits`; creation records selected refs | Shipped Patterns source and release pin | Recorded extras remain selected on resume; these are not floating-source selections | Available choices come from acq's shipped catalog; changing defaults does not edit existing sandboxes |
 | Default local collection | Place `demo/spec.yaml` under `${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits/` | `local/kits/demo` | Always discovered alongside custom collections; selection saved by configure; sandbox records absolute path | Explicit local selection; mutable filesystem content | Selection persists across stop/resume/restart; reuses recorded path when backend reapplies it; no remote hash tracking | Host files must remain available; no recursive collection scan |
-| Custom local collections | `acq kit-source add /path/team` | `local/team/demo` | Typed local entry in the shared `kit_sources` registry; adds to default collection; selected identities in `extra_kits`; paths recorded per sandbox | Explicit local selection; even a Git checkout remains mutable local content | Selection persists across stop/resume/restart; remote updates preserve local selections; global changes do not relocate recorded paths | Repeated paths appear once. Different collections need unique basenames, including default `kits`; spaces supported; `rm PATH` unregisters without deleting files |
-| Persistent pinned remote source | `acq kit-source add github.com/acme/kits` (or `--ref FULL_SHA`) | `source/github.com/acme/kits/demo` | Repository saved in `kit_sources`; select kits separately; creation records selected refs | Omitted ref resolves and pins the current default-branch commit; explicit full hashes supported | Resume keeps recorded refs; changing the registration does not repin existing sandboxes | Resolution failure saves nothing; abbreviated hashes rejected; directory defaults to root except Patterns |
-| Persistent floating remote source | `acq kit-source add github.com/acme/kits --allow-unpinned --ref main --dir .` | Source-qualified entry, marked by floating ref | Registration and explicit consent persist; sandbox records original selector/directory and resolved commit | Repository-level trust plus floating consent; warns on use | Resume keeps resolved commit; `kit update NAME` resolves the recorded selector again and warns on hash changes | Omit `--ref` to follow default-branch `HEAD`; updates still require current trust and floating consent; control plane cannot float |
+| Custom local collections | `acq kit source add /path/team` | `local/team/demo` | Typed local entry in shared `kit_sources`; additive to default collection; paths recorded per sandbox | Mutable local content | Selections persist across stop/resume/restart and remote updates | Unique collection basenames; spaces supported; removal does not delete files |
+| Persistent pinned remote source | `acq kit source add github.com/acme/kits` (or `--ref FULL_SHA`) | `source/github.com/acme/kits/demo` | Repository saved in `kit_sources`; select kits separately; creation records refs | Omitted ref pins current default-branch commit | Resume keeps recorded refs; changing registration does not repin existing sandboxes | Resolution failure saves nothing; full hashes required; directory defaults to root except Patterns |
+| Persistent floating remote source | `acq kit source add github.com/acme/kits --allow-unpinned --ref main` | Source-qualified entry | Registration/consent persist; sandbox records selector, directory and commit | Repository trust plus explicit floating consent | Resume retains commit; explicit update warns on hash changes | Omit ref to follow HEAD; updates require current trust/consent; control plane cannot float |
 | Invocation-only remote sources | `ACQ_KIT_SOURCES='github.com/acme/kits@FULL_SHA\|.' acq configure` | Same remote catalog, for that invocation | Replaces effective remote source list; configure may save selections but does not persist source trust | Exact repository trust for invocation; use `@~main` or `@~HEAD` for explicit floating consent | Created sandbox retains recorded commits; later creation/update requires renewed trust and, for floating updates, consent | Whitespace-separated remote entries; registered local collections remain available; unavailable saved selections remain removable |
 | Explicit extra refs from environment | `ACQ_EXTRA_KITS='./kit-a ./kit-b' acq create shell /proj` | No discovery; skips fresh-create picker | Overrides configured extras for fresh creation; selected refs recorded with sandbox | User explicitly supplies paths/URLs; independent of registry discovery | Resume uses recorded refs; a later environment value does not enroll new kits | Whitespace splitting cannot represent paths with spaces; direct symbolic URLs do not gain registered-source snapshots or hash-change tracking |
 | Explicit command-line refs | `acq create shell --kit "./my kit" --kit KITREF /proj` | No discovery | Repeatable flags; fresh creation records refs; existing-sandbox `run --kit` is invocation-only | User explicitly supplies paths/URLs | Fresh-create refs persist for later heals; direct refs do not gain floating-source update tracking | Quote each ref; explicit CLI kits can affect implicit agent-kit selection; use the picker for ordinary mixins |
 | One-time application | `acq kit apply NAME KITREF` | No discovery | Applies to an existing sandbox; does not add to its saved kit selection | Explicitly supplied kit; existing validation and backend restrictions apply | Not enrolled for future resume or floating-source updates | Cannot add creation-only capabilities; guest effects may persist even though enrollment does not |
-| Legacy owner-prefix allowance | `ACQ_EXTRA_KIT_SOURCES='github.com/acme/'` | Adds no picker entries by itself | Environment-only addition to backend source allowances | Owner-wide compatibility grant, broader than repository registration | Selects no kit and creates no snapshot | Prefer `kit-source add` or `ACQ_KIT_SOURCES` for repository-level trust and discovery |
+| Legacy owner-prefix allowance | `ACQ_EXTRA_KIT_SOURCES='github.com/acme/'` | Adds no picker entries by itself | Environment-only addition to backend source allowances | Owner-wide compatibility grant, broader than repository registration | Selects no kit and creates no snapshot | Prefer `kit source add` or `ACQ_KIT_SOURCES` for repository-level trust and discovery |
 
 **Selection defaults:** `extra_kits` contains supported catalog identities, such
 as `openchamber`, `local/team/demo`, or `source/github.com/acme/kits/demo`.
@@ -965,7 +965,11 @@ destination host in the prompt.
 
 ### Trusted kit sources
 
-**`kit-source add/ls/rm` manages both local collections and remote repositories.**
+**`kit source add/ls/rm` manages both local collections and remote repositories.**
+The old `acq kit-source` spelling remains a silent compatibility alias in Bash
+and Python. Python JSON responses retain `kit-source ...` command identifiers
+only when invoked through that alias; canonical calls report `kit source ...`.
+Help and recovery guidance use the canonical spelling for both invocation forms.
 Use an absolute path or `./relative/path` for a local collection; remote arguments
 use `host/owner/repo` (or a supported clone URL). Quote paths containing spaces.
 `--dir` identifies a directory **inside that remote repository**; it does not
@@ -982,11 +986,11 @@ changes in your local checkout.
 `~/.config/acq/config.yaml`:
 
 ```bash
-acq kit-source add github.com/acme/kits --ref <sha>   # trust a repo at a pinned commit
-acq kit-source ls                                    # sources + the provider kits they publish
-acq kit-source rm github.com/acme/kits
-acq kit-source add /path/to/team-kits
-acq kit-source rm /path/to/team-kits
+acq kit source add github.com/acme/kits --ref <sha>   # trust a repo at a pinned commit
+acq kit source ls                                    # sources + the provider kits they publish
+acq kit source rm github.com/acme/kits
+acq kit source add /path/to/team-kits
+acq kit source rm /path/to/team-kits
 ```
 
 Both source types are stored in the single `kit_sources` field, using typed
@@ -998,7 +1002,7 @@ or existing sandbox records. The default local collection cannot be removed;
 deselect its kits in configure instead.
 
 **Breaking configuration change:** `local_kit_dirs` has been removed. There is no
-migration; register each custom local collection again with `kit-source add PATH`.
+migration; register each custom local collection again with `kit source add PATH`.
 Python's importer rejects the typed Bash registry explicitly; register supported
 remote sources separately through the Python interface when using that implementation.
 
@@ -1007,12 +1011,16 @@ release `acq` was built against, so a fresh install needs no configuration.
 
 #### Source and selection overrides (Bash)
 
-`kit-source add/rm` changes the persistent registry. These environment variables
+`kit source add/rm` changes the persistent registry. These environment variables
 have different jobs and do not replace that registry on disk:
+
+Persistent add/remove operations ignore `ACQ_KIT_SOURCES` for registration lookup
+and backend source reconciliation. An invocation-only source cannot be removed
+from the saved registry unless it was independently registered there.
 
 | Interface | What it controls | Precedence and scope |
 |---|---|---|
-| `acq kit-source add/rm` | Registered local collections and remote repositories | Persistent sources for discovery; registering a source does not select its kits |
+| `acq kit source add/rm` | Registered local collections and remote repositories | Persistent sources for discovery; registering a source does not select its kits |
 | `ACQ_KIT_SOURCES` | Remote discovery and repository trust for one invocation | A nonempty value replaces **all** registered remote sources for that invocation, not only colliding ones. Registered local collections and the default local collection remain available; shipped built-in trust stays pinned |
 | `ACQ_EXTRA_KITS` | Exact extra-kit paths or remote URLs for fresh creation | A nonempty value replaces **all** extras saved by configure, including local and remote selections, and skips the create-time picker. It does not change source registrations |
 | Repeatable `--kit` | Additional explicit kit references | Assembled alongside environment/configured extras; see the [methods matrix](#extra-kit-methods-matrix-bash) for agent-selection and persistence details |
@@ -1029,7 +1037,7 @@ ACQ_KIT_SOURCES='github.com/acme/experimental@~main|.' acq configure
 Entries are whitespace-separated `host/owner/repo[@ref][|dir]` values. Supply a
 full commit hash or explicit `@~branch`/`@~HEAD` floating consent. Ref-less
 environment entries do not automatically resolve and save a pin, unlike
-`kit-source add REPO`. Saving a selection through configure does not persist
+`kit source add REPO`. Saving a selection through configure does not persist
 the environment's source trust; provide it again for later creation or update.
 Excluded saved selections remain available for deselection as unavailable kits.
 
@@ -1072,14 +1080,14 @@ Prefer full commit refs. To deliberately follow the default branch, a named
 branch (including slash names), or a tag, opt in explicitly:
 
 ```bash
-acq kit-source add github.com/acme/kits --allow-unpinned --dir .
-acq kit-source add github.com/acme/kits --ref feature/team --allow-unpinned --dir .
+acq kit source add github.com/acme/kits --allow-unpinned --dir .
+acq kit source add github.com/acme/kits --ref feature/team --allow-unpinned --dir .
 ACQ_KIT_SOURCES='github.com/acme/kits@~feature/team|.' acq configure
 ```
 
 `@~HEAD` follows the repository's default branch. The `~` marker is per-source
 consent, including in `ACQ_KIT_SOURCES`. A ref-less environment entry remains
-unusable. In contrast, `acq kit-source add REPO` without either `--ref` or
+unusable. In contrast, `acq kit source add REPO` without either `--ref` or
 `--allow-unpinned` resolves the current remote default-branch commit and saves its
 full hash. Resolution failure leaves the registry untouched. Only explicit
 `--allow-unpinned` keeps a registration floating. Branch/tag
@@ -1125,7 +1133,7 @@ not persist its source registration. Later creation or update requires that
 source to be supplied again or registered persistently. Existing sandboxes can
 resume using their recorded commits. Python retains its immutable-ref contract;
 these picker and floating-source extensions target Bash. See
-[ADR-0077](../adr/0077-floating-kit-sources-and-picker.md).
+[ADR-0078](../adr/0078-floating-kit-sources-and-picker.md).
 
 **Trust granularity.** Trust is recorded and checked per **repository**
 (`host/owner/repo`): trusting `github.com/acme/trusted` does not authorize
@@ -1143,7 +1151,7 @@ new source can ship kits but cannot redefine what a valid kit is. Because the
 pinned release _is_ the control plane, it stays resolvable even when the registry
 is overridden for a run.
 
-`acq kit-source ls` also **auto-lists** the provider kits each source publishes
+`acq kit source ls` also **auto-lists** the provider kits each source publishes
 (by scanning for `*/provider-input.json`). Discovery is best-effort: an
 unreachable source simply lists nothing.
 
@@ -1157,16 +1165,16 @@ not by the registry: `acq` fetches it as given. Local paths are always used
 verbatim. In short: the registry is the durable-trust boundary, not a sandbox for
 refs you type.
 
-**Removing a source (`kit-source rm`) fails closed.** `acq` first recomputes what
+**Removing a source (`kit source rm`) fails closed.** `acq` first recomputes what
 the backend allowlist should be from the sources that _remain_ (plus any explicit
 `ACQ_EXTRA_KIT_SOURCES`), so removing one repository never revokes an owner prefix
 another trusted repository still needs. If the backend allowlist cannot be read,
 written, or verified (for example `jq` or `sbx` is missing, or `sbx settings set`
 fails), the command exits non-zero, leaves the source registered, and prints the
 exact `sbx settings set kit.allowedSources …` recovery command. Fix the cause (or
-apply the printed command) and re-run `acq kit-source rm`; it is safe to repeat.
+apply the printed command) and re-run `acq kit source rm`; it is safe to repeat.
 
-GitHub ignores letter case in owners and repositories, so `kit-source rm` does
+GitHub ignores letter case in owners and repositories, so `kit source rm` does
 too where trust is concerned. Removing the shipped-default registration is
 supported: it removes optional provider discovery, **not** the immutable
 control-plane trust anchor. Bash persists an empty registry as `kit_sources: none`;
@@ -1175,7 +1183,7 @@ The source no longer appears in discovery listings; a second removal reports
 that it is not registered. The shipped provider candidate, built-in kits,
 validator and schemas remain available at the shipped pin, regardless of registry
 entries, repository case or a colliding source basename. Python still refuses
-`kit-source add` for the control-plane repository; manually deleting only the
+`kit source add` for the control-plane repository; manually deleting only the
 `kit-sources/default-discovery-disabled` file under the host state root restores
 its default discovery registration (there is no CLI re-enable verb).
 See [ADR-0074](../adr/0074-separate-source-registration-from-builtin-trust.md).
@@ -1200,16 +1208,16 @@ without hand-writing a `git+https` ref. Per-run selection is still
 ### Local personal, team, and organization kits
 
 Use this method for an existing local Git checkout or an ordinary directory of
-kits. Register them with `kit-source add PATH`; no `--allow-unpinned` flag is
+kits. Register them with `kit source add PATH`; no `--allow-unpinned` flag is
 needed. Acq reads current filesystem content, including uncommitted edits.
 
 Keep kit repositories where they are and register each collection separately:
 
 ```bash
-acq kit-source add /absolute/path/to/personal-kits
-acq kit-source add /absolute/path/to/org-kits
-acq kit-source add "/absolute/path with spaces/team-kits"
-acq kit-source ls
+acq kit source add /absolute/path/to/personal-kits
+acq kit source add /absolute/path/to/org-kits
+acq kit source add "/absolute/path with spaces/team-kits"
+acq kit source ls
 ```
 
 Each registration preserves the other sources. For a checkout with this layout:
@@ -1223,7 +1231,7 @@ Each registration preserves the other sources. For a checkout with this layout:
 use:
 
 ```bash
-acq kit-source add /path/to/agentic-coding-kits
+acq kit source add /path/to/agentic-coding-kits
 ```
 
 Then run `acq configure` and select `local/agentic-coding-kits/aliases` or
@@ -1238,6 +1246,9 @@ be unique, so an `aliases` kit in each collection has its own toggle. Collection
 and kit names begin with an ASCII letter or digit and otherwise use letters,
 digits, dots, underscores, or hyphens. Paths cannot contain colons or control
 characters. Kit directories may be symlinks.
+Paths containing `..` immediately after a symlink are rejected rather than
+silently registering a different collection. Use the intended target path without
+parent traversal; ordinary symlink collection paths remain supported.
 
 ```text
 personal-kits/
@@ -1273,6 +1284,44 @@ snapshotted, and must remain
 available on the host. See [ADR-0049](../adr/0049-local-kit-configure-toggles.md).
 
 ---
+
+## Inspecting skills within kits (Bash)
+
+Skill inspection is best-effort and read-only: it searches source files for
+`SKILL.md` without running kit installers or skill instructions. A manifest or
+frontmatter is useful evidence, not a prerequisite for inspecting the file.
+
+```bash
+acq kit skills list
+acq kit skills list mine-acq-dev
+acq kit skills show engineering-skills/grill-me
+acq kit skills show engineering-skills/grill-me --sandbox mine-acq-dev
+acq kit skills show engineering-skills/grill-me --sandbox mine-acq-dev --hashes > skill-source.sha256
+```
+
+Use the fully qualified identity printed by `list` when two sources contain the
+same `KIT/SKILL`. `show` reports source/ref, manifest presence, declared file
+destinations when available, supporting resources, and the Markdown text. Hashes
+are SHA-256 of the original inspected bytes (before terminal sanitization).
+`--hashes` prints copyable checksums and relative resource paths only on stdout.
+
+Sandbox identities include a stable digest of the recorded path or remote ref
+so same-named kits from different locations remain distinguishable. Copy the
+qualified identity from the sandbox's own `list` output; `KIT/SKILL` remains a
+shortcut only when unambiguous. These identity digests are not content hashes.
+Filesystem scan failures return an error rather than a successful empty inventory.
+
+Sandbox scope inspects recorded extra/local/CLI kit refs, not today's selection
+defaults. Local files are current mutable contents; remote files are fetched at
+the recorded commit. It neither starts nor heals the sandbox. File presence in
+the guest, harness discovery, and content already loaded into a session remain
+**unverified/unknown**; source hashes must not be mistaken for loaded-skill hashes.
+Built-in skills and skills downloaded by install commands are not inventoried in
+this initial view. Source inspection may fetch remote content into the host cache.
+Skill Markdown display is capped at 256 KiB; hashes cover the full files.
+Duplicate skill basenames within a single parent kit are a known limitation of
+the initial identity scheme. The duplicate-identity and hash-debug/pin/checkout
+follow-ups are tracked in [Known Failure Modes](../KNOWN_FAILURE_MODES.md#tracked-follow-up-duplicate-skill-names-inside-one-parent-kit).
 
 ## Progress output
 

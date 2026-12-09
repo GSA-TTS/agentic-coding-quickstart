@@ -108,7 +108,7 @@ _acq_local_kit_ref() {
     fi
   done
   echo "acq: selected local kit '$1' is unavailable." >&2
-  echo "     Restore it, register its collection with 'acq kit-source add PATH', or deselect it with 'acq configure'." >&2
+  echo "     Restore it, register its collection with 'acq kit source add PATH', or deselect it with 'acq configure'." >&2
   return 1
 }
 

@@ -528,7 +528,9 @@ STUB
   [ -n "$verbs" ] || fail "no dispatch arms found in $ACQ"
   # shellcheck disable=SC1090  # the acq entry point, sourced for its verb table
   ACQ_SOURCE_ONLY=1 . "$ACQ"
-  for verb in $verbs; do
+  while IFS= read -r verb; do
+    # Quoted multiword case labels are one command, not separate words.
+    case "$verb" in "'"*"'") verb="${verb#\'}"; verb="${verb%\'}" ;; esac
     case "$verb" in
       # Exempt on purpose: no acq state, or (doctor) reports instead of refusing;
       # backend and configure are checked by their own arms of the entry check.
@@ -536,7 +538,9 @@ STUB
     esac
     kind=$(_acq_verb_backend_help_kind "$verb")
     [ -n "$kind" ] || fail "dispatch arm '$verb' is not classified by _acq_verb_backend_help_kind, so the user-dirs entry check skips it"
-  done
+  done <<EOF
+$verbs
+EOF
 }
 
 # The host path overrides acq honours from the environment (see
