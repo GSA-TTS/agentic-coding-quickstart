@@ -9,18 +9,21 @@ from pathlib import Path
 
 import pytest
 
-from acq_py import apply_record, migration, msb, secret_revision, state
+from acq_py import apply_record, config, migration, msb, secret_revision, state
 from test_install import _bin_dir, _install_dir, _make_release, _run_installer
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="POSIX recovery engine")
 
 
-def recovery(tmp_path, *args, before=""):
+def recovery(tmp_path, *args, before="", transform=None):
     """Build real recovery; isolate host discovery/keyrings, not cleanup bodies."""
     script = tmp_path / "recovery.command"
-    subprocess.run(["bash", str(ROOT / "scripts/build-uninstaller"), str(script)], check=True)
+    bash = os.environ.get("ACQ_TEST_RECOVERY_BASH", "bash")
+    subprocess.run([bash, str(ROOT / "scripts/build-uninstaller"), str(script)], check=True)
     text = script.read_text()
+    if transform is not None:
+        text = transform(text)
     isolation = """
 id() { if [ "${1:-}" = -u ]; then printf '1000\\n'; else /usr/bin/id "$@"; fi; }
 command() {
@@ -36,7 +39,7 @@ uninstall_secret_tool_available() { return 1; }
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     env = {"HOME": str(home), "PATH": "/usr/bin:/bin"}
-    return subprocess.run(["bash", str(script), *args], env=env, capture_output=True, timeout=30)
+    return subprocess.run([bash, str(script), *args], env=env, capture_output=True, timeout=30)
 
 
 def test_current_binding_writer_allows_preview_and_removal(tmp_path, monkeypatch):
@@ -52,6 +55,28 @@ def test_current_binding_writer_allows_preview_and_removal(tmp_path, monkeypatch
     proc = recovery(tmp_path, "--yes")
     assert proc.returncode == 0, proc.stderr.decode()
     assert not root.exists()
+
+
+@pytest.mark.parametrize("relative", [False, True])
+def test_current_config_writer_symlink_preview_and_removal(tmp_path, monkeypatch, relative):
+    path = tmp_path / "home/.config/acq/config.yaml"
+    target = tmp_path / "home/dotfiles/acq-config"
+    target.parent.mkdir(parents=True)
+    target.write_text("schema: 1\nbackend: sbx\n")
+    path.parent.mkdir(parents=True)
+    path.symlink_to("../../dotfiles/acq-config" if relative else target)
+    monkeypatch.setattr(config, "config_path", lambda: path)
+    monkeypatch.setattr(state, "state_dir", lambda: tmp_path / "home/.local/state/acq")
+    config.write_field("backend", "msb")
+    assert path.is_symlink()
+    assert config.config_schema() == config.CONFIG_SCHEMA
+    before = target.read_bytes(), target.stat().st_mode, target.stat().st_mtime_ns
+    for mode in ("--dry-run", "--yes"):
+        proc = recovery(tmp_path, mode, before="uninstall_python_available() { return 1; }")
+        assert proc.returncode == 0, proc.stderr.decode()
+        assert (target.read_bytes(), target.stat().st_mode, target.stat().st_mtime_ns) == before
+        assert path.is_symlink() == (mode == "--dry-run")
+    assert not os.path.lexists(path)
 
 
 @pytest.mark.parametrize("case", ["valid", "future", "no-parser"])

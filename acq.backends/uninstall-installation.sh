@@ -122,7 +122,70 @@ uninstall_manifest_drop() {
   mv -f -- "$tmp" "$uninstall_install/.acq-v1-install" || return 1
 }
 
-# JSON records need a parser, not shell pattern matching. Use an existing local
+# The flat config marker needs no Python or YAML parser. Like config_schema,
+# check every top-level marker, tolerate supported duplicates, and ignore BOM/
+# indented keys. Recovery adds a 1 MiB safety bound; the reader has no size cap.
+uninstall_config_target() {
+  local file="$1" target remaining part walk="" root
+  uninstall_validate_root "${file%/*}" acq || return 1
+  # Preserve target newlines instead of letting command substitution strip them.
+  target=$(readlink "$file" && printf '.') || return 1
+  target="${target%.}"; target="${target%$'\n'}"
+  case "$target" in ''|*$'\n'*|*$'\r'*|*'//'*) return 1 ;; esac
+  case "$target" in /*) ;; *) target="${file%/*}/$target" ;; esac
+  # Reject symlinks even in components later cancelled by '..': lexical
+  # normalization must not change which actual file the link denotes.
+  remaining="${target#/}"
+  while [ -n "$remaining" ]; do
+    part="${remaining%%/*}"
+    walk="$walk/$part"
+    [ ! -L "$walk" ] || return 1
+    [ "$remaining" != "$part" ] || break
+    remaining="${remaining#*/}"
+  done
+  [ -f "$target" ] || return 1
+  # Lexically resolve a single link's relative target. Validation below rejects
+  # symlink ancestors, another final link, ownership changes and escapes HOME.
+  target=$(printf '%s\n' "$target" | LC_ALL=C awk -F/ '{
+    n=0; for(i=1;i<=NF;i++) { if($i=="" || $i==".") continue;
+      if($i=="..") { if(!n) exit 1; n-- } else a[++n]=$i }
+    for(i=1;i<=n;i++) printf "/%s",a[i]; printf "\n"
+  }') || return 1
+  uninstall_validate_root "$target" "${target##*/}" || return 1
+  # A target inside another cleanup root cannot be promised preservation.
+  for root in "$uninstall_data" "$uninstall_state" "$uninstall_config" "$uninstall_cache" "$uninstall_clone" "$uninstall_msb_home" "$uninstall_preview_root"; do
+    case "$target" in "$root"|"$root"/*) return 1 ;; esac
+  done
+  printf '%s\n' "$target"
+}
+
+uninstall_config_marker() {
+  local file="$1" size
+  if [ -L "$file" ]; then
+    file=$(uninstall_config_target "$file") || return 1
+  else
+    uninstall_validate_root "$file" config.yaml || return 1
+  fi
+  [ -f "$file" ] && [ -r "$file" ] || return 1
+  size=$(LC_ALL=C wc -c < "$file") || return 1
+  [ "$size" -le 1048576 ] || return 1
+  LC_ALL=C awk '
+    /^schema[ \t\r\013\014]*:/ {
+      line=$0
+      # Python str regex \s includes these UTF-8 Unicode whitespace sequences
+      # and ASCII file/group/record/unit separators, unlike C-locale awk space.
+      gsub(/\302\205|\302\240|\341\232\200|\342\200[\200-\212]|\342\200\250|\342\200\251|\342\200\257|\342\201\237|\343\200\200|[\034-\037]/," ",line)
+      if(line !~ /^schema[ \t]*:[ \t\r\013\014]*[0-9]+[ \t\r\013\014]*(#.*)?$/) exit 1
+      sub(/^schema[ \t]*:[ \t\r\013\014]*/,"",line)
+      sub(/[^0-9].*$/,"",line)
+      if(length(line)>4300) exit 1
+      sub(/^0*/,"",line)
+      if(line!="1") exit 1
+    }
+  ' "$file" || return 1
+}
+
+# Versioned JSON records need a parser, not shell pattern matching. Use an existing local
 # interpreter before any deletion, never acquire a runtime or migrate state.
 uninstall_migrated_state() (
   local file python="" candidate
@@ -134,8 +197,15 @@ uninstall_migrated_state() (
     "$uninstall_state/provider-credentials"/*.json "$uninstall_state/github-scope"/*/*.json \
     "$uninstall_state/msb-secret-bindings"/*.json "$uninstall_state/kit-sources"/*.json \
     "$uninstall_state/provenance"/*/*.json "$uninstall_state/kit-consent"/*/*.json \
-    "$uninstall_state/kit-applied"/*/*.json "$uninstall_state/secret-rev"/*.json "$uninstall_state/generation"; do
-    [ -e "$file" ] || continue
+    "$uninstall_state/kit-applied"/*/*.json "$uninstall_state/secret-rev"/*.json "$uninstall_state/generation" \
+    "${uninstall_secrets:-$HOME/.local/share/acq/secrets}/.acq-authority-file.json" \
+    "${uninstall_meta:-$HOME/.local/share/acq/secret-meta}/.acq-authority-metadata.json" \
+    "${uninstall_config:-$HOME/.config/acq}/config.yaml"; do
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    if [ "$file" = "${uninstall_config:-$HOME/.config/acq}/config.yaml" ]; then
+      uninstall_config_marker "$file" || { uninstall_error "Unknown or invalid flat config marker: $file"; return 1; }
+      continue
+    fi
     uninstall_validate_root "$file" "${file##*/}" || return 1
     # System parsers are independent of the user-writable installation being
     # removed. Never execute its private runtime during destructive inventory.
@@ -152,6 +222,7 @@ uninstall_migrated_state() (
     "$python" -I - "$file" "$uninstall_state" <<'PY' || { uninstall_error "Unknown or invalid migrated state: $file"; return 1; }
 import hashlib, json, re, sys
 from pathlib import Path
+path = Path(sys.argv[1])
 def unique(pairs):
     doc = {}
     for key, value in pairs:
@@ -161,7 +232,6 @@ def unique(pairs):
     return doc
 with open(sys.argv[1], encoding="utf-8") as stream:
     record = json.load(stream, object_pairs_hook=unique)
-path = Path(sys.argv[1])
 schemas = (1, 2) if path.parent.name == "msb-secret-bindings" else (1,)
 revision = path.parent.name == "secret-rev"
 legacy_revision = revision and isinstance(record, dict) and set(record) == {"committed", "pending"}
@@ -181,6 +251,12 @@ def authority_ok(a):
     return a is None or (isinstance(a, dict) and set(a) == {"kind", "id", "location"}
         and a["kind"] in ("file", "dpapi", "metadata", "provider-pin")
         and matches(r"a:[0-9a-f]{32}", a["id"]) and matches(r"[0-9a-f]{64}", a["location"]))
+if path.name in (".acq-authority-file.json", ".acq-authority-metadata.json"):
+    # Mirror secret_revision.authority's compatibility checks. A valid marker
+    # with a different kind/location is stale, not malformed, and may be removed.
+    if set(record) != {"schema", "authority"} or record["authority"] is None or not authority_ok(record["authority"]):
+        sys.exit(1)
+    sys.exit(0)
 def env_ok(value):
     forbidden = ("PATH IFS ENV HOME SHELLOPTS BASHOPTS PS4 CDPATH TMPDIR TMP TEMP SHELL USER LOGNAME "
         "LANG LANGUAGE COMSPEC SYSTEMROOT WINDIR PATHEXT USERPROFILE HOMEDRIVE HOMEPATH "

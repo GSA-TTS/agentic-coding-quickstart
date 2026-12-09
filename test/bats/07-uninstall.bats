@@ -457,6 +457,60 @@ STUB
   [ "$status" = 1 ]
 }
 
+@test "config and credential authority future schemas refuse both modes before removal" {
+  local relative mode
+  for relative in .config/acq/config.yaml .local/share/acq/secrets/.acq-authority-file.json \
+    .local/share/acq/secret-meta/.acq-authority-metadata.json; do
+    mkdir -p "$(dirname "$HOME/$relative")"
+    case "$relative" in
+      *.yaml) printf 'schema: 999\n' > "$HOME/$relative" ;;
+      *) printf '{"schema":999,"authority":null}\n' > "$HOME/$relative" ;;
+    esac
+    for mode in --dry-run --yes; do
+      run uninstall_main "$mode"
+      [ "$status" = 1 ]
+      [ -f "$HOME/$relative" ]
+      [[ "$output" != *'ACQ and Microsandbox have been removed.'* ]]
+    done
+    rm -f "$HOME/$relative"
+  done
+}
+
+@test "authority markers preserve state when system parsers are unavailable" {
+  local relative mode
+  uninstall_python_available() { return 1; }
+  for relative in .local/share/acq/secrets/.acq-authority-file.json \
+    .local/share/acq/secret-meta/.acq-authority-metadata.json; do
+    mkdir -p "$(dirname "$HOME/$relative")"
+    case "$relative" in
+      *.yaml) printf 'schema: 1\n' > "$HOME/$relative" ;;
+      *) printf '{"schema":1,"authority":{"kind":"file","id":"a:%032d","location":"%064d"}}\n' 0 0 > "$HOME/$relative" ;;
+    esac
+    for mode in --dry-run --yes; do
+      run uninstall_main "$mode"
+      [ "$status" = 1 ]
+      [[ "$output" == *'working system Python 3 parser'* ]]
+      [ -f "$HOME/$relative" ]
+    done
+    rm -f "$HOME/$relative"
+  done
+}
+
+@test "legacy and current flat config need no Python for preview or removal" {
+  local raw
+  uninstall_python_available() { return 1; }
+  for raw in 'backend: msb' 'schema: 1'; do
+    mkdir -p "$HOME/.config/acq"
+    printf '%s\n' "$raw" > "$HOME/.config/acq/config.yaml"
+    run uninstall_main --dry-run
+    [ "$status" = 0 ]
+    [ -f "$HOME/.config/acq/config.yaml" ]
+    run uninstall_main --yes
+    [ "$status" = 0 ]
+    [ ! -e "$HOME/.config/acq/config.yaml" ]
+  done
+}
+
 @test "Linux credential preflight fails before sandbox stop" {
   stub_msb
   mkdir -p "$HOME/.local/share/acq"

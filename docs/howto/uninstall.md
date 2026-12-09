@@ -3,7 +3,7 @@ title: "Remove ACQ and Microsandbox"
 description: "Guided local removal, standalone Mac recovery, and verification."
 status: canonical
 tier: 2
-last_updated: 2026-12-07
+last_updated: 2026-12-09
 related_files: ["../../acq", "../../acq.backends/uninstall.sh", "../adr/0042-guided-acq-msb-uninstall.md"]
 ---
 
@@ -83,6 +83,16 @@ state, an existing system Python parser must validate schema versions;
 if none works, the wizard stops before deleting files. It never installs a
 parser or migrates state during removal.
 
+`config.yaml` is a flat line-based format, not general YAML. Its schema marker
+is checked in shell, without Python: schema-less legacy files and supported
+duplicate markers pass; every malformed or unsupported top-level marker stops
+removal. Recovery limits this file to 1 MiB (the ordinary reader has no size cap).
+Only the final `config.yaml` component may be a dotfiles-managed symlink: recovery
+resolves one level, requires a readable, user-owned regular target below HOME
+with no symlink ancestors, outside all cleanup roots, and applies the same marker check. Cleanup unlinks
+the standard-path link, never modifies or removes its external target. Dangling
+links, link chains and other symlinked locations still require manual review.
+
 State preflight recognizes binding schemas 1 and 2 separately from schema-1
 sandbox/kit records. Generation checkpoints are checked for duplicate fields,
 supported generations and valid Bash-import history. Credential-revision records
@@ -123,9 +133,9 @@ prerelease, and build-suffixed versions stop before opening the catalog, even fo
   cleanup for manual review; symbolic tracking refs never delete local branches.
 
 On Linux, indexed credentials require Secret Service cleanup even if an older
-file fallback remains. Metadata-only file fallbacks do not require Secret
-Service. A no-match deletion succeeds only after a successful empty search;
-errors or surviving items preserve credential records for retry. Preview only
+file fallback remains. Metadata-only file fallback records also require Secret
+Service tool availability. A no-match deletion succeeds only after a successful
+empty search; errors or surviving items preserve credential records for retry. Preview only
 validates these records and tool availability; it does not delete credentials.
 
 Custom locations are detected but **not recursively deleted**. A custom path
