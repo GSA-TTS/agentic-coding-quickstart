@@ -58,6 +58,7 @@ REQUIRED = {
     "test/vendor", ".gitmodules", "test/vectors", "test/fixtures",
     ".gitattributes", ".github/CODEOWNERS",
     ".github/workflows/release.yml", ".github/workflows/tier3-release-gate.yml",
+    ".github/workflows/qualification-currency.yml",
     ".github/workflows/python-quality.yml", ".github/workflows/python-vectors.yml",
     ".github/workflows/pre-commit.yml", ".github/workflows/bash32-compat.yml",
     ".github/workflows/macos.yml",

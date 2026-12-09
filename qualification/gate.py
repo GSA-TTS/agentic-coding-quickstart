@@ -1,4 +1,4 @@
-"""The inactive Tier-3 release-gate foundation and ledger recorder (ADR-0040).
+"""The Tier-3 evidence evaluator and ledger recorder (ADR-0040, ADR-0062).
 
 ``python -m qualification.gate check`` decides, from the committed ledger alone,
 whether every claimed cell holds a current green transcript, so a release can be
@@ -34,13 +34,9 @@ entry, or the accepted version, below the imported version floors blocks its cel
 evaluates (otherwise the cell is blocked), so record a run at a commit that is on
 ``main`` (a squash-merged branch commit is not).
 
-The rules this module applies (the claimed cells, the Tier-3 surface and its
-carve-outs, the entry checks) live in this package, so they must not come from the
-change under test. A future Tier-3 workflow must run this package from the base
-branch against the PR's ledger and history, following BOOTSTRAP.md's trusted
-startup contract. No release qualification workflow is activated here. With that
-integration, a PR cannot loosen its own rules; loosening them takes a separately
-reviewed change to the base evaluator.
+Rules live in this package. Candidate-owned evaluation can pass after the
+candidate weakens its own rules or ledger; success is not independent publication
+authorization. ADR-0062 defines the workflow trust and publication policy.
 """
 
 from __future__ import annotations

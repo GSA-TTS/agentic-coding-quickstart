@@ -3,7 +3,7 @@ title: "M1 assembly review and decision boundaries"
 description: "Fixed-input audit, proposed ADR mapping and outstanding acceptance work for the opt-in candidate"
 status: draft
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-08"
 related_files: ["docs/adr/README.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
 ---
 
@@ -102,6 +102,11 @@ or release configuration as part of this documentation delivery.
 
 ## Actual Tier-3 failure and administrator decision
 
+Historical snapshot: the observations and held decisions below predate the
+release-readiness policy in [ADR-0062](adr/0062-live-cross-platform-qualification-matrix-and-transcript.md).
+The PR-wide Tier-3 workflow and its required-check proposal are retired; recorded
+failures remain evidence, not current CI claims.
+
 Hosted Tier-3 run `46369213129` at the Python input evaluated base-branch rules
 successfully and failed with **0 qualified, 2 waived, 5 blocked**. Its Linux
 x86_64 MSB entry points at `c0b17a1c0052`, where the hosted gate could not find
@@ -183,11 +188,13 @@ not installing a dependency. Existing optional Python signing scaffold stays
 inactive; the stable workflow does not call it. Python fixture `rc.0` identity
 is not promoted to publishable `5.0.0-rc.N` input.
 
-**Held decisions remain:** strict manual preview publisher/source/version/bytes
-contract, publication/signing activation, administrator Tier-3 required-check
-policy, ADR numbering/status transition and evidence-ledger custody. The
-unchanged Python Tier-3 failure remains visible. No unrelated branches, default
-flip, main merge, push or PR mutations are included.
+**Historical held decisions (2026-12-03) remain recorded:** strict manual preview
+publisher/source/version/bytes contract, publication/signing activation,
+administrator Tier-3 required-check policy, ADR numbering/status transition and
+evidence-ledger custody. This historical marker preserves the recorded review
+state; it does not describe a current required-check configuration. The unchanged
+Python Tier-3 failure remains visible. No unrelated branches, default flip, main
+merge, push or PR mutations are included.
 
 Independent release review identified historical breaking commit
 `91fc86c8` as a possible source of a major release-please proposal. The stable

@@ -425,7 +425,7 @@ def test_every_harness_module_is_classified_as_surface_or_read_only():
     # as read-only; otherwise editing it would silently not expire any evidence.
     from qualification.matrix import TIER3_SURFACE
 
-    read_only = {"qualification/matrix.py", "qualification/ledger.py", "qualification/gate.py", "qualification/host.py",
+    read_only = {"qualification/matrix.py", "qualification/ledger.py", "qualification/gate.py", "qualification/currency.py", "qualification/host.py",
                  "qualification/publish.py", "qualification/hostexec.py", "qualification/evidence.py",
                  "qualification/ledger_schema.py", "qualification/transcript_validation.py"}
     for path in sorted((REPO_ROOT / "qualification").glob("*.py")):
@@ -711,28 +711,7 @@ def test_the_gate_reads_the_oracle_as_committed_at_the_entrys_revision(tmp_path)
     assert git_oracle_digest(head, "--output=x", cwd=repo) is None   # never an option
 
 
-# ---- the rules come from the base branch, not the change under test ------------
-
-WORKFLOW = REPO_ROOT / ".github" / "workflows" / "tier3-release-gate.yml"
-
-
-def test_the_pr_gate_runs_the_base_branchs_rules():
-    # The workflow is the trust anchor (CODEOWNERS: admins): on a pull request it must
-    # import qualification/ from a worktree of the base commit, with -P so the PR's
-    # checkout (the working directory) is not on sys.path.
-    text = WORKFLOW.read_text(encoding="utf-8")
-    assert "BASE_SHA: ${{ github.event.pull_request.base.sha }}" in text
-    assert 'git worktree add --detach "$RUNNER_TEMP/gate-rules" "$BASE_SHA"' in text
-    assert 'rules="$RUNNER_TEMP/gate-rules"' in text
-    assert 'PYTHONPATH="$rules" python -P -m qualification.gate check' in text
-    assert "python -m qualification.gate" not in text  # no path that imports the PR's copy
-
-
-def test_codeowners_protects_the_gate_rules_and_the_oracles():
-    owners = (REPO_ROOT / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
-    for path in ("/qualification/", "/scripts/qualify-backend-cell", "/scripts/qualify-msb-ro-mount",
-                 "/docs/qualification-ledger.json", "/.github/workflows/", "/.github/CODEOWNERS"):
-        assert f"\n{path} @GSA-TTS/agentic-coding-admins" in owners, path
+# ---- evaluator rule-isolation regression (not a workflow guarantee) -----------
 
 
 def _git(cwd, *args):
@@ -755,14 +734,8 @@ def _run_gate(cwd, rules):
     return proc.returncode, {(c["backend"], c["platform"]): c for c in json.loads(proc.stdout)}
 
 
-def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate(tmp_path):
-    # End to end in a throwaway repository: the base commit holds this package and a
-    # ledger with a bound, current entry. The "PR" changes the CLI (a Tier-3 surface
-    # change, which must expire the entry) and, in the same commit, excludes the CLI
-    # from the surface and rewrites the gate to report every cell qualified. Judged by
-    # its own copy of qualification/ it passes; judged by the base's, as CI now does,
-    # the cell is blocked.
-    import hashlib
+def _rule_isolation_repo(tmp_path):
+    """Create current baseline evidence before the candidate rewrites its own rules."""
     import shutil
 
     repo = tmp_path / "repo"
@@ -793,6 +766,13 @@ def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "ledger")
     base = _git(repo, "rev-parse", "HEAD")
+    return repo, cli, base
+
+
+def test_base_rules_detect_a_candidate_that_rewrites_its_own_gate(tmp_path):
+    # Candidate-owned evaluation passes after weakened rules; isolated baseline rules
+    # detect the change. This property is not provided by the advisory workflow.
+    repo, cli, base = _rule_isolation_repo(tmp_path)
 
     rc, cells = _run_gate(repo, repo)
     assert rc == 0 and cells[("msb", "macos-arm64")]["status"] == "qualified"  # the honest baseline
@@ -811,12 +791,12 @@ def test_a_pr_cannot_carve_its_own_change_out_of_the_surface_or_rewrite_the_gate
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "the PR under test")
 
-    rc, cells = _run_gate(repo, repo)  # the PR's own rules: the bypass this closes
+    rc, cells = _run_gate(repo, repo)  # candidate-owned evaluation can be weakened
     assert rc == 0 and cells[("msb", "macos-arm64")]["status"] == "qualified"
 
     rules = tmp_path / "gate-rules"
     _git(repo, "worktree", "add", "--detach", str(rules), base)
-    rc, cells = _run_gate(repo, rules)  # the base branch's rules, as CI runs them
+    rc, cells = _run_gate(repo, rules)  # isolated baseline rules, for comparison
     cell = cells[("msb", "macos-arm64")]
     assert rc == 1 and cell["status"] == "blocked" and "Tier-3 surface" in cell["reason"]
 

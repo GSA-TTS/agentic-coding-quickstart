@@ -4,22 +4,27 @@ description: "Trust boundaries, transcript consistency, offline checks, and the 
 status: proposed
 tier: 2
 date: 2026-11-16
-last_updated: "2026-11-16"
+last_updated: "2026-12-07"
 category: development-process
 ---
 
 # ADR-0040: Qualification evaluator introduction
 
+> **Supersession note (2026-12-07):** [ADR-0062](0062-live-cross-platform-qualification-matrix-and-transcript.md)
+> supersedes the integration contract below. That contract is retained as historical
+> rationale for this evaluator introduction, not as the active publication control.
+
 ## Context and Problem Statement
 
-The Python CLI integration needs an evaluator already reviewed on the base
-branch, so a candidate cannot relax its own qualification rules. At the separate
-evaluator introduction, the broader qualification decision was absent from that
-scoped checkout. The integrated checkout now includes
+This proposed record's original rationale was that the Python CLI integration
+needed an evaluator already reviewed on the base branch, so a candidate could
+not relax its own qualification rules. At the separate evaluator introduction,
+the broader qualification decision was absent from that scoped checkout. The
+integrated checkout now includes
 [ADR-0062](0062-live-cross-platform-qualification-matrix-and-transcript.md).
-This record governs the evaluator foundation; its historical absence statement
-does not describe the integrated tree, and inclusion does not adopt or activate
-the broader integration. Import provenance is in
+This record governs the evaluator foundation; its historical rationale does not
+describe the integrated tree, and inclusion does not adopt or activate the
+broader integration. Import provenance is in
 [BOOTSTRAP.md](../../qualification/BOOTSTRAP.md).
 
 ## Decision
@@ -51,7 +56,7 @@ visible verifying transcript per new entry. New timestamps or revisions require
 new evidence, not relabeling old hashes. Waiver/accepted-version changes still
 need human review; this evidence check does not authenticate their approval.
 
-## Trust and base policy
+## Retired historical integration contract
 
 A future activation must run a clean, exact base-branch evaluator and its
 resolver against candidate data/history only, with trusted Python and Git,
@@ -59,8 +64,8 @@ resolver against candidate data/history only, with trusted Python and Git,
 replacement refs disabled, complete history and verified candidate HEAD.
 Candidate code must not execute in that evaluator job; report paths must be
 fresh trusted temporary paths. See the
-[evaluation contract](../../qualification/BOOTSTRAP.md#evaluation-contract).
-This is a required future integration contract, not a claim that a Tier-3
+[historical base-branch evaluation contract](../../qualification/BOOTSTRAP.md#historical-base-branch-evaluation-contract).
+This is a retired historical integration contract, not a claim that a Tier-3
 workflow currently enforces it. Evaluator changes require separate administrator
 review before later candidates can use those rules. CODEOWNERS review remains
 the authenticity control for self-reported evidence and waivers.
