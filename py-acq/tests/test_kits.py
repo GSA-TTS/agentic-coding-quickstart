@@ -107,6 +107,36 @@ def test_kit_source_add_requires_full_ref(monkeypatch, tmp_path, capsys):
     assert doc["error"]["code"] == "kit_ref_not_pinned"
 
 
+@pytest.mark.parametrize("emit_json", [False, True])
+@pytest.mark.parametrize("failure", [None, "input", "directories"])
+def test_kit_ls_matches_list(monkeypatch, tmp_path, capsys, emit_json, failure):
+    _env(monkeypatch, tmp_path)
+    if failure == "input":
+        monkeypatch.setenv("ACQ_EXTRA_KITS", "git+https://example.test/kits.git#ref=main&dir=k&invalid=field")
+    elif failure == "directories":
+        monkeypatch.setenv("ACQ_STATE_DIR", "relative-state")
+    results = []
+    for spelling in ("list", "ls"):
+        rc = cli.main(["kit", spelling, *(["--json"] if emit_json else [])])
+        captured = capsys.readouterr()
+        results.append((rc, captured.out, captured.err))
+        assert rc == (1 if failure else 0)
+        if emit_json:
+            assert json.loads(captured.out)["command"] == "kit list"
+    assert results[0] == results[1]
+
+
+@pytest.mark.parametrize("args", [["ls"], ["add", TEAM_REPO], ["invalid"]])
+def test_legacy_source_warning_preserves_json_stdout(monkeypatch, tmp_path, capsys, args):
+    _env(monkeypatch, tmp_path)
+    warning = "acq: warning: 'kit-source' is deprecated; use 'acq kit source' instead.\n"
+    for prefix in (["kit-source"], ["kit", "source"]):
+        cli.main([*prefix, *args, "--json"])
+        captured = capsys.readouterr()
+        json.loads(captured.out)  # the entire stdout is exactly one JSON document
+        assert captured.err == (warning if prefix == ["kit-source"] else "")
+
+
 def test_nested_sources_and_legacy_alias_keep_json_identity(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     for args, label in ((["kit", "source"], "kit source"), (["kit-source"], "kit-source")):
@@ -118,6 +148,72 @@ def test_nested_sources_and_legacy_alias_keep_json_identity(monkeypatch, tmp_pat
         assert rc == 0 and doc["command"] == f"{label} rm"
         rc, doc = _invoke(capsys, *args, "add", TEAM_REPO, "--json")
         assert rc == 2 and doc["command"] == f"{label} add"
+
+
+@pytest.mark.parametrize("prefix,label", [(["kit", "source"], "kit source ls"),
+                                        (["kit-source"], "kit-source ls")])
+def test_source_list_alias_retains_json_contract(monkeypatch, tmp_path, capsys, prefix, label):
+    _env(monkeypatch, tmp_path)
+    results = [_invoke(capsys, *prefix, spelling, "--json") for spelling in ("ls", "list")]
+    assert results[0] == results[1]
+    assert results[0][0] == 0 and results[0][1]["command"] == label
+    for spelling in ("ls", "list"):
+        rc, doc = _invoke(capsys, *prefix, spelling, "unexpected", "--json")
+        assert rc == 2 and doc["error"]["code"] == "usage"
+
+
+def test_remote_catalog_read_failure_is_not_an_empty_source(monkeypatch, tmp_path, capsys):
+    from acq_py import kit_fetch
+
+    _env(monkeypatch, tmp_path)
+    kits.set_source(TEAM_REPO, FULL_REF, ".")
+
+    class UnreadableTree:
+        def iterdir(self):
+            raise PermissionError("unreadable collection")
+
+    monkeypatch.setattr(kit_fetch, "fetch", lambda ref, backend: UnreadableTree())
+    rc, doc = _invoke(capsys, "kit", "ls", "--json")
+    assert rc == 0
+    source = doc["data"]["remote_sources"][0]
+    assert source["discovery_status"] == "unreachable"
+    assert source["error"]["code"] == "failure"
+    assert source["kits"] == []
+
+
+def test_remote_catalog_provider_empty_and_unavailable(monkeypatch, tmp_path, capsys):
+    from acq_py import errors, kit_fetch
+
+    _env(monkeypatch, tmp_path)
+    kits.set_source(TEAM_REPO, FULL_REF, ".")
+    root = tmp_path / "catalog"
+    root.mkdir()
+    monkeypatch.setattr(kit_fetch, "fetch", lambda ref, backend: root)
+    rc, doc = _invoke(capsys, "kit", "ls", "--json")
+    assert rc == 0
+    assert doc["data"]["remote_sources"][0]["kits"] == []
+    assert doc["data"]["remote_sources"][0]["discovery_status"] == "reachable"
+    provider = root / "team-provider"
+    provider.mkdir()
+    (provider / "spec.yaml").write_text('kind: mixin\n')
+    (provider / "provider-input.json").write_text('{}')
+    rc, doc = _invoke(capsys, "kit", "ls", "--json")
+    assert rc == 0
+    assert doc["data"]["remote_sources"][0]["kits"] == [
+        {"id": f"source/{TEAM_REPO}/team-provider", "name": "team-provider", "provider": True}]
+    assert cli.main(["kit", "list"]) == 0
+    assert f"source/{TEAM_REPO}/team-provider (provider)" in capsys.readouterr().out
+
+    def unavailable(ref, backend):
+        raise kit_fetch.KitFetchError(errors.FAILURE, "source unavailable", "check connectivity")
+
+    monkeypatch.setattr(kit_fetch, "fetch", unavailable)
+    rc, doc = _invoke(capsys, "kit", "ls", "--json")
+    assert rc == 0
+    source = doc["data"]["remote_sources"][0]
+    assert source["discovery_status"] == "unreachable"
+    assert source["error"]["message"] == "source unavailable"
+    assert source["kits"] == []
 
 
 def test_kit_source_add_full_ref_persists_and_lists(monkeypatch, tmp_path, capsys):

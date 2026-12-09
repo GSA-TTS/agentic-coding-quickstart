@@ -25,7 +25,7 @@
       },
       "normalize": []
     },
-    "stderr": {"mode": "exact", "value": "", "normalize": []}
+    "stderr": {"mode": "exact", "value": "acq: warning: 'kit-source' is deprecated; use 'acq kit source' instead.\n", "normalize": []}
   },
   "isolation": {
     "offline": true,

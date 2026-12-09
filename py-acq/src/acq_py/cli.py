@@ -392,7 +392,8 @@ def build_parser() -> _Parser:
 
     kit_parser = sub.add_parser("kit", help="inspect kits and the trusted-source registry")
     kit_sub = kit_parser.add_subparsers(dest="kit_command", metavar="SUBCOMMAND")
-    kit_sub.add_parser("list", help="show the pinned kit bundle and effective sets")
+    kit_list = kit_sub.add_parser("list", aliases=["ls"], help="show effective kits and registered remote kits")
+    kit_list.set_defaults(kit_command="list")
     kit_validate_p = kit_sub.add_parser("validate", help="validate a neutral hybrid/v1 kit")
     kit_validate_p.add_argument("path", help="kit directory or spec.yaml")
     kit_apply_p = kit_sub.add_parser("apply", help="apply a kit to an existing sandbox")
@@ -410,7 +411,8 @@ def build_parser() -> _Parser:
     kit_source_add.add_argument("repo", help="host/owner/repo (clone URL or git+https ref is normalized)")
     kit_source_add.add_argument("--ref", dest="ref", default=None, help="full immutable commit SHA (required)")
     kit_source_add.add_argument("--dir", dest="dir", default=None, help="kits subdirectory (default: the neutral acq-kits path)")
-    kit_source_sub.add_parser("ls", help="trusted sources + the provider kits they publish")
+    kit_source_list = kit_source_sub.add_parser("ls", aliases=["list"], help="trusted sources + the provider kits they publish")
+    kit_source_list.set_defaults(kit_source_command="ls")
     kit_source_rm = kit_source_sub.add_parser("rm", help="stop trusting a kit repository")
     kit_source_rm.add_argument("repo", help="host/owner/repo")
 
@@ -973,6 +975,8 @@ def _main(argv: list[str] | None) -> int:
     # Retain invocation-local output spelling, including error envelopes.
     _, positional = _scan_globals(args)
     _, legacy = legacy_kit_source.normalize(positional)
+    if legacy:
+        print("acq: warning: 'kit-source' is deprecated; use 'acq kit source' instead.", file=sys.stderr)
     token = legacy_kit_source.legacy_output.set(legacy)
     try:
         return _main_canonical(args)

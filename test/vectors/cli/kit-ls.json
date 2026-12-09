@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "cli/kit-ls",
+  "oracle": "ADR-0078: kit ls is a non-deprecated alias with canonical kit list JSON identity and effective sets",
+  "tier": 1,
+  "backend": null,
+  "platform": "any",
+  "invoke": {
+    "argv": ["{acq}", "kit", "ls", "--json"],
+    "env": {"ACQ_EXTRA_KITS": "./local-kit"},
+    "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "ACQ_PROVIDER_KITS"],
+    "stdin": "",
+    "timeout_ms": 5000
+  },
+  "expect": {
+    "exit": 0,
+    "stdout": {
+      "mode": "json",
+      "value": {
+        "schema_version": 1,
+        "command": "kit list",
+        "data": {
+          "built_in": ["zscaler-ca-certificate", "agentic-coding-playbook", "git-ssh-sign"],
+          "provider": ["usai-provider"],
+          "extra": ["./local-kit"],
+          "remote_sources": []
+        }
+      },
+      "normalize": []
+    },
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
+  },
+  "isolation": {
+    "offline": true,
+    "ssh_stubs": false,
+    "redirect": ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+  }
+}

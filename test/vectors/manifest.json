@@ -18,6 +18,10 @@
   ],
   "rows": [
     {
+      "contract": "ADR-0078 command spelling: kit ls shares kit list output; kit-source warns on stderr while canonical kit source stays quiet",
+      "vectors": ["cli/kit-ls", "cli/kit-source-canonical-add", "cli/kit-source-add", "cli/kit-source-add-nonpinned", "cli/kit-list-remote-unreachable"]
+    },
+    {
       "contract": "ADR-0056 §1 exit codes 0 (success) and 2 (usage)",
       "vectors": ["cli/version-json", "cli/version-human", "cli/usage-error", "cli/usage-error-human"]
     },

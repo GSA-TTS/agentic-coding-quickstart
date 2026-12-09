@@ -682,10 +682,27 @@ Kits are authored once in the neutral `hybrid/v1` vocabulary and translated to
 the active backend automatically. Inspect and manage them with:
 
 ```bash
-./acq kit list                    # show the pinned kits + patterns ref
+./acq kit list                    # show effective kits and registered remote kits
+./acq kit ls                      # identical shorthand for kit list
 ./acq kit validate ./my-kit/      # validate a neutral kit dir or spec.yaml
 ./acq kit apply my-sandbox KITREF # apply a kit to an existing sandbox
 ```
+
+`kit ls` and `kit list` share output and exit status. Python's `--json` form
+reports the canonical `"command": "kit list"` for either spelling. After the
+effective kit sets, **Available remote kits** lists kits discovered from registered
+remote sources, including provider kits, with source-qualified identities and the
+source's ref and collection directory. Availability does not mean selection or
+installation. The shipped control-plane bundle stays in the pinned-kit section.
+
+Discovery can fetch repositories into the existing kit cache, but executes no kit
+commands and requires no installed backend. Unavailable sources are reported
+explicitly; a successfully inspected empty collection reports no kits discovered.
+Python adds `data.remote_sources`, an array of repository/ref/directory records
+with `discovery_status` (`reachable` or `unreachable`), `kits` (`id`, `name`,
+`provider`) and an `error` on unavailable
+sources. Existing JSON fields keep their meanings. Python retains its pinned-ref
+policy and uses its default MSB kit cache for this backend-independent query.
 
 ### Keeping existing sandboxes current
 
@@ -966,8 +983,14 @@ destination host in the prompt.
 ### Trusted kit sources
 
 **`kit source add/ls/rm` manages both local collections and remote repositories.**
-The old `acq kit-source` spelling remains a silent compatibility alias in Bash
-and Python. Python JSON responses retain `kit-source ...` command identifiers
+`kit source list` is an equivalent alias for `kit source ls`; Python JSON keeps
+the canonical `kit source ls` command identifier. Bash's `kit skills ls` likewise
+aliases `kit skills list`. List commands reject extra operands rather than ignore
+them (skill listing accepts its documented optional sandbox).
+The old `acq kit-source` spelling is deprecated in Bash and Python. It still
+works, but emits one warning on stderr directing callers to `acq kit source`.
+No removal date is set. JSON stdout remains a single document.
+Python JSON responses retain `kit-source ...` command identifiers
 only when invoked through that alias; canonical calls report `kit source ...`.
 Help and recovery guidance use the canonical spelling for both invocation forms.
 Use an absolute path or `./relative/path` for a local collection; remote arguments

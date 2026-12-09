@@ -82,13 +82,40 @@ mounts or credential bindings in place.
 ## Command interface and bundled skill inspection
 
 Use `acq kit source add/ls/rm` as the canonical source interface. The legacy
-`kit-source` spelling is normalized only at the CLI boundary. Bash isolates this
+`kit-source` spelling is deprecated and emits one migration warning on stderr
+per invocation, including help and failures. Keep it working without a removal
+date so existing scripts can migrate deliberately; JSON stdout and legacy command
+identifiers remain compatible. A silent alias would not guide migration, while
+immediate removal would break existing callers. Normalize only at the CLI boundary.
+Bash isolates this
 in `acq.backends/legacy-kit-source.sh`; Python uses `legacy_kit_source.py` and an
 invocation-local envelope hook to retain old JSON command identifiers. Retiring
 the alias removes those hooks and their compatibility tests, without changing
 source handlers or storage. Canonical help and new examples use the nested form.
 Legacy JSON command identifiers remain stable; remediation text teaches the
 canonical spelling and its contract vectors assert that guidance.
+
+Accept `acq kit ls` as a non-deprecated alias of `acq kit list` in both
+implementations. Both spellings use the same handler and Python JSON command
+identity (`kit list`), including pre-dispatch failures. This adds familiar shorthand
+without introducing a second result schema or changing the existing effective sets.
+Apply the same aliases consistently: `kit source list` maps to `kit source ls`
+(including its Python JSON identity), and Bash `kit skills ls` maps to `list`.
+Reject undocumented list operands with usage status 2. Existing source-discovery
+status values (`reachable`/`unreachable`) also describe remote kit catalogs;
+provider metadata presence is a boolean, not an inferred manifest kind.
+
+Extend both list spellings with available kits from registered non-control-plane
+remote sources. Keep the existing effective sets separate: discovery does not
+select or apply a kit. Inspect immediate child directories with `spec.yaml`,
+including provider kits, through the existing checked fetcher without executing
+kit commands. Report repository-qualified identities, selector and collection
+directory; report unavailable sources explicitly rather than as empty catalogs.
+Python adds `remote_sources` to its existing JSON data, with per-source
+`discovery_status`, kit records and an error on failed inspection. Its immutable-ref
+policy remains in force. Discovery may fetch and populate caches; Python uses the
+existing default MSB kit cache without requiring an installed backend. The shipped
+control-plane bundle remains represented by the existing pinned-kit section.
 
 The initial Bash `kit skills list/show` interface inspects bundled `SKILL.md`
 files and sibling resources, never installation commands. Qualified identities

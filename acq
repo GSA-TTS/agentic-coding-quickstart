@@ -209,7 +209,7 @@ Subcommands:
   configure                                Interactive setup: pick extra kits and
                                            the per-sandbox token-scoping default
                                            (persists to config.yaml).
-  kit list                                 Show the pinned kits (+ extras).
+  kit list (alias: ls)                      Show effective kits and registered remote kits.
   kit validate PATH                        Validate a neutral hybrid/v1 kit.
   kit apply NAME KITREF                    Apply a kit to an existing sandbox.
   kit check SANDBOX                        Report if a sandbox is on the pinned
@@ -322,7 +322,7 @@ _acq_kit_usage() {
 acq kit — manage neutral hybrid/v1 kits
 
 Usage:
-  acq kit list                 Show the pinned built-in kits (+ extras)
+  acq kit list                 Show effective and available remote kits (alias: ls)
   acq kit validate PATH        Validate a neutral kit (dir or spec.yaml)
   acq kit apply NAME KITREF    Apply a kit to an existing sandbox (mid-life)
   acq kit check SANDBOX        Report if a sandbox is on the pinned bundle
@@ -382,10 +382,10 @@ Usage:
   acq kit source add REPO [--ref REF] [--dir DIR]  Pin a repository (default: current commit)
   acq kit source add REPO --allow-unpinned [--ref BRANCH] [--dir DIR]
                                                 Explicitly follow HEAD, a branch or tag
-  acq kit source ls                              List local and remote sources
+  acq kit source ls                              List local and remote sources (alias: list)
   acq kit source rm PATH_OR_REPO                  Unregister a collection or repository
 
-Compatibility alias: acq kit-source add|ls|rm (no deprecation warning).
+Deprecated alias: acq kit-source add|ls|rm (use acq kit source).
 
 REPO is host/owner/repo (a pasted clone URL or git+https ref is normalized).
 PATH is an existing local directory; use ./ for an unambiguous relative path.
@@ -1395,7 +1395,8 @@ case "$subcommand" in
         acq_kit_skills "$@"
         exit $?
         ;;
-      list)
+      list|ls)
+        [ "$#" -eq 1 ] || { echo 'acq: kit list: unexpected arguments; usage: acq kit list (or ls)' >&2; exit 2; }
         # Show the pinned built-in kits (no backend needed). A refused extra
         # or provider ref is never listed (the refusal does not name it).
         _build_kit_list
@@ -1416,6 +1417,7 @@ case "$subcommand" in
             printf '  - %s\n' "$local_k"
           done
         fi
+        acq_remote_kits_list || exit 1
         exit 0
         ;;
       validate)
@@ -1546,7 +1548,7 @@ case "$subcommand" in
         exit 1
         ;;
       *)
-        echo "acq: unknown kit subcommand '${sub2}'. Try: acq kit list | validate PATH | apply NAME KITREF | check SANDBOX | update SANDBOX [--yes]" >&2
+        echo "acq: unknown kit subcommand '${sub2}'. Try: acq kit list (or ls) | source add/ls/rm | skills list/show | validate PATH | apply NAME KITREF | check SANDBOX | update SANDBOX [--yes]" >&2
         exit 1
         ;;
     esac
@@ -2438,7 +2440,8 @@ case "$subcommand" in
         fi
         acq_kit_source_set "$@" || exit 1
         ;;
-      ls)
+      ls|list)
+        [ "$#" -eq 1 ] || { echo 'acq: kit source ls: unexpected arguments; usage: acq kit source ls (or list)' >&2; exit 2; }
         acq_kit_source_ls || exit 1
         ;;
       rm)

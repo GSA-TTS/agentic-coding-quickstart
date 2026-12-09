@@ -160,6 +160,41 @@ _git_source_advance() {
   SOURCE_COMMIT=$("$ACQ_TEST_REAL_GIT" -C "$SOURCE_FIXTURE" rev-parse HEAD)
 }
 
+@test "kit list: registered remote kits and providers are available without selection" {
+  _git_source_fixture
+  mkdir -p "$SOURCE_FIXTURE/team-provider" "$SOURCE_FIXTURE/not-a-kit"
+  printf 'schemaVersion: "hybrid/v1"\nkind: mixin\nname: team-provider\n' > "$SOURCE_FIXTURE/team-provider/spec.yaml"
+  printf '{}\n' > "$SOURCE_FIXTURE/team-provider/provider-input.json"
+  _git_source_advance catalog
+  unset ACQ_KIT_SOURCES
+  run "$ACQ" kit source add github.com/acme/kits --ref "$SOURCE_COMMIT"
+  assert_success
+  local spelling
+  for spelling in list ls; do
+    run "$ACQ" kit "$spelling"
+    assert_success
+    assert_output --partial 'Available remote kits: github.com/acme/kits'
+    assert_output --partial 'source/github.com/acme/kits/tool'
+    assert_output --partial 'source/github.com/acme/kits/team-provider (provider)'
+    refute_output --partial 'not-a-kit'
+  done
+  [ -z "$(_acq_config_read_field extra_kits)" ]
+}
+
+@test "kit list: unavailable remote source is distinct from an empty collection" {
+  export ACQ_KIT_SOURCES='github.com/acme/kits@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|.'
+  _acq_source_catalog_root() { printf '%s\n' "$STUBDIR/empty-catalog"; }
+  mkdir -p "$STUBDIR/empty-catalog"
+  run acq_remote_kits_list
+  assert_success
+  assert_output --partial '(no kits discovered)'
+  _acq_source_catalog_root() { return 1; }
+  run acq_remote_kits_list
+  assert_success
+  assert_output --partial '(unavailable: source discovery failed)'
+  refute_output --partial '(no kits discovered)'
+}
+
 @test "source registration: omitted ref pins current HEAD and remains fixed after branch movement" {
   _git_source_fixture
   unset ACQ_KIT_SOURCES

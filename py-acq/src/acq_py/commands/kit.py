@@ -10,6 +10,7 @@ from .. import (
     backends,
     envelope,
     errors,
+    kit_catalog,
     kit_fetch,
     kit_msb,
     kit_sbx,
@@ -38,6 +39,17 @@ def _print_kit_list_human(data: dict) -> None:
         print("Extra kits (ACQ_EXTRA_KITS):")
         for name in data["extra"]:
             print(f"  - {name}")
+    for source in data["remote_sources"]:
+        print(f"\nAvailable remote kits: {source['repository']} "
+              f"(ref={source['ref']}, dir={source['directory']})")
+        if source["discovery_status"] != "reachable":
+            print(f"  (unavailable: {source['error']['message']})")
+        elif not source["kits"]:
+            print("  (no kits discovered)")
+        else:
+            for kit in source["kits"]:
+                suffix = " (provider)" if kit["provider"] else ""
+                print(f"  - {kit['id']}{suffix}")
 
 
 def run_kit_list(emit_json: bool) -> int:
@@ -48,6 +60,7 @@ def run_kit_list(emit_json: bool) -> int:
         return common._operational_failure("kit list", errors.VALIDATION_FAILED, problem,
                                            kits.REMOTE_REF_REMEDIATION, emit_json)
     data = kits.kit_list_data()
+    data["remote_sources"] = kit_catalog.remote_sources()
     if emit_json:
         print(json.dumps(envelope.success("kit list", data)))
     else:
