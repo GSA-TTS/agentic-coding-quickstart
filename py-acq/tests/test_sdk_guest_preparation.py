@@ -163,3 +163,161 @@ def test_successful_removal_deletes_the_marker_and_syncs_the_directory(tmp_path,
     monkeypatch.setattr(sdk_guest_preparation.os, "fsync", lambda fd: synced.append(fd))
     sdk_guest_preparation._clear_quarantine("vm")
     assert not (tmp_path / "fresh-quarantine").exists() and len(synced) == 1
+
+
+@pytest.mark.parametrize("outcome", ["deadline", "oversize", "success", "cancel"])
+def test_worker_descendant_is_terminated_on_every_exit(tmp_path, monkeypatch, outcome):
+    import os
+    import subprocess
+    import sys
+    import time
+
+    pid_file = tmp_path / "descendant.pid"
+    original = subprocess.Popen
+    children = []
+    program = (
+        "import subprocess,sys,time; "
+        "p=subprocess.Popen([sys.executable,'-c',"
+        "'import signal,time; signal.signal(signal.SIGTERM,signal.SIG_IGN); time.sleep(60)']); "
+        f"open({str(pid_file)!r},'w').write(str(p.pid)); "
+        + ("sys.stdout.write('x'*8192); sys.stdout.flush(); " if outcome == "oversize" else "")
+        + ("sys.exit(0)" if outcome == "success" else "time.sleep(60)"))
+
+    def spawn(argv, **kwargs):
+        child = original([sys.executable, "-c", program], **kwargs)
+        children.append(child)
+        return child
+
+    monkeypatch.setattr(sdk_guest_preparation.subprocess, "Popen", spawn)
+    if outcome in ("success", "cancel"):
+        def exchange(proc, request, timeout):
+            deadline = time.monotonic() + 2
+            while not pid_file.exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert pid_file.exists()
+            if outcome == "cancel":
+                raise KeyboardInterrupt()
+            sdk_guest_preparation._wait_worker(proc, time.monotonic() + 1)
+            return b"{}"
+        monkeypatch.setattr(sdk_guest_preparation, "_exchange", exchange)
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "/trusted/msb", "/trusted/config")
+    pid = None
+    try:
+        if outcome == "success":
+            assert sdk_guest_preparation._child(b"{}", config, 0.3) == b"{}"
+        else:
+            with pytest.raises((PreparationError, KeyboardInterrupt)):
+                sdk_guest_preparation._child(b"{}", config, 0.3)
+        pid = int(pid_file.read_text())
+        deadline = time.monotonic() + 1
+        while _process_alive(pid) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert not _process_alive(pid), "owned worker descendant survived cleanup"
+        assert children[0].returncode is not None
+        assert children[0].stdin.closed and children[0].stdout.closed
+    finally:
+        if pid is None and pid_file.exists():
+            pid = int(pid_file.read_text())
+        if pid is not None and _process_alive(pid):
+            os.kill(pid, 9)
+
+
+def _process_alive(pid):
+    import os
+    from pathlib import Path
+
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    status = Path(f"/proc/{pid}/stat")
+    # An orphan zombie is dead; its reap belongs to the host's init process.
+    return not (status.exists() and status.read_text().split(") ", 1)[1].startswith("Z"))
+
+
+@pytest.mark.parametrize("signum", [2, 15])
+def test_signal_during_group_cleanup_still_reaps(monkeypatch, signum):
+    import os
+    import signal
+    import subprocess
+    import sys
+
+    children = []
+    original, killpg = subprocess.Popen, os.killpg
+    saved = signal.getsignal(signum)
+
+    def terminated(signum, frame):
+        raise KeyboardInterrupt("cleanup cancellation")
+
+    def spawn(argv, **kwargs):
+        child = original([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+        children.append(child)
+        return child
+
+    def interrupted(pgid, sig):
+        killpg(pgid, sig)
+        if sig == signal.SIGTERM:
+            signal.getsignal(signum)(signum, None)
+
+    monkeypatch.setattr(sdk_guest_preparation.subprocess, "Popen", spawn)
+    monkeypatch.setattr(sdk_guest_preparation.os, "killpg", interrupted)
+    signal.signal(signum, terminated)
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "/trusted/msb", "/trusted/config")
+    try:
+        with pytest.raises(KeyboardInterrupt, match="cleanup cancellation"):
+            sdk_guest_preparation._child(b"{}", config, 0.05)
+        assert children[0].returncode is not None
+        assert children[0].stdin.closed and children[0].stdout.closed
+    finally:
+        signal.signal(signum, saved)
+        if children and children[0].poll() is None:
+            children[0].kill()
+            children[0].wait(timeout=1)
+
+
+@pytest.mark.parametrize("failure", [OSError, KeyboardInterrupt])
+def test_post_unlink_failure_restores_quarantine(tmp_path, monkeypatch, failure):
+    from acq_py import security
+    from acq_py.msb_preparation import CleanupUnconfirmed
+
+    marker = tmp_path / "fresh-quarantine"
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "/trusted/msb", "/trusted/config")
+    monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
+    monkeypatch.setattr(security, "host_config_dir", lambda name: tmp_path)
+    monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", lambda name: marker.write_text("1"))
+    monkeypatch.setattr(sdk_guest_preparation, "_child", lambda *args:
+        b'{"ok":true,"uncertain":false,"stdout":"{\\"sourceOutcome\\":\\"live\\",\\"metadataOutcome\\":\\"not-requested\\"}"}')
+    calls = []
+
+    def sync(fd):
+        calls.append(True)
+        if not marker.exists():
+            raise failure("post-unlink failure")
+
+    monkeypatch.setattr(sdk_guest_preparation.os, "fsync", sync)
+    with pytest.raises(KeyboardInterrupt if failure is KeyboardInterrupt else CleanupUnconfirmed):
+        sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
+            "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
+            recheck=lambda: None, target_home=config.home, target_id="native-id")
+    assert calls and marker.exists()
+
+
+def test_failed_durable_restoration_does_not_claim_retention(tmp_path, monkeypatch):
+    from acq_py import security
+    from acq_py.msb_preparation import CleanupUnconfirmed
+
+    marker = tmp_path / "fresh-quarantine"
+    marker.write_text("1")
+    monkeypatch.setattr(security, "host_config_dir", lambda name: tmp_path)
+
+    def fail(*args):
+        raise OSError("sync unavailable")
+
+    monkeypatch.setattr(sdk_guest_preparation.os, "fsync", fail)
+    monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", fail)
+    with pytest.raises(CleanupUnconfirmed, match="retention could not be established"):
+        sdk_guest_preparation._clear_quarantine("vm")
+    assert not marker.exists()
