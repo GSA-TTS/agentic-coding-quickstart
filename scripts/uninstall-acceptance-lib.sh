@@ -16,6 +16,11 @@ CLEANUP_FAILS=''
 has_text() { grep -F -- "$1" "$2" >/dev/null 2>&1; }
 path_missing() { [ ! -e "$1" ] && [ ! -L "$1" ]; }
 manifest() { python3 "$HELPER" manifest "$@"; }
+check_manifest() { # expected detail manifest-command [paths...]
+  local expected=$1 detail=$2 now; shift 2
+  now=$("$@") || { fail_note "cannot snapshot files: $detail"; return 1; }
+  check "$detail" test "$now" = "$expected"
+}
 gate_passed() { [ -n "$WORK" ] && [ -n "$FAKE_HOME" ] || { echo 'lib used before the CI gate' >&2; exit 3; }; }
 
 set_wenv() { # PATH
@@ -286,17 +291,17 @@ stage_keychain_os_denial() {
   seed_files 0 && keychain_add_items || return 1
   local root
   for root in $(seeded_roots); do check 'denial fixture missing' test -d "$root"; done
-  BEFORE_PROTECTED=$(protected_manifest)
+  BEFORE_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files before keychain denial'; return 0; }
   keychain_target_safe || { fail_note 'denial target is not the isolated temporary keychain'; return 0; }
   KC_FLAGS_USED=1
   keychain_flags uchg || { fail_note 'cannot set immutable temporary-keychain flags'; return 0; }
   local before
-  before=$(seeded_manifest)
+  before=$(seeded_manifest) || { fail_note 'cannot snapshot seeded files before keychain denial'; return 0; }
   wiz_pipe keychain-denial --yes
   check 'immutable keychain deletion succeeded' test "$WZ_RC" != 0
   expect_out 'Keychain deletion was denied' "$WZ_ERR"
   check 'denial removed the item' test "$(kc_status)" = 0
-  check 'denial removed files' test "$(seeded_manifest)" = "$before"
+  check_manifest "$before" 'denial removed files' seeded_manifest
   keychain_target_safe && keychain_clear_flags || { fail_note 'cannot clear immutable temporary-keychain flags'; return 0; }
   wiz_pipe keychain-denial-retry --yes
   check 'keychain retry failed' test "$WZ_RC" = 0
@@ -369,6 +374,7 @@ brew_cleanup() {
 
 brew_assert() {
   local uninstall_lines
+  assert_removed homebrew
   expect_out 'Homebrew packages:' "$WZ_OUT"
   expect_out 'microsandbox-acq' "$WZ_OUT"
   expect_no_out 'No such keg' "$WZ_OUT"; expect_no_out 'No such keg' "$WZ_ERR"
@@ -377,7 +383,7 @@ brew_assert() {
   uninstall_lines=$(grep -E 'brew uninstall (acq|microsandbox-acq)$' "$WZ_ERR" | sed 's/.*brew uninstall //' | tr '\n' ' ')
   [ "$uninstall_lines" = 'acq microsandbox-acq ' ] ||
     fail_note "wizard did not uninstall acq then microsandbox-acq explicitly (traced: ${uninstall_lines:-none})"
-  [ "$(protected_manifest)" = "$BEFORE_PROTECTED" ] || fail_note 'original project or unrelated files changed'
+  check_manifest "$BEFORE_PROTECTED" 'original project or unrelated files changed' protected_manifest
   [ "$(kc_status)" = 44 ] || fail_note 'keychain item still present'
   local formula
   while IFS= read -r formula; do
@@ -391,7 +397,7 @@ brew_stage() {
     return 0
   fi
   seed_files 0 && keychain_add_items || { fail_note 'cannot seed state for the Homebrew stage'; return 0; }
-  BEFORE_PROTECTED=$(protected_manifest)
+  BEFORE_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files before Homebrew removal'; return 0; }
   wiz_pipe homebrew --yes
   [ "$WZ_RC" = 0 ] || fail_note "removal with Homebrew packages exited $WZ_RC"
   expect_out 'ACQ and Microsandbox have been removed.' "$WZ_OUT"

@@ -18,7 +18,8 @@
       Print one line per entry at or under each PATH (symlinks are never
       followed): absolute path, type, permission bits, size and a content digest or link
       target; a missing PATH prints "PATH MISSING". Timestamps are excluded so
-      unchanged trees compare equal.
+      unchanged trees compare equal. Unreadable entries or subtrees fail the
+      capture with a path-only diagnostic on stderr and no partial manifest.
   make-shims DIR LOGFILE
       Write refusing stand-ins for privilege-escalation commands into DIR. Each
       one appends its name and arguments to LOGFILE and exits 1.
@@ -252,7 +253,15 @@ def digest(path):
     return h.hexdigest()
 
 
-def entry(path):
+def entry(path, errors):
+    try:
+        return readable_entry(path)
+    except OSError as exc:
+        errors.append((path, exc.errno))
+        return None
+
+
+def readable_entry(path):
     info = os.lstat(path)
     rel = path
     mode = stat.S_IMODE(info.st_mode)
@@ -265,24 +274,36 @@ def entry(path):
     return "%s other %04o" % (rel, mode)
 
 
-def manifest_lines(path):
+def manifest_lines(path, errors):
     path = os.path.abspath(path)
-    if not os.path.lexists(path):
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
         return ["%s MISSING" % path]
-    lines = [entry(path)]
-    if os.path.isdir(path) and not os.path.islink(path):
-        for base, dirs, files in os.walk(path, followlinks=False):
+    except OSError as exc:
+        errors.append((path, exc.errno))
+        return []
+    lines = [entry(path, errors)]
+    if stat.S_ISDIR(info.st_mode):
+        def onerror(exc):
+            errors.append((exc.filename or path, exc.errno))
+
+        for base, dirs, files in os.walk(path, followlinks=False, onerror=onerror):
             for name in dirs + files:
-                lines.append(entry(os.path.join(base, name)))
-    return lines
+                lines.append(entry(os.path.join(base, name), errors))
+    return [line for line in lines if line is not None]
 
 
 def cmd_manifest(args):
     if not args:
         usage()
-    lines = []
+    lines, errors = [], []
     for path in args:
-        lines.extend(manifest_lines(path))
+        lines.extend(manifest_lines(path, errors))
+    if errors:
+        for path, code in errors:
+            sys.stderr.write(f"cannot read manifest path {path!r} (errno {code})\n")
+        return 1
     print("\n".join(sorted(lines)))
     return 0
 

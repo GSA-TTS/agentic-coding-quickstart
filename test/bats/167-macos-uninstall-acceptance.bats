@@ -366,7 +366,7 @@ mutate_after() { # name exact-line-to-find text-to-insert-after-its-first-occurr
 
 @test "harness: the destructive stages assert removal, keychain exit 44, and project preservation" {
   grep -q 'kc_status)" = 44' "$REPO_ROOT/$SCRIPT_REL"
-  grep -q 'protected_manifest)" = "\$BEFORE_PROTECTED"' "$REPO_ROOT/$SCRIPT_REL"
+  grep -q 'check_manifest "\$BEFORE_PROTECTED".*protected_manifest' "$REPO_ROOT/$SCRIPT_REL"
   grep -q "Cancelled. Nothing removed." "$REPO_ROOT/$SCRIPT_REL"
   grep -q 'ACQ and Microsandbox have been removed.' "$REPO_ROOT/$SCRIPT_REL"
 }

@@ -207,7 +207,8 @@ stage_seed() {
   seed_files 0 || { fail_note 'cannot seed synthetic files'; return 0; }
   [ "$(kc_status)" = 0 ] || fail_note 'seeded keychain item is not visible to the wizard environment'
   keychain_only_ours || fail_note "keychain search list is not exactly the temporary keychain (saw: $(kc_list_of sec | tr '\n' ' '))"
-  BEFORE_SEEDED=$(seeded_manifest); BEFORE_PROTECTED=$(protected_manifest)
+  BEFORE_SEEDED=$(seeded_manifest) || { fail_note 'cannot snapshot seeded files'; return 0; }
+  BEFORE_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files'; return 0; }
   [ "$(printf '%s\n' "$BEFORE_PROTECTED" | grep -c MISSING)" = 0 ] || fail_note 'protected fixtures missing'
 }
 
@@ -217,7 +218,7 @@ stage_preview() {
   expect_out 'Dry run. Nothing removed.' "$WZ_OUT"
   local root
   for root in $(seeded_roots); do expect_out "$root" "$WZ_OUT"; done
-  [ "$(seeded_manifest)" = "$BEFORE_SEEDED" ] || fail_note 'dry run changed the seeded state'
+  check_manifest "$BEFORE_SEEDED" 'dry run changed the seeded state' seeded_manifest
   [ "$(kc_status)" = 0 ] || fail_note 'dry run removed the keychain item'
 }
 
@@ -227,7 +228,7 @@ stage_cancel() {
   [ "$WZ_RC" = 0 ] || fail_note "cancel run exited $WZ_RC"
   expect_out 'Cancelled. Nothing removed.' "$WZ_OUT"
   expect_no_out 'have been removed' "$WZ_OUT"
-  [ "$(seeded_manifest)" = "$BEFORE_SEEDED" ] || fail_note 'cancel changed the seeded state'
+  check_manifest "$BEFORE_SEEDED" 'cancel changed the seeded state' seeded_manifest
   [ "$(kc_status)" = 0 ] || fail_note 'cancel removed the keychain item'
 }
 
@@ -237,7 +238,7 @@ assert_removed() { # label
     path_missing "$root" || fail_note "still present: ${root#"$FAKE_HOME"/}"
   done
   [ "$(kc_status)" = 44 ] || fail_note 'keychain item still present (find-generic-password did not exit 44)'
-  [ "$(protected_manifest)" = "$BEFORE_PROTECTED" ] || fail_note 'original project or unrelated files changed'
+  check_manifest "$BEFORE_PROTECTED" 'original project or unrelated files changed' protected_manifest
   [ "$(cat "$FAKE_HOME/projects/myapp/keep.txt" 2>/dev/null)" = 'original project work' ] || fail_note 'original project file changed'
   has_text 'user line: keep me' "$FAKE_HOME/.zshrc" || fail_note 'user line removed from .zshrc'
   ! has_text 'microsandbox >>>' "$FAKE_HOME/.zshrc" || fail_note 'installer block left in .zshrc'
@@ -263,7 +264,8 @@ stage_repeat() {
 reseed_with_sbx_record() {
   seed_files 1 && keychain_add_items || return 1
   [ "$(kc_status)" = 0 ] || return 1
-  BEFORE_SEEDED=$(seeded_manifest); BEFORE_PROTECTED=$(protected_manifest)
+  BEFORE_SEEDED=$(seeded_manifest) || { fail_note 'cannot snapshot reseeded files'; return 1; }
+  BEFORE_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files after reseeding'; return 1; }
 }
 
 stage_sbx_refusal() {
@@ -271,8 +273,8 @@ stage_sbx_refusal() {
   wiz_pipe sbx-refusal --yes
   [ "$WZ_RC" != 0 ] || fail_note '--yes alone succeeded despite an unverified sbx record'
   expect_out 'Removal incomplete: SBX sandbox absence is unverified' "$WZ_ERR"
-  [ "$(seeded_manifest)" = "$BEFORE_SEEDED" ] || fail_note 'refused run changed the seeded state'
-  [ "$(protected_manifest)" = "$BEFORE_PROTECTED" ] || fail_note 'refused run changed protected files'
+  check_manifest "$BEFORE_SEEDED" 'refused run changed the seeded state' seeded_manifest
+  check_manifest "$BEFORE_PROTECTED" 'refused run changed protected files' protected_manifest
   [ "$(kc_status)" = 0 ] || fail_note 'refused run removed the keychain item'
 }
 
@@ -355,14 +357,14 @@ stage_clone_remotes() {
   printf '%s\n' "$repo" > "${scratch%/project}/.origin"
   fixture_git -C "$repo" remote add sandbox-example.dev "$WORK/changed" || return 1
   local before
-  before=$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq")
+  before=$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq") || { fail_note 'cannot snapshot files before changed-remote refusal'; return 0; }
   wiz_pipe clone-changed --yes
   check 'changed remote was accepted' test "$WZ_RC" != 0
   expect_out 'temporary remote was changed' "$WZ_ERR"
   check 'refused clone tree was removed' test -d "${scratch%/project}"
   check 'refused clone project was removed' test -d "$scratch"
   check 'refused clone .origin was removed' test -f "${scratch%/project}/.origin"
-  check 'changed remote or project was modified' test "$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq")" = "$before"
+  check_manifest "$before" 'changed remote or project was modified' manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq"
   fixture_git -C "$repo" remote remove sandbox-example.dev || return 1
   wiz_pipe clone-retry --yes
   check 'clone retry failed' test "$WZ_RC" = 0
@@ -405,8 +407,11 @@ stage_npm_removal() {
     STAGE_NOTEX='Node/npm unavailable; isolated npm stage not run'; return 0
   fi
   npm_prepare || { fail_note 'isolated npm pack/install failed'; set_wenv "$WORK/shims:$BASE_PATH"; return 0; }
-  local unrelated before_node before_npm launcher=$NPM_PREFIX/bin/acq
-  unrelated=$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")
+  local unrelated before_node before_npm before_protected after_protected launcher=$NPM_PREFIX/bin/acq
+  unrelated=$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated") || {
+    fail_note 'cannot snapshot unrelated npm files before removal'
+    set_wenv "$WORK/shims:$BASE_PATH"; return 0
+  }
   before_node=$("$NODE" --version); before_npm=$("${NENV[@]}" "$NPM" --version)
   check 'packed ACQ package not installed' test -f "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart/package.json"
   # Establish that the installed launcher belongs to this isolated package before removal.
@@ -416,23 +421,32 @@ stage_npm_removal() {
     fail_note 'npm launcher ownership not established'
     set_wenv "$WORK/shims:$BASE_PATH"; return 0
   fi
+  before_protected=$(protected_manifest) || {
+    fail_note 'cannot snapshot protected files before npm removal'
+    set_wenv "$WORK/shims:$BASE_PATH"; return 0
+  }
   wiz_pipe npm-removal --yes
+  if after_protected=$(protected_manifest); then
+    check 'npm removal changed protected files' test "$after_protected" = "$before_protected"
+  else
+    fail_note 'cannot snapshot protected files after npm removal'
+  fi
   check 'npm removal failed' test "$WZ_RC" = 0
   expect_out 'npm package: @gsa-tts/agentic-coding-quickstart' "$WZ_OUT"
   check 'npm package remains' path_missing "$NPM_PREFIX/lib/node_modules/@gsa-tts/agentic-coding-quickstart"
   check 'npm launcher remains' path_missing "$launcher"
-  check 'unrelated global package changed' test "$(manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated")" = "$unrelated"
+  check_manifest "$unrelated" 'unrelated global package changed' manifest "$NPM_PREFIX/lib/node_modules/acq-accept-unrelated" "$WORK/npm-unrelated"
   check 'Node changed' test "$("$NODE" --version)" = "$before_node"
   check 'npm changed' test "$("${NENV[@]}" "$NPM" --version)" = "$before_npm"
   set_wenv "$WORK/shims:$BASE_PATH"
-  STAGE_DETAIL='Subject checkout packed tarball, isolated global prefix/cache/config, --ignore-scripts; ACQ package and owned launcher removed, Node/npm and unrelated package preserved. Does not qualify published-package install/postinstall.'
+  STAGE_DETAIL='Subject checkout packed tarball, isolated global prefix/cache/config, --ignore-scripts; ACQ package and owned launcher removed, Node/npm, unrelated package and protected projects/files preserved. Does not qualify published-package install/postinstall.'
 }
 
 stage_sbx_installed_refusal() {
   local before
   seed_files 0 && keychain_add_items || return 1
-  before=$(seeded_manifest)
-  BEFORE_PROTECTED=$(protected_manifest)
+  before=$(seeded_manifest) || { fail_note 'cannot snapshot seeded files before SBX refusal'; return 0; }
+  BEFORE_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files before SBX refusal'; return 0; }
   mkdir -p "$WORK/sbx-shim" || return 1
   cat > "$WORK/sbx-shim/sbx" <<'SHIM'
 #!/bin/sh
@@ -447,8 +461,8 @@ SHIM
   wiz_pipe sbx-installed --yes --confirm-no-sbx-sandboxes
   check 'installed SBX was not refused' test "$WZ_RC" != 0
   expect_out 'SBX is installed' "$WZ_ERR"
-  check 'SBX refusal changed files' test "$(seeded_manifest)" = "$before"
-  check 'SBX refusal changed protected files' test "$(protected_manifest)" = "$BEFORE_PROTECTED"
+  check_manifest "$before" 'SBX refusal changed files' seeded_manifest
+  check_manifest "$BEFORE_PROTECTED" 'SBX refusal changed protected files' protected_manifest
   check 'SBX refusal removed credential' test "$(kc_status)" = 0
   check 'wizard invoked SBX' test "$(cat "$FAKE_HOME/sbx-shim-called")" = "$calls"
   set_wenv "$WORK/shims:$BASE_PATH"
