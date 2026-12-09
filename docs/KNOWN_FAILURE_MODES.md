@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-12-07"
+last_updated: "2026-12-09"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -5603,6 +5603,12 @@ disabled, run
 versions hid rejected `msb modify --secret` calls and returned success after
 saving the key. MSB may require a restart to apply a secret change. Rotation
 through `acq usai-rotate-api-key` uses the same application path.
+
+An incomplete rotation returns nonzero whether storage or application failed.
+The rotation wrapper's final diagnostic is stage-neutral: consult the preceding
+storage/application diagnostic. If it says the secret was stored but application
+failed, the new key remains in the host store; do not assume the old key is still
+stored. A storage failure does not proceed to sandbox modification.
 
 Check variable presence without printing its value or expanding it on the host:
 

@@ -14,6 +14,49 @@ teardown() { acq_teardown_stubs; }
 
 load 'helper'
 
+msb_rotation_failure_probe() {
+  printf 'box\n' > "$STUBDIR/.msb_sandbox_list"
+  run bash -c '
+    set -euo pipefail
+    ACQ_SOURCE_ONLY=1 . "$1/acq"
+    . "$1/acq.backends/msb.sh"
+    ACQ_RESOLVED_BACKEND=msb
+    unset USAI_API_KEY GITHUB_TOKEN GH_TOKEN ACQ_SECRET_TEST_VALUE
+    printf "synthetic-old\n" | acq_secret_store acq.usai
+    case "$2" in
+      application) export STUB_MSB_MODIFY_FAIL=box; expected=synthetic-new ;;
+      storage) _acq_secret_stage_atomic() { return 1; }; expected=synthetic-old ;;
+    esac
+    rc=0
+    printf "synthetic-new\n" | acq_backend_rotate_key || rc=$?
+    [ "$(acq_secret_get acq.usai)" = "$expected" ]
+    echo "stored value matches expected"
+    exit "$rc"
+  ' _ "$REPO_ROOT" "$1"
+  assert_failure 1
+  assert_line 'stored value matches expected'
+  assert_line 'acq(msb): USAi key rotation did not complete; see the storage/application diagnostic above.'
+  refute_output --partial 'failed to store the new USAi key'
+  refute_output --partial 'Key stored. It will be validated'
+  refute_output --partial synthetic-old
+  refute_output --partial synthetic-new
+}
+
+@test "rotate(msb): rejected application preserves the new key and reports incomplete rotation" {
+  msb_rotation_failure_probe application
+  assert_output --partial 'usai secret stored (acq.usai)'
+  assert_output --partial "secret stored, but failed to apply 'usai' to 'box'"
+  assert_regex "$(cat "$CALLS")" 'msb modify box --secret USAI_API_KEY@api\.gsa\.usai\.gov'
+}
+
+@test "rotate(msb): failed storage preserves the old key and reports incomplete rotation" {
+  msb_rotation_failure_probe storage
+  assert_output --partial "secret store: file write failed for 'acq.usai'"
+  refute_output --partial 'usai secret stored'
+  refute_output --partial 'failed to apply'
+  refute_regex "$(cat "$CALLS")" 'msb modify'
+}
+
 @test "rotate(sbx): dispatches to sbx secret set-custom + validates in a throwaway sandbox" {
   printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY placeholder-token ****\n' > "$STUBDIR/sbx_ls"
   run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_BACKEND=sbx "$ACQ" usai-rotate-api-key

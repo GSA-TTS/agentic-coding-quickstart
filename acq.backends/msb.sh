@@ -7996,7 +7996,7 @@ acq_backend_rotate_key() {
   # acq_backend_secret_set already stores usai + runs `msb modify --secret` for
   # every running sandbox, so reuse it rather than duplicating that logic.
   acq_backend_secret_set -g usai || {
-    echo "acq(msb): failed to store the new USAi key." >&2
+    echo "acq(msb): USAi key rotation did not complete; see the storage/application diagnostic above." >&2
     return 1
   }
 
