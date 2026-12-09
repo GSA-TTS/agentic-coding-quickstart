@@ -492,7 +492,7 @@ _fake_source_tree() {
   run acq_provider_kit_ref
   assert_failure
   assert_output --partial 'untrusted remote ref'
-  assert_output --partial 'acq kit-source add github.com/evil'
+  assert_output --partial 'acq kit source add github.com/evil'
 }
 
 @test "provider_kit from config with a credential in the URL is refused without printing it" {
@@ -527,7 +527,7 @@ _fake_source_tree() {
   run acq_provider_kit_ref
   assert_failure
   assert_output --partial 'untrusted remote ref'
-  assert_output --partial 'acq kit-source add github.com/acme/untrusted'
+  assert_output --partial 'acq kit source add github.com/acme/untrusted'
 
   # A repository whose name merely starts with a trusted name is a different repo.
   _acq_config_write_field provider_kit 'git+https://github.com/acme/trusted-evil.git#ref=abc123&dir=kits'

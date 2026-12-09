@@ -30,7 +30,7 @@
         "error": {
           "code": "failure",
           "message": "could not read kit.allowedSources back after the update, so sbx kit.allowedSources still permits 'github.com/acme/'; kit source 'github.com/acme/team-kits' was not removed",
-          "remediation": "run: sbx settings set kit.allowedSources '[\"docker.io/\"]'; then re-run: acq kit-source rm github.com/acme/team-kits"
+          "remediation": "run: sbx settings set kit.allowedSources '[\"docker.io/\"]'; then re-run: acq kit source rm github.com/acme/team-kits"
         }
       },
       "normalize": []

@@ -145,7 +145,7 @@ def test_kit_source_entry_parses_like_bash(entry):
     parsed = legacy_bash.parse_kit_source_entry(entry)
     if entry == "github.com/acme/kits":
         # Legacy untyped records retain their historical default; the current
-        # Bash CLI uses repository root for user sources (ADR-0077).
+        # Bash CLI uses repository root for user sources (ADR-0078).
         assert parsed == (entry, "", "integrations/isolation/acq-kits")
         assert proc.stdout.decode().strip() == f"{entry}||."
     else:

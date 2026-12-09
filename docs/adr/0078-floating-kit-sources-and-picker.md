@@ -79,7 +79,36 @@ Provider inputs remain validated by the shipped control plane; a provider update
 that changes mounted input data requires recreation rather than leaving stale
 mounts or credential bindings in place.
 
-## Links
+## Command interface and bundled skill inspection
+
+Use `acq kit source add/ls/rm` as the canonical source interface. The legacy
+`kit-source` spelling is normalized only at the CLI boundary. Bash isolates this
+in `acq.backends/legacy-kit-source.sh`; Python uses `legacy_kit_source.py` and an
+invocation-local envelope hook to retain old JSON command identifiers. Retiring
+the alias removes those hooks and their compatibility tests, without changing
+source handlers or storage. Canonical help and new examples use the nested form.
+Legacy JSON command identifiers remain stable; remediation text teaches the
+canonical spelling and its contract vectors assert that guidance.
+
+The initial Bash `kit skills list/show` interface inspects bundled `SKILL.md`
+files and sibling resources, never installation commands. Qualified identities
+retain the parent kit and source. Short `KIT/SKILL` lookup fails on ambiguity.
+Sandbox scope reads recorded extra/local/CLI refs rather than today's catalog;
+it does not claim a complete inventory of built-in or dynamically downloaded
+skills. Local refs describe current mutable contents. Declared `files[]`
+destinations are distinct from verified guest presence or harness discovery,
+which remain unknown. This is source introspection, not enable/disable management.
+Missing kit manifests or skill frontmatter do not prevent file inspection.
+Report manifest presence and source revision as concrete evidence rather than a
+subjective quality score. SHA-256 output hashes original source bytes, including
+supporting resources, and is explicitly not evidence of what a running session
+has loaded. A hashes-only form supports copying checksums into debugging records.
+Sandbox identities qualify path-only records using a digest of their full source
+reference, keeping same-named kits selectable after their registration is removed.
+This identity digest is separate from resource content hashes. Failed scans report
+incomplete inspection and never publish partially collected inventory rows.
+
+## References
 
 - [Source registration and built-in trust](0074-separate-source-registration-from-builtin-trust.md)
 - [Local kit selections](0049-local-kit-configure-toggles.md)

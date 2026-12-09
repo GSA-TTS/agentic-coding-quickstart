@@ -40,7 +40,7 @@ session.
 ## Decision Outcome
 
 Choose option 3, amended by [ADR-0078](0078-floating-kit-sources-and-picker.md):
-`acq kit-source add PATH` registers local collections in the shared typed source
+`acq kit source add PATH` registers local collections in the shared typed source
 registry. The former `local_kit_dirs` field is removed without migration.
 Registered paths are added to the always-discovered default collection at
 `${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`. Neither default nor configured

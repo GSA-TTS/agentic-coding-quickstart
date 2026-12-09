@@ -1,5 +1,5 @@
 #!/bin/bash
-# One persistent source registry in config.yaml kit_sources (ADR-0077).
+# One persistent source registry in config.yaml kit_sources (ADR-0078).
 # Records are whitespace-separated remote:ENTRY or local:ENCODED_PATH tokens.
 # Local paths encode '%' and spaces; all record delimiters are validated first.
 

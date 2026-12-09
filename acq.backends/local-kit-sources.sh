@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local collection management for the shared kit-source interface (ADR-0077).
+# Local collection management for the shared kit-source interface (ADR-0078).
 
 _acq_source_is_local() {
   case "${1:-}" in

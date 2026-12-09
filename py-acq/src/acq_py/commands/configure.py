@@ -243,7 +243,7 @@ def _show_current(settings: list[Setting]) -> None:
     _err(f"      extra kits:         {shown('extra_kits', '<none>')}")
     _err(f"      scope GitHub token: {shown('scope_github_token', 'no')}")
     _err(f"      provider creds:     {shown('provider_credential_bindings', '<none>', '   (acq provider-credential ls)')}")
-    _err(f"      provider kit:       {shown('provider_kit', '<none>', '   (acq kit-source ls)')}")
+    _err(f"      provider kit:       {shown('provider_kit', '<none>', '   (acq kit source ls)')}")
     _err(f"      kit sources:        {shown('kit_sources', '<shipped default>')}")
     _err(PINNED_ONLY_NOTE)
     _err("")

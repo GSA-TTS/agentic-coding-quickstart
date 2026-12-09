@@ -1,5 +1,5 @@
 #!/bin/bash
-# Remote picker selections and floating-source snapshots (ADR-0077).
+# Remote picker selections and floating-source snapshots (ADR-0078).
 # Sourced by common.sh. Discovery never executes kit contents.
 ACQ_SOURCE_KITS=()
 
