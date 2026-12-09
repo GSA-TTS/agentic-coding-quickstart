@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -139,3 +140,49 @@ def test_named_run_unsupported_profile_refuses_before_the_job_inventory(
     assert rc != 0 and "error" in doc, doc
     assert reads == [("msb", "box")]
     assert doc["error"]["code"] == errors.UNSUPPORTED
+
+
+@pytest.mark.parametrize("command", ["start", "restart"])
+@pytest.mark.parametrize("exclusion", ["quarantine", "abandoned"])
+@pytest.mark.parametrize("running", [False, True])
+def test_start_restart_exclusion_precedes_all_backend_effects(
+        monkeypatch, tmp_path, capsys, command, exclusion, running):
+    from acq_py import fresh_launch
+    from acq_py.commands import lifecycle
+
+    setup(monkeypatch, tmp_path, capsys)
+    if not running:
+        assert invoke(capsys, "stop", "box")[0] == 0
+    if exclusion == "quarantine":
+        kit_msb.hc_write("box", "fresh-quarantine", "1")
+    else:
+        owner = fresh_launch.LaunchOwnership(
+            "box", command=("/trusted/msb",), argv=("/bin/sh",),
+            job="job_" + "a" * 32, boot="boot_" + "b" * 32)
+        fresh_launch._begin_attempt(owner)
+        fresh_launch._write_attempt(owner, "active")
+        os.close(owner.attempt_fd)
+        owner.attempt_fd = None
+        monkeypatch.setattr(fresh_launch, "_terminal_job", lambda *args: False)
+    home = tmp_path / "msb-home/.microsandbox"
+    before = {p.name: p.read_bytes() for p in home.glob("*.json")}
+    held = msb.held_path("box").read_bytes()
+    calls, heals = [], []
+    original, heal = msb._run, lifecycle._heal_after_start
+
+    def logged(argv, **kwargs):
+        calls.append(list(argv))
+        return original(argv, **kwargs)
+
+    def healing(*args, **kwargs):
+        heals.append(True)
+        return heal(*args, **kwargs)
+
+    monkeypatch.setattr(msb, "_run", logged)
+    monkeypatch.setattr(lifecycle, "_heal_after_start", healing)
+    rc, doc = invoke(capsys, command, "box")
+    assert rc != 0 and "error" in doc, doc
+    assert not [call for call in calls if call[0] in ("stop", "start", "modify", "exec")], calls
+    assert not heals
+    assert msb.held_path("box").read_bytes() == held
+    assert {p.name: p.read_bytes() for p in home.glob("*.json")} == before
