@@ -7262,14 +7262,14 @@ _acq_msb_has_own_value() {
   _acq_secret_value_present_unreadable "$key"
 }
 
-# _acq_msb_provider_delivered SERVICE SANDBOX — 0 unless SERVICE is a provider
-# credential that SANDBOX's recorded provider selection excludes. Create binds a
-# provider only when the sandbox's selection delivers it (`--no-provider-kits`
+# _acq_msb_provider_delivered SERVICE SANDBOX — 0 when delivered, 1 for an
+# intentional exclusion, 2 when the recorded selection cannot be evaluated.
+# Create binds a provider only when the sandbox's selection delivers it (`--no-provider-kits`
 # or an external-only selection leaves the default provider out), so a later
 # `secret set` or key rotation must not push the key into that sandbox either.
 # The selection is loaded in a subshell so the caller's globals are untouched.
 # A record that exists but cannot be read, or holds an unknown selection mode,
-# fails closed (not delivered): reading it as empty would look like a legacy
+# fails closed with an error: reading it as empty would look like a legacy
 # record and deliver the default provider to a `--no-provider-kits` sandbox.
 _acq_msb_provider_delivered() {
   local service="$1" sandbox="$2" key_env ids
@@ -7279,10 +7279,13 @@ _acq_msb_provider_delivered() {
   key_env=$(acq_provider_credential_key_env "$service" 2>/dev/null) || key_env=""
   [ -n "$key_env" ] || return 0
   if ! acq_provenance_readable msb "$sandbox"; then
-    echo "acq(msb): warning: not applying '$service' to sandbox '$sandbox': its provenance record cannot be read, so its provider selection is unknown." >&2
-    return 1
+    _acq_msb_provider_selection_error "$service" "$sandbox"
+    return 2
   fi
-  ids=$(acq_provider_selection_load msb "$sandbox" && acq_provider_delivery_ids "$sandbox" msb) 2>/dev/null || return 1
+  if ! ids=$(acq_provider_selection_load msb "$sandbox" && acq_provider_delivery_ids "$sandbox" msb) 2>/dev/null; then
+    _acq_msb_provider_selection_error "$service" "$sandbox"
+    return 2
+  fi
   case "
 $ids
 " in
@@ -7293,21 +7296,31 @@ $service
   return 1
 }
 
+_acq_msb_provider_selection_error() {
+  local service sandbox
+  service=$(printf '%s' "$1" | tr -c 'A-Za-z0-9_-' '_')
+  sandbox=$(printf '%s' "$2" | tr -c 'A-Za-z0-9_-' '_')
+  echo "acq(msb): cannot evaluate provider selection for service '$service' on sandbox '$sandbox': its recorded selection is unreadable or invalid; no credential was delivered to this target." >&2
+  echo '     Repair the saved provider selection, then rerun the update or recovery command.' >&2
+}
+
 # _acq_msb_refeed_eligible SERVICE SANDBOX SCOPE — 0 when a change to SERVICE
 # in SCOPE (empty = global) should reach SANDBOX: a global change skips a
 # sandbox with its own value, and any change skips a sandbox whose provider
-# selection excludes the service.
+# selection excludes the service. Returns 1 for those intentional skips, and
+# 2 for selection-read/validation errors; callers must not discard the latter.
 _acq_msb_refeed_eligible() {
-  local service="$1" sandbox="$2" scope_name="${3:-}"
+  local service="$1" sandbox="$2" scope_name="${3:-}" rc=0
   if [ -z "$scope_name" ] && _acq_msb_has_own_value "$service" "$sandbox"; then
     acq_debug "msb modify: '$sandbox' keeps its own '$service' value"
     return 1
   fi
-  if ! _acq_msb_provider_delivered "$service" "$sandbox"; then
+  _acq_msb_provider_delivered "$service" "$sandbox" || rc=$?
+  if [ "$rc" -eq 1 ]; then
     acq_debug "msb modify: '$sandbox' provider selection excludes '$service'"
     return 1
   fi
-  return 0
+  return "$rc"
 }
 
 # _acq_msb_refeed_one SANDBOX ENV HOST [OLD_ENV OLD_HOST] [--restart] — bind ENV@HOST in one
@@ -7382,7 +7395,15 @@ _acq_msb_secret_refeed() {
   while IFS= read -r sb; do
     sb="${sb%$'\r'}"
     [ -n "$sb" ] || continue
-    _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null || continue
+    rc=0
+    _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      if [ "$rc" -ne 1 ]; then
+        failed=$((failed + 1))
+        echo 'acq(msb): secret stored, but provider selection could not be evaluated; the stored value is retained.' >&2
+      fi
+      continue
+    fi
     if [ -z "$scope_name" ] && [ "${_ACQ_MSB_PREVIOUS_CAPTURED:-0}" = 1 ]; then
       previous=$(_acq_msb_secret_previous_target "$sb")
       _old_env=$(printf '%s' "$previous" | cut -f1)
@@ -7581,14 +7602,20 @@ acq_backend_secret_set() {
 # Snapshot effective target endpoints before a global metadata write. A scoped
 # endpoint can inherit the global value without inheriting the global endpoint.
 _acq_msb_secret_capture_previous() {
-  local targets sb binding
+  local targets sb binding rc
   targets=$(_acq_msb_cli list -q 2>/dev/null) || {
     echo 'acq(msb): cannot list sandboxes before rotation; no credential was stored.' >&2
     return 1
   }
   while IFS= read -r sb; do
     sb="${sb%$'\r'}"; [ -n "$sb" ] || continue
-    _acq_msb_refeed_eligible "$1" "$sb" '' </dev/null || continue
+    rc=0
+    _acq_msb_refeed_eligible "$1" "$sb" '' </dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      [ "$rc" -ne 1 ] || continue
+      echo 'acq(msb): cannot snapshot provider selection before rotation; no credential was stored.' >&2
+      return 1
+    fi
     binding=$(_acq_msb_service_binding "$1" "$sb") || {
       echo "acq(msb): cannot resolve the previous endpoint for '$1' on '$sb'; repair its --host/--env mapping before rotation." >&2
       return 1
@@ -7654,7 +7681,7 @@ acq_backend_secret_propagate() {
     printf '%s\n' "$targets" | grep -Fxq -- "$scope_name" || return 0
   elif [ -z "$targets" ]; then return 0; fi
 
-  local _env _host _binding applied eligible=0 _probe_val sb
+  local _env _host _binding applied eligible=0 _probe_val sb rc
   [ -z "${ACQ_SECRET_NO_LIVE_REFEED:-}" ] || return 0
   # Eligible = targets that have an endpoint mapping. Each is resolved on its
   # own so a scoped-only mapping is not hidden by an absent global one.
@@ -7662,7 +7689,13 @@ acq_backend_secret_propagate() {
     sb="${sb%$'\r'}"
     [ -n "$sb" ] || continue
     if [ -n "$scope_name" ] && [ "$sb" != "$scope_name" ]; then continue; fi
-    _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null 2>/dev/null || continue
+    rc=0
+    _acq_msb_refeed_eligible "$service" "$sb" "$scope_name" </dev/null || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      [ "$rc" -ne 1 ] || continue
+      echo 'acq(msb): cannot propagate; stored credentials are unchanged because provider selection could not be evaluated.' >&2
+      return 1
+    fi
     if ! _binding=$(_acq_msb_service_binding "$service" "$sb"); then
       # Count failed resolution as eligible so the application sweep reports a
       # target failure instead of quietly treating corrupt metadata as absence.
