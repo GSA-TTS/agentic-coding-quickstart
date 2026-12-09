@@ -10,6 +10,7 @@ import json
 import math
 import os
 import selectors
+import signal
 import subprocess
 import sys
 import time
@@ -46,19 +47,54 @@ def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
         with msb_preparation._defer_spawn_termination(include_interrupt=True):
             proc = subprocess.Popen([sys.executable, "-B", "-s", "-P", "-c", entry,
                                     str(Path(__file__).resolve().parents[1])],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                env=env, start_new_session=True)
+        deadline = time.monotonic() + timeout
         output = _exchange(proc, request, timeout)
-        if proc.returncode != 0:
+        if _wait_worker(proc, deadline) != 0:
             raise PreparationError("SDK child completion refused")
         return output
     finally:
         if proc is not None:
-            if proc.poll() is None:
-                proc.kill()
-            proc.wait(timeout=1)
-            for pipe in (proc.stdin, proc.stdout):
-                if pipe is not None:
-                    pipe.close()
+            try:
+                _terminate_worker_group(proc)
+            finally:
+                for pipe in (proc.stdin, proc.stdout):
+                    if pipe is not None:
+                        pipe.close()
+
+
+def _wait_worker(proc: subprocess.Popen[bytes], deadline: float) -> int:
+    """Observe completion without reaping the leader that owns our process group."""
+    while True:
+        status = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+        if status is not None:
+            return status.si_status if status.si_code == os.CLD_EXITED else -status.si_status
+        if time.monotonic() >= deadline:
+            raise PreparationError("SDK child deadline exceeded")
+        time.sleep(0.01)
+
+
+def _terminate_worker_group(proc: subprocess.Popen[bytes]) -> None:
+    """End the owned session; host termination says nothing about guest cleanup."""
+    # The leader remains unreaped until all group signals finish, preventing
+    # reuse of its PID/group even when the worker exited before its descendants.
+    with msb_preparation._defer_spawn_termination(include_interrupt=True):
+        try:
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            time.sleep(0.1)
+        finally:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                raise PreparationError("SDK host worker cleanup unconfirmed") from None
 
 
 def _persist_quarantine(name: str) -> None:
@@ -73,21 +109,35 @@ def _persist_quarantine(name: str) -> None:
 
 
 def _clear_quarantine(name: str) -> None:
-    """Remove the marker and make the removal durable; any failure keeps the quarantine.
+    """Remove durably, restoring exclusion on any interrupted/failed clear.
 
     The best-effort ``kit_msb.hc_clear`` swallows OSError, which would let a
     preparation report success while the marker is still on disk.
     """
     root = security.host_config_dir(name)
     try:
-        (root / "fresh-quarantine").unlink()
-    except FileNotFoundError:
-        pass
-    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+        try:
+            (root / "fresh-quarantine").unlink()
+        except FileNotFoundError:
+            pass
+        fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except BaseException:
+        try:
+            with msb_preparation._defer_spawn_termination(include_interrupt=True):
+                _persist_quarantine(name)
+        except BaseException:
+            raise _RetentionUnconfirmed(
+                "SDK preparation refused; durable quarantine retention could not be established; "
+                "remove and recreate the sandbox") from None
+        raise
+
+
+class _RetentionUnconfirmed(msb_preparation.CleanupUnconfirmed):
+    """Exclusion restoration failed; never claim that durable retention succeeded."""
 
 
 def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
@@ -116,7 +166,7 @@ def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
                     output.extend(chunk)
                     if len(output) > 4096:
                         raise PreparationError("SDK child output limit exceeded")
-        proc.wait(timeout=max(0.001, deadline - time.monotonic()))
+        _wait_worker(proc, deadline)
     return bytes(output)
 
 
@@ -149,10 +199,12 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
         recheck()
         _clear_quarantine(name)
         return result
+    except _RetentionUnconfirmed:
+        raise
     except Exception:
         from .msb_preparation import CleanupUnconfirmed
 
         raise CleanupUnconfirmed("SDK preparation refused; durable quarantine retained") from None
     except BaseException:
-        # Preserve cancellation/termination; the already-written marker survives.
+        # Failed/interrupted clears restore the marker before cancellation escapes.
         raise
