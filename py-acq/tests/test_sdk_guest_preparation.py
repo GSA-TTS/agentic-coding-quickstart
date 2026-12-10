@@ -250,6 +250,11 @@ def test_process_alive_treats_procfs_disappearance_as_dead(monkeypatch, error):
     from pathlib import Path
 
     monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+    # Model a procfs host explicitly so the result does not depend on the machine.
+    original_exists = Path.exists
+    monkeypatch.setattr(
+        Path, "exists", lambda self: True if str(self) == "/proc/self/stat" else original_exists(self)
+    )
 
     def vanished(self, *args, **kwargs):
         raise error()
