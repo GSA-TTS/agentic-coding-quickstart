@@ -31,6 +31,7 @@ scripts/setup-provider-input-validator text eol=lf
 scripts/stage-windows-runtime text eol=lf
 scripts/test-acq-bash32 text eol=lf
 scripts/test-acq-bats text eol=lf
+scripts/test-acq-bats-changed text eol=lf
 scripts/test-py-acq-sharded text eol=lf
 scripts/test-uninstall-macos text eol=lf
 scripts/validate-git-executable-modes text eol=lf
