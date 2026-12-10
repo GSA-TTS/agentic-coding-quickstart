@@ -25,10 +25,34 @@ permissions:
   contents: read
 
 jobs:
-  pre-commit:
+  policy:
+    name: Select offline-suite policy
     runs-on: ubuntu-latest
-    # The bats suite alone takes 9-14 minutes on a hosted runner, and the upstream
-    # sync added three suites; 15 minutes cancelled runs that were still passing.
+    timeout-minutes: 2
+    outputs:
+      skip_bats: ${{ steps.policy.outputs.skip_bats }}
+      skip_reason: ${{ steps.policy.outputs.skip_reason }}
+    steps:
+      - name: Select offline-suite policy
+        id: policy
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]; then
+            echo "skip_bats=true" >>"$GITHUB_OUTPUT"
+            echo "skip_reason=python-target-pr" >>"$GITHUB_OUTPUT"
+            echo "Python-target PR: skipping only pre-commit hook test-acq."
+          else
+            echo "skip_bats=false" >>"$GITHUB_OUTPUT"
+          fi
+
+  hooks:
+    name: pre-commit hooks
+    needs: policy
+    runs-on: ubuntu-latest
+    # Retain the existing timeout for all non-Bats hooks and setup.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -70,20 +94,6 @@ jobs:
             pre-commit-${{ runner.os }}-
       - name: Install pre-commit
         run: python -m pip install pre-commit
-      - name: Select offline-suite policy
-        id: policy
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]; then
-            echo "skip_bats=true" >>"$GITHUB_OUTPUT"
-            echo "skip_reason=python-target-pr" >>"$GITHUB_OUTPUT"
-            echo "Python-target PR: skipping only pre-commit hook test-acq."
-          else
-            echo "skip_bats=false" >>"$GITHUB_OUTPUT"
-          fi
       # The pinned Patterns provider-input validator is invoked by the offline
       # suite. Install and select setup-python's exact runtime instead of the
       # runner's ambient system interpreter.
@@ -116,5 +126,120 @@ jobs:
           ACQ_TEST_PATTERNS_REPO: ${{ runner.temp }}/agentic-coding-patterns
           ACQ_TEST_PROVIDER_INPUT_PYTHON: ${{ env.pythonLocation }}/bin/python
           ACQ_BATS_TIMING: '1'
-          SKIP: ${{ steps.policy.outputs.skip_bats == 'true' && 'test-acq' || '' }}
+          # Full Bats coverage lives in the matrix, never the scoped local hook.
+          SKIP: test-acq
         run: pre-commit run --all-files --show-diff-on-failure --color=always --verbose
+
+  offline-suite:
+    name: acq offline suite (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: policy
+    if: needs.policy.outputs.skip_bats == 'false'
+    runs-on: ubuntu-latest
+    # Three whole-file partitions replace the former 25-minute single suite.
+    # Retain setup/long-file margin and measure it in each timing summary (ADR-0077).
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      ACQ_SHARD_ID: ${{ matrix.shard }}of${{ strategy.job-total }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Ensure GNU parallel is available
+        run: |
+          if ! command -v parallel >/dev/null 2>&1; then
+            sudo apt-get update && sudo apt-get install -y parallel
+          fi
+          parallel --version | head -1
+      - name: Install Patterns provider-input validator dependencies
+        run: |
+          "$pythonLocation/bin/python" -m pip install --require-hashes --requirement scripts/provider-input-validator-requirements-linux.txt
+          printf 'ACQ_PROVIDER_INPUT_PYTHON=%s\n' "$pythonLocation/bin/python" >> "$GITHUB_ENV"
+      - name: Check out pinned Patterns validator contract
+        run: |
+          set -euo pipefail
+          patterns_ref=$(sed -n 's/^PATTERNS_KIT_REF="\([0-9a-f]\{40\}\)"$/\1/p' acq.backends/common.sh)
+          [ -n "$patterns_ref" ]
+          patterns_dir="$RUNNER_TEMP/agentic-coding-patterns"
+          git -C "$RUNNER_TEMP" init -q agentic-coding-patterns
+          git -C "$patterns_dir" remote add origin https://github.com/GSA-TTS/agentic-coding-patterns.git
+          git -C "$patterns_dir" fetch -q --depth 1 origin "$patterns_ref"
+          git -C "$patterns_dir" checkout -q --detach FETCH_HEAD
+          [ "$(git -C "$patterns_dir" rev-parse HEAD)" = "$patterns_ref" ]
+          test -z "$(git -C "$patterns_dir" status --porcelain)"
+          chmod -R a-w "$patterns_dir"
+      - name: Run acq offline suite
+        env:
+          ACQ_TEST_PATTERNS_REPO: ${{ runner.temp }}/agentic-coding-patterns
+          ACQ_TEST_PROVIDER_INPUT_PYTHON: ${{ env.pythonLocation }}/bin/python
+          ACQ_BATS_TIMING: '1'
+          ACQ_BATS_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bats-timing"
+          date +%s > "$RUNNER_TEMP/bats-timing/start-epoch"
+          bash scripts/test-acq-bats 2>&1 | tee "$RUNNER_TEMP/bats-timing/bats.log"
+          grep -q "^test-acq-bats: shard ${ACQ_BATS_SHARD}:" "$RUNNER_TEMP/bats-timing/bats.log" || {
+            echo "::error::scripts/test-acq-bats did not run shard ${ACQ_BATS_SHARD}" >&2
+            exit 1
+          }
+      - name: Summarize bats timings
+        if: always()
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          BATS_JOB_TIMEOUT_MINUTES: '20'
+        run: |
+          python3 scripts/summarize-bats-timing \
+            --log "$RUNNER_TEMP/bats-timing/bats.log" \
+            --start-epoch-file "$RUNNER_TEMP/bats-timing/start-epoch" \
+            --timeout-minutes "$BATS_JOB_TIMEOUT_MINUTES" \
+            --json "$RUNNER_TEMP/bats-timing/timing.json" \
+            --summary-file "$GITHUB_STEP_SUMMARY" || true
+
+  pre-commit:
+    name: pre-commit
+    needs: [policy, hooks, offline-suite]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Evaluate upstream results
+        env:
+          POLICY_RESULT: ${{ needs.policy.result }}
+          SKIP_BATS: ${{ needs.policy.outputs.skip_bats }}
+          SKIP_REASON: ${{ needs.policy.outputs.skip_reason }}
+          HOOKS_RESULT: ${{ needs.hooks.result }}
+          TEST_RESULT: ${{ needs.offline-suite.result }}
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -euo pipefail
+          echo "policy=$POLICY_RESULT skip_bats=$SKIP_BATS hooks=$HOOKS_RESULT suite=$TEST_RESULT (all shard legs)"
+          [ "$POLICY_RESULT" = success ] && [ "$HOOKS_RESULT" = success ] || {
+            echo "::error::policy and every non-Bats hook must succeed — failing closed."
+            exit 1
+          }
+          case "$SKIP_BATS" in
+            false)
+              [ "$TEST_RESULT" = success ] || {
+                echo "::error::every offline shard must succeed (suite=$TEST_RESULT)."
+                exit 1
+              }
+              ;;
+            true)
+              [ "$TEST_RESULT" = skipped ] && [ "$SKIP_REASON" = python-target-pr ] &&
+                [ "$EVENT_NAME" = pull_request ] && [ "$PR_BASE_REF" = migration/python-cross-platform ] || {
+                echo "::error::skipped suite without the Python-target PR policy — failing closed."
+                exit 1
+              }
+              ;;
+            *) echo "::error::unexpected skip_bats output — failing closed."; exit 1 ;;
+          esac

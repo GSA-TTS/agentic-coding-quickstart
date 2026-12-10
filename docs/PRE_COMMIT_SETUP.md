@@ -1,8 +1,18 @@
+---
+title: "Pre-commit Hooks Setup"
+description: "Install optional local hooks and understand scoped Bats feedback versus the full CI gate"
+status: canonical
+tier: 2
+last_updated: "2026-12-10"
+related_files: [".pre-commit-config.yaml", ".github/workflows/pre-commit.yml", "scripts/test-acq-bats-changed", "CONTRIBUTING.md", "docs/adr/0077-shard-precommit-and-scope-local-bats.md"]
+---
+
 # Pre-commit Hooks Setup
 
 This repository includes an optional pre-commit configuration that provides:
 - Secret detection (via gitleaks)
 - Basic file hygiene checks (trailing whitespace, end-of-file-fixer, YAML/JSON validation)
+- ShellCheck, Markdown lint and scoped local Bats feedback
 
 > [!NOTE]
 > Pre-commit hooks are **opt-in** — install them yourself with `pre-commit install`.
@@ -89,6 +99,30 @@ acq exec SANDBOX_NAME -- pre-commit run --all-files
 ```
 
 The agent should be configured to run pre-commit checks before committing if hooks are installed. If hooks are not installed, the agent will commit normally.
+
+## Local Bats Selection and Full CI Coverage
+
+The `test-acq` hook passes changed filenames to `scripts/test-acq-bats-changed`.
+It runs changed Bats files, tests referencing each changed non-test source path
+or basename, plus `test/bats/10-name-derivation.bats` as a small fixed smoke set.
+It prints selected files and clearly distinguishes this feedback from full CI.
+Empty, unknown, invalid or unavailable inputs and selection failures fall back
+to the full suite. Shared runner/harness files, vendor pins, hook configuration
+and workflow changes always run the full suite. To demand every test explicitly:
+
+```sh
+ACQ_FULL_SUITE=1 pre-commit run test-acq --all-files
+```
+
+The hook id remains `test-acq`; existing `SKIP=test-acq` behavior is unchanged.
+CI separates all other hooks (`pre-commit hooks`) from three full-suite
+`acq offline suite (shard i/3)` legs. Each has a timing summary and 20-minute
+timeout. The required aggregate `pre-commit` fails closed on any failed,
+cancelled or unexpectedly skipped dependency. The existing Python-target PR
+exception is accepted only with its exact reason; pushes and merge groups
+run every shard. Administrators should retain `pre-commit` as the required
+check, not select a shard or hooks-only job. See
+[ADR-0077](adr/0077-shard-precommit-and-scope-local-bats.md).
 
 ---
 

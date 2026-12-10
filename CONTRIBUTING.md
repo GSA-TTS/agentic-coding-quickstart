@@ -3,7 +3,7 @@ title: "Contributing to Agentic Coding Quickstart"
 description: "Development, verification, and contribution workflow for acq"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-10"
 ---
 
 # Contributing to Agentic Coding Quickstart
@@ -81,6 +81,7 @@ This project operates under professional standards of conduct. All contributors:
 | `install.sh`, `install.ps1`         | Bash-default dual-channel installers (ADR-0053). Ordinary invocation retains the stable Bash route; an explicit pinned Python preview uses an isolated root and preview-named commands. The preview verifies the release archive and provenance, supports offline assets, and never installs the current checkout (see `docs/howto/acq.md`, "acq v1 installers"). |
 | `scripts/rotate-apikey`             | Rotate your USAi API key secret (`acq usai-rotate-api-key`) |
 | `scripts/test-acq-bats`             | Offline unit suite for acq (bats-core) |
+| `scripts/test-acq-bats-changed`     | Local hook: changed/referencing Bats files plus smoke, full suite on uncertainty |
 | `scripts/test-acq-bash32`           | Same suite, or a syntax preflight, under a verified Bash 3.2.57 (helpers: `scan-heredoc-subst.py`, `fetch-bash32-oci.py`) |
 | `scripts/bats-shard`                | Picks the `test/bats` files for shard `I/N` (used by `ACQ_BATS_SHARD=I/N`) |
 | `scripts/verify-backends`           | Live end-to-end backend verification (needs Docker or KVM) |
@@ -142,6 +143,31 @@ npm ci --prefix .github/linters
 
 > [!NOTE]
 > `npm run check` auto-fixes some issues (markdown, whitespace, EOF) — review and stage the changes it makes.
+
+### Local Bats feedback and the CI gate
+
+Ordinary local `test-acq` hooks receive filenames from pre-commit and run
+`scripts/test-acq-bats-changed`: changed `test/bats/*.bats` files, every Bats file
+referencing each changed source's path or basename, and the small fixed
+`10-name-derivation.bats` smoke file. Selection is printed and deduplicated.
+This is heuristic feedback, not proof of the full suite. Missing/unknown inputs,
+selection errors, shared runners/harnesses, vendor pins, `.pre-commit-config.yaml`
+and workflow changes run the full suite. Force the full suite explicitly with:
+
+```sh
+ACQ_FULL_SUITE=1 pre-commit run test-acq --all-files
+```
+
+CI never uses scoped selection. The Pre-commit workflow runs all other hooks as
+`pre-commit hooks` with `SKIP=test-acq`, and the full offline suite as three
+`acq offline suite (shard i/3)` legs, each with a 20-minute limit and timing
+summary. The sole aggregate is named exactly `pre-commit`, preserving required
+check settings. It fails unless policy detection, every other hook and every
+shard succeed; failure, cancellation or unexpected skip cannot turn green.
+Only PRs targeting `migration/python-cross-platform` may skip Bats, with the
+explicit policy reason; pushes and merge groups run all shards. The independent
+Bash 3.2 required gate is unchanged. See
+[ADR-0077](docs/adr/0077-shard-precommit-and-scope-local-bats.md).
 
 This repository carries Bash and Python implementations with offline Bats,
 pytest, vector and qualification-evaluator suites. The community kits it
@@ -278,10 +304,11 @@ network), built on [bats-core](https://github.com/bats-core/bats-core) (ADR-0025
   `test/bats/155-summarize-bats-timing.bats`. The tool is split into
   `scripts/summarize-bats-timing` (entry point) and `scripts/bats_timing_core.py` /
   `scripts/bats_timing_render.py` to stay within the size limits in Development Standards.
-  Each bash 3.2 CI shard leg runs it after the suite: the table appears in that leg's
+  Each Pre-commit and bash 3.2 CI shard leg runs it after the suite: the table appears in that leg's
   job summary under `bats timing (shard: <i>of<n>)`, and the JSON record is uploaded
-  as the artifact `bats-timing-<i>of<n>-<run attempt>` (30 days). Both steps are
-  advisory and cannot fail the job.
+  by bash 3.2 as the artifact `bats-timing-<i>of<n>-<run attempt>` (30 days).
+  Pre-commit retains the table in its job summary. Timing reporting is advisory
+  and cannot fail the job.
 
   The shared harness uses an offline Git transport fixture for the exact pinned
   Patterns kit fetch. Local fixture repositories still use real Git; unhandled

@@ -70,15 +70,15 @@ def test_relevance_uses_actual_event_base_and_push_runs_everything(name, tmp_pat
 
 def test_precommit_skips_only_bats_for_python_target_prs(tmp_path):
     text = _text("pre-commit")
-    policy = text.split("      - name: Select offline-suite policy\n", 1)[1].split("      - name: Install Patterns", 1)[0]
-    run = text.split("      - name: Run pre-commit\n", 1)[1]
+    policy = text.split("      - name: Select offline-suite policy\n", 1)[1].split("\n  hooks:", 1)[0]
+    run = text.split("      - name: Run pre-commit\n", 1)[1].split("\n  offline-suite:", 1)[0]
 
     assert 'PR_BASE_REF: ${{ github.event.pull_request.base.ref }}' in policy
     assert '[ "$EVENT_NAME" = "pull_request" ] && [ "$PR_BASE_REF" = "migration/python-cross-platform" ]' in policy
     assert 'skip_bats=true' in policy
     assert 'Python-target PR: skipping only pre-commit hook test-acq.' in policy
     assert 'skip_bats=false' in policy
-    assert 'SKIP: ${{ steps.policy.outputs.skip_bats == \'true\' && \'test-acq\' || \'\' }}' in run
+    assert 'SKIP: test-acq' in run
     assert 'pre-commit run --all-files --show-diff-on-failure --color=always --verbose' in run
 
     script = policy.split("        run: |\n", 1)[1].split("\n      #", 1)[0]
