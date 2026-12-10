@@ -5,6 +5,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+
 from test_install import _make_release
 from test_install import _run_raw_installer as _run_installer
 
@@ -510,6 +511,7 @@ def test_unsafe_release_symlink_fails_closed(tmp_path, links):
 def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
     stable = tmp_path / "stable.sh"
     import hashlib
+    import re
 
     source = (ROOT / "install.sh").read_text()
     start = "stable_bash_install() (\n"
@@ -517,8 +519,17 @@ def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
     assert source.count(start) == 1 and source.count(end) == 1
     embedded = source.split(start, 1)[1].split(end, 1)[0].encode()
     # Independent pin of the upstream stable installer verified before embedding.
+    # Normalize only release-please's version value so release bumps retain the pin.
     # A changed body fails even when the wrapper dispatches to that changed body.
-    assert hashlib.sha256(embedded).hexdigest() == "3c25a02de4a1f7c38c2b1e8975c9f0802a9073bee0fa55bd91b3ea4414251005"
+    version_line = rb'^DEFAULT_RELEASE_VERSION="[^"]*" # x-release-please-version$'
+    assert len(re.findall(version_line, embedded, re.MULTILINE)) == 1
+    normalized = re.sub(
+        version_line,
+        b'DEFAULT_RELEASE_VERSION="0.0.0" # x-release-please-version',
+        embedded,
+        flags=re.MULTILINE,
+    )
+    assert hashlib.sha256(normalized).hexdigest() == "fae7d08ca09bee0957aabb6269e337dc730f6798ff3b351acd8ca41b87cec5f8"
     stable.write_bytes(embedded)
     home = tmp_path / "home"
     home.mkdir()
