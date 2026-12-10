@@ -235,7 +235,10 @@ def _process_alive(pid):
     try:
         text = status.read_text()
     except (FileNotFoundError, ProcessLookupError):
-        # The process exited between the signal probe and the procfs read.
+        # Without procfs (macOS) the successful signal probe is the only verdict.
+        if not Path("/proc/self/stat").exists():
+            return True
+        # On a procfs host the process exited between the probe and the read.
         return False
     # An orphan zombie is dead; its reap belongs to the host's init process.
     return not text.split(") ", 1)[1].startswith("Z")
@@ -253,6 +256,33 @@ def test_process_alive_treats_procfs_disappearance_as_dead(monkeypatch, error):
 
     monkeypatch.setattr(Path, "read_text", vanished)
     assert _process_alive(4242) is False
+
+
+def test_process_alive_without_procfs_keeps_the_signal_probe_verdict(monkeypatch):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    original = Path.read_text
+
+    def no_procfs(self, *args, **kwargs):
+        if str(self).startswith("/proc/"):
+            raise FileNotFoundError(str(self))
+        return original(self, *args, **kwargs)
+
+    original_exists = Path.exists
+    monkeypatch.setattr(Path, "read_text", no_procfs)
+    monkeypatch.setattr(
+        Path, "exists", lambda self: False if str(self).startswith("/proc") else original_exists(self)
+    )
+    try:
+        assert child.poll() is None
+        assert _process_alive(child.pid) is True
+    finally:
+        monkeypatch.undo()
+        child.kill()
+        child.wait()
 
 
 def test_process_alive_still_surfaces_unrelated_io_errors(monkeypatch):
