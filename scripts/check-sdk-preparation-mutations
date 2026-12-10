@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = (
     ("refresh-before-admission", "sdk_guest_preparation.py",
-     "        recheck()\n        kit_msb.hc_clear", "        kit_msb.hc_clear",
+     "        recheck()\n        _clear_quarantine(name)", "        _clear_quarantine(name)",
      "test_sdk_guest_preparation.py", "test_child_success_rechecks_before_clearing_quarantine"),
     ("stopped-no-autostart", "sdk_preparation.py",
      "sandbox.ping()", "sandbox.ensure_running()",
