@@ -94,7 +94,7 @@ only agent, provider and CA prerequisites are preparation-fatal at create.
 
 ## Managed preparation job inventory
 
-The exact candidate session pin is `msb 0.8.4`, consistent with ADR-0077.
+The exact candidate session pin is `msb 0.8.4`, consistent with ADR-0079.
 Its acknowledgment contract is **unverified**: native `msb jobs --all --limit`
 shape and foreground-job visibility have not been qualified on 0.8.4.
 Offline fixtures do not establish native compatibility.
