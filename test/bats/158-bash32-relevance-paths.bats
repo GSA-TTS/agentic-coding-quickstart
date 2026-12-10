@@ -59,6 +59,7 @@ README.md
 AGENTS.md
 scripts/test-acq-lib.sh
 scripts/test-acq-bats
+scripts/test-acq-bats-changed
 scripts/test-acq-bash32
 scripts/test-py-acq-sharded
 scripts/bats-shard
@@ -259,7 +260,8 @@ _workflow_pathspecs() {
   [[ "$workflow" == *'PR_BASE_REF: ${{ github.event.pull_request.base.ref }}'* ]]
   [[ "$workflow" == *'"$PR_BASE_REF" = "migration/python-cross-platform"'* ]]
   [[ "$workflow" == *'Python-target PR: skipping only pre-commit hook test-acq.'* ]]
-  [[ "$workflow" == *"SKIP: \${{ steps.policy.outputs.skip_bats == 'true' && 'test-acq' || '' }}"* ]]
+  [[ "$workflow" == *'SKIP: test-acq'* ]]
+  [[ "$workflow" == *"if: needs.policy.outputs.skip_bats == 'false'"* ]]
   [[ "$workflow" == *'pre-commit run --all-files --show-diff-on-failure --color=always --verbose'* ]]
 }
 

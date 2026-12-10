@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Local feedback only; CI runs all files in whole-file shards (ADR-0077).
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+# A full-suite fallback must not inherit a caller's shard restriction.
+unset ACQ_BATS_SHARD
+
+full_suite() {
+  echo "test-acq-bats-changed: full suite ($1); CI runs the whole suite."
+  exec bash scripts/test-acq-bats
+}
+
+case "${ACQ_FULL_SUITE:-0}" in
+  0) ;;
+  1) full_suite 'ACQ_FULL_SUITE=1' ;;
+  *) full_suite 'unknown ACQ_FULL_SUITE value' ;;
+esac
+[ "$#" -gt 0 ] || full_suite 'no changed files supplied'
+
+# Foundational name derivation: no long process-lifetime waits.
+selected=(test/bats/10-name-derivation.bats)
+[ -r "${selected[0]}" ] || full_suite 'smoke file unavailable'
+tests=(test/bats/*.bats)
+[ -r "${tests[0]}" ] || full_suite 'cannot enumerate tests'
+for changed in "$@"; do
+  case "$changed" in
+    scripts/test-acq-bats|scripts/test-acq-bats-changed|scripts/test-acq-bash32|scripts/bats-shard|test/bats/helper.bash|scripts/test-acq-lib.sh|.pre-commit-config.yaml|.github/workflows/*|test/vendor/*|.gitmodules)
+      full_suite "shared input: $changed" ;;
+    ''|/*|../*|*/../*|*/..|*$'\n'*|*$'\r'*) full_suite 'invalid changed path' ;;
+    test/bats/*.bats)
+      [ -r "$changed" ] || full_suite 'changed test unavailable'
+      selected+=("$changed")
+      continue ;;
+  esac
+  [ -r "$changed" ] && [ -f "$changed" ] || full_suite 'changed source unavailable'
+  # Fixed strings, not regex or executable input; path and basename both count.
+  rc=0
+  matches=$(grep -lF -e "$changed" -e "${changed##*/}" -- "${tests[@]}") || rc=$?
+  [ "$rc" -eq 0 ] && [ -n "$matches" ] || full_suite 'unknown source mapping or grep failure'
+  while IFS= read -r test_file; do
+    [ -r "$test_file" ] || full_suite 'mapped test unavailable'
+    selected+=("$test_file")
+  done <<<"$matches"
+done
+# Sort/deduplicate while retaining filenames as individual argv entries.
+selection=$(printf '%s\n' "${selected[@]}" | LC_ALL=C sort -u) || full_suite 'selection failed'
+[ -n "$selection" ] || full_suite 'empty selection'
+selected=()
+while IFS= read -r test_file; do selected+=("$test_file"); done <<<"$selection"
+echo "test-acq-bats-changed: selected ${#selected[@]} file(s); CI runs the whole suite."
+printf 'test-acq-bats-changed:   %s\n' "${selected[@]}"
+exec bash scripts/test-acq-bats "${selected[@]}"

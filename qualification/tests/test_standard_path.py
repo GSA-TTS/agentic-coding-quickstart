@@ -13,8 +13,8 @@ class StandardPathTests(unittest.TestCase):
                           config, re.S)
         self.assertIsNotNone(match, 'terminal regressions must be wired into the standard hook suite')
         hook = match.group(1)
-        self.assertRegex(hook, r'(?m)^        entry: bash scripts/test-acq-bats$')
-        self.assertRegex(hook, r'(?m)^        pass_filenames: false$')
+        self.assertRegex(hook, r'(?m)^        entry: bash scripts/test-acq-bats-changed$')
+        self.assertRegex(hook, r'(?m)^        pass_filenames: true$')
         pattern = re.search(r"(?m)^        files: '([^']+)'$", hook).group(1)
         for path in ['test/secret-terminal.py', 'test/bats/47-secret-terminal.bats',
                      'acq.backends/secret-store.sh']:

@@ -3,7 +3,7 @@ title: "Architecture decision records"
 description: "Index of numeric canonical decision records and their recorded status"
 status: canonical
 tier: 2
-last_updated: "2026-12-04"
+last_updated: "2026-12-10"
 ---
 
 # Architecture decision records
@@ -15,6 +15,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
+| [0077](0077-shard-precommit-and-scope-local-bats.md) | Shard pre-commit CI and scope local Bats feedback | proposed |
 | [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |
 | [0073](0073-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
 | [0054](0054-python-kit-scalar-comments.md) | Use quote-aware scalar comments and refuse flow argv in Python kits | proposed |

@@ -102,7 +102,9 @@ repos:
   # safe in CI. The vendored bats runner (test/vendor/bats-core) and the tests
   # (test/bats/*.bats) reuse the stub library scripts/test-acq-lib.sh via
   # test/bats/helper.bash, so a change to acq, the adapters, the stub library, or
-  # any test re-runs it.
+  # any test re-runs relevant files locally. CI runs every file in three shards
+  # and requires their aggregate result (ADR-0077). Shared inputs and unknown
+  # mappings run the full suite locally; ACQ_FULL_SUITE=1 forces it explicitly.
   #
   # ONE DELIBERATE EXCEPTION: test/bats/101-sbx-grammar-acceptance.bats does NOT
   # call acq_setup_stubs, because the single thing it asserts is that the REAL
@@ -118,10 +120,11 @@ repos:
     hooks:
       - id: test-acq
         name: acq offline unit suite (bats)
-        entry: bash scripts/test-acq-bats
+        entry: bash scripts/test-acq-bats-changed
         language: system
-        pass_filenames: false
-        files: '^(acq|acq\.backends/.*|scripts/(test-acq-lib\.sh|test-acq-bats|test-acq-bash32|test-py-acq-sharded|fetch-bash32-oci\.py|scan-heredoc-subst\.py|bats-shard|run-shellcheck|probe-msb-node-startup|test-probe-msb-node-startup\.py|test-uninstall-macos|uninstall-acceptance-(helper\.py|lib\.sh)|fix-exec-bits|validate-git-executable-modes|verify-backends|verify-host-authority-live(-lib\.sh|-steps\.sh|-manual\.txt)?|summarize-bats-timing|bats_timing_(core|render)\.py)|test/bats/.*|test/secret-terminal\.py|\.github/workflows/(bash32-compat|macos-uninstall-acceptance)\.yml)$'
+        pass_filenames: true
+        require_serial: true
+        files: '^(acq|acq\.backends/.*|scripts/(test-acq-lib\.sh|test-acq-bats(-changed)?|test-acq-bash32|test-py-acq-sharded|fetch-bash32-oci\.py|scan-heredoc-subst\.py|bats-shard|run-shellcheck|probe-msb-node-startup|test-probe-msb-node-startup\.py|test-uninstall-macos|uninstall-acceptance-(helper\.py|lib\.sh)|fix-exec-bits|validate-git-executable-modes|verify-backends|verify-host-authority-live(-lib\.sh|-steps\.sh|-manual\.txt)?|summarize-bats-timing|bats_timing_(core|render)\.py)|test/bats/.*|test/vendor/.*|test/secret-terminal\.py|\.gitmodules|\.pre-commit-config\.yaml|\.github/workflows/.*\.yml)$'
 
       # Offline evaluator unit/regression tests, not release qualification.
       # Hosted pre-commit runs --all-files, so this is also a standard CI gate.
