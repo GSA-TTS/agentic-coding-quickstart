@@ -386,7 +386,6 @@ Usage:
   acq kit source rm PATH_OR_REPO                  Unregister a collection or repository
 
 Deprecated alias: acq kit-source add|ls|rm (use acq kit source).
-
 REPO is host/owner/repo (a pasted clone URL or git+https ref is normalized).
 PATH is an existing local directory; use ./ for an unambiguous relative path.
 Local and remote sources share the kit_sources registry; locals supplement the default
@@ -397,10 +396,8 @@ which defaults to integrations/isolation/acq-kits.
 Omitting --ref resolves the remote default branch now and saves its full commit.
 Resolution failure saves nothing. Only --allow-unpinned keeps a source floating.
 Ref-less ACQ_KIT_SOURCES entries do not auto-pin; supply a hash or @~HEAD.
-A trusted source may be FETCHED from, and its provider kits may be selected. It
-does NOT extend to the validation control plane: the provider-input validator and
-its schemas stay pinned to the Patterns release, so a new source can ship kits but
-cannot redefine what a valid kit is.
+Trusted sources may supply kits, but cannot redefine validation: provider-input
+validators and schemas remain pinned to the shipped Patterns release.
 
 Sources live in ~/.config/acq/config.yaml as `kit_sources:`; the shipped default
 is github.com/GSA-TTS/agentic-coding-patterns pinned to the release acq was built
@@ -409,7 +406,6 @@ ACQ_EXTRA_KIT_SOURCES still ADDS allowlist prefixes (backward compatibility).
 Use repo@~HEAD or repo@~branch in ACQ_KIT_SOURCES to explicitly allow a floating
 source. Floating uses warn; selected commits persist until `acq kit update`.
 Both configure and create-time pickers discover extra kits from trusted sources.
-
 Trust is per repository: trusting host/owner/one does not trust host/owner/two.
 The shipped default is the pinned control plane: `rm` refuses it (in any letter
 case), and its owner prefix stays on the backend allowlist.
@@ -417,15 +413,12 @@ case), and its owner prefix stays on the backend allowlist.
 trusted source still needs it, and FAILS (leaving the source registered, with a
 recovery command) if the backend allowlist cannot be updated.
 
-`ls` also lists the provider kits each source publishes (by scanning for
-*/provider-input.json). Discovery is best-effort: an unreachable source simply
-lists nothing.
+`ls` also discovers provider kits; unreachable sources are reported explicitly.
 
 Pick the provider kit acq uses by default with `acq configure`, or set
 `provider_kit: <source>/<kit>` in config.yaml (default:
 agentic-coding-patterns/usai-provider). Per-run selection is still
 ACQ_PROVIDER_KITS / --no-provider-kits.
-
 See docs/howto/acq.md ("Trusted kit sources").
 KITSOURCEUSAGE
 }

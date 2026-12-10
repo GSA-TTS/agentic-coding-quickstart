@@ -3,15 +3,17 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-12-08"
+last_updated: "2026-12-10"
 ---
 
 # acq-py — Python implementation of acq v1
 
 This directory is the Python implementation of the `acq` wrapper (ADR-0056).
-It implements every subcommand the Bash `acq help` lists and all documented
+It implements the shared subcommands and all documented
 `run`/`create` flags (`--clone` among them) on both backends (msb and sbx).
 Some intentional security and UX differences from Bash are documented; for
+example, bundled `kit skills` inspection and floating-source lifecycle are
+currently Bash-only. Python requires explicit immutable remote pins. For
 example, a kit outside the pinned built-in bundle is applied only when its ref
 is pinned to a full commit, and a local kit directory is copied into acq's
 private cache and checked there before it is applied. ADR-0065 and ADR-0066

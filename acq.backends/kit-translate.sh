@@ -110,6 +110,110 @@ _kit_anon_protocols() {
 # an enterprise-mirror rewrite can apply, with prompts still disabled.
 # In both modes core.hooksPath names the null device, which holds no hook, so
 # a hook from the user's config never runs in the kit cache.
+# Informational discovery has a wall-clock and cache budget, including children
+# of Git/helpers. Job control gives the worker a dedicated process group on Bash
+# 3.2 without requiring GNU timeout (not shipped on macOS).
+_kit_discovery_run() (
+  local root="$1" seconds="${ACQ_DISCOVERY_TIMEOUT:-60}" worker timer monitor rc=0 stage parent reuse="${_ACQ_KIT_FETCH_ROOT:-}"
+  shift
+  case "$seconds" in ''|*[!0-9]*|0) echo 'acq: invalid discovery timeout.' >&2; return 1 ;; esac
+  [ "${#seconds}" -le 3 ] && [ "$seconds" -le 300 ] || return 1
+  parent=$(_kit_tmp_dir) || return 1
+  if [ "$1" = kit_translate_fetch ]; then
+    parent="${root%/*}"
+    mkdir -p -- "$parent" || return 1
+  fi
+  stage=$(mktemp -d "$parent/acq-discovery.XXXXXX") || return 1
+  trap '_kit_discovery_cleanup' EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  set -m
+  (
+    local _ACQ_DISCOVERY_STAGE_ROOT="$stage" _ACQ_KIT_FETCH_ROOT="$stage/reuse"
+    mkdir -p "$stage/reuse" || exit 1
+    ulimit -f 65536 || exit 1
+    if [ -n "$reuse" ]; then
+      [ -d "$reuse" ] && [ ! -L "$reuse" ] || exit 1
+      cp -R "$reuse/." "$stage/reuse/" || exit 1
+    fi
+    "$@"
+    rc=$?
+    # The size probe is inside the deadline-protected worker group, including
+    # this final check. A stalled traversal cannot hold the caller indefinitely.
+    _kit_discovery_size_ok "$stage" || exit 1
+    if [ "$rc" -eq 0 ] && [ -n "$reuse" ]; then
+      local entry
+      for entry in "$stage/reuse"/*; do
+        [ -e "$entry" ] || continue
+        [ -e "$reuse/${entry##*/}" ] || _kit_discovery_reuse_publish "$entry" "$reuse" || exit 1
+      done
+    fi
+    exit "$rc"
+  ) &
+  worker=$!
+  (
+    command sleep "$seconds"
+    echo 'acq: discovery exceeded its time budget.' >&2
+    kill -KILL -- "-$worker" 2>/dev/null || :
+  ) &
+  timer=$!
+  (
+    while :; do
+      command sleep 1
+      if ! _kit_discovery_size_ok "$stage"; then
+        kill -KILL -- "-$worker" 2>/dev/null || :
+        exit 1
+      fi
+    done
+  ) &
+  monitor=$!
+  set +m
+  wait "$worker" || rc=$?
+  return "$rc"
+)
+
+# Never expose a partial copy under a verified-source key. Failed or interrupted
+# copies may leave scratch storage, but it is not eligible for source lookup.
+_kit_discovery_reuse_publish() (
+  local source="$1" reuse="$2" temporary
+  temporary=$(mktemp -d "$reuse/.acq-discovery-copy.XXXXXX") || return 1
+  trap 'rm -rf -- "$temporary"' EXIT
+  cp -R "$source" "$temporary/source" || return 1
+  [ -e "$reuse/${source##*/}" ] || mv -- "$temporary/source" "$reuse/${source##*/}"
+)
+
+_kit_discovery_size_ok() {
+  local size
+  size=$(du -sk "$1" 2>/dev/null) || return 1
+  size="${size%%[[:space:]]*}"
+  [ "$size" -le 131072 ] || {
+    echo 'acq: discovery exceeded its 128 MiB cache budget.' >&2; return 1;
+  }
+}
+
+# Parent-owned group cleanup also kills TERM-ignoring grandchildren and children
+# left by a successful leader. Reap timer/monitor without waiting on their probes.
+_kit_discovery_cleanup() {
+  local status=$? pid backup
+  for pid in "${worker:-}" "${timer:-}" "${monitor:-}"; do
+    [ -z "$pid" ] || kill -KILL -- "-$pid" 2>/dev/null || :
+  done
+  for pid in "${worker:-}" "${timer:-}" "${monitor:-}"; do
+    [ -z "$pid" ] || wait "$pid" 2>/dev/null || :
+  done
+  # A failed rollback or forced interruption may leave the only old payload
+  # inside publication storage. Retain the enclosing stage for manual recovery.
+  for backup in "$stage"/*/backup "$stage"/.[!.]*/backup; do
+    if [ -e "$backup" ] || [ -L "$backup" ]; then
+      printf 'kit-translate: previous payload retained at %q\n' "$backup" >&2
+      return "$status"
+    fi
+  done
+  rm -rf -- "$stage"
+  return "$status"
+}
+
 _kit_git_fetch_into() {
   local mode="$1" destdir="$2" url="$3" ref="$4" dir="$5"
   (
@@ -351,7 +455,7 @@ _kit_fetch_materialize() (
   # Build the complete payload next to its destination, even if the private
   # source lives on another filesystem. No cross-device move can lose the old
   # payload after it has been renamed to the backup.
-  stage=$(mktemp -d "$(dirname "$destdir")/.acq-kit-publish.XXXXXX") || return 1
+  stage=$(mktemp -d "${_ACQ_DISCOVERY_STAGE_ROOT:-$(dirname "$destdir")}/.acq-kit-publish.XXXXXX") || return 1
   trap '_kit_fetch_publication_cleanup "$stage"' EXIT
   mkdir -p "$stage/payload/$dir" || return 1
   # checkout-index preserves files marked export-ignore/export-subst, unlike
@@ -364,6 +468,7 @@ _kit_fetch_materialize() (
   fi
   rm -f -- "$stage/index" || return 1
   unset GIT_INDEX_FILE
+  [ -z "${_ACQ_DISCOVERY_STAGE_ROOT:-}" ] || _kit_discovery_size_ok "$_ACQ_DISCOVERY_STAGE_ROOT" || return 1
   # Recheck after fetching, before replacing the old metadata-free payload.
   destdir=$(_kit_fetch_destination "$destdir") || return 1
   _kit_fetch_publish "$stage" "$destdir" || return 1
@@ -1124,26 +1229,27 @@ kit_spec_files() {
         # best-effort. Do NOT "simplify" this back to an interval expression.
         ro = (cur_readonly == "true") ? "true" : ""
         if (cur_mode != "" && cur_mode !~ /^[0-7][0-7][0-7][0-7]?$/) {
-          print "kit-translate: skipping file with invalid mode: " cur_mode > "/dev/stderr"
+          print "kit-translate: skipping file with invalid mode: " safe(cur_mode) > "/dev/stderr"
         } else if (cur_phase != "" && cur_phase !~ /^(install|initFiles|startup)$/) {
           # phase is a column of this tab-separated record: an unknown value (a
           # tab in it would shift every later column) drops the entry, as an
           # unknown command phase does in kit_spec_commands. Checked after the
           # mode and before the path, in the same order as the Python acq.
-          print "kit-translate: skipping file with unknown phase: " cur_phase > "/dev/stderr"
+          print "kit-translate: skipping file with unknown phase: " safe(cur_phase) > "/dev/stderr"
         } else if (cur_path !~ /^[A-Za-z0-9._\/-]+$/) {
-          print "kit-translate: skipping file with unsafe path: " cur_path > "/dev/stderr"
+          print "kit-translate: skipping file with unsafe path: " safe(cur_path) > "/dev/stderr"
         } else if (cur_source != "" && (cur_source !~ /^[A-Za-z0-9._\/-]+$/ || cur_source ~ /^\// || cur_source ~ /(^|\/)\.\.(\/|$)/)) {
           # A source is relative to the kit directory and stays inside it: no
           # leading slash and no ".." segment (kit_source_within also resolves
           # symlinks at the point of use).
-          print "kit-translate: skipping file with unsafe source: " cur_source > "/dev/stderr"
+          print "kit-translate: skipping file with unsafe source: " safe(cur_source) > "/dev/stderr"
         } else {
           printf "%s\t%s\t%s\t%s\t%s\n", cur_path, cur_mode, cur_phase, cur_source, ro
         }
       }
       cur_path=""; cur_mode=""; cur_phase=""; cur_source=""; cur_readonly=""; cur_desc=""
     }
+    function safe(s) { gsub(/[[:cntrl:]]/, "?", s); return s }
   ' "$spec"
 }
 
@@ -1668,6 +1774,7 @@ EOF
 # A relative TMPDIR would resolve against the current directory, normally the
 # workspace the guest can write.
 _kit_tmp_dir() {
+  if [ -n "${_ACQ_DISCOVERY_STAGE_ROOT:-}" ]; then printf '%s\n' "$_ACQ_DISCOVERY_STAGE_ROOT"; return 0; fi
   if declare -F acq_tmp_dir >/dev/null 2>&1; then
     acq_tmp_dir
     return

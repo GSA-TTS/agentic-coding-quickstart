@@ -82,11 +82,18 @@ _acq_source_commit() (
   root=$(mktemp -d "$(_kit_tmp_dir)/acq-source.XXXXXX") || return 1
   trap 'rm -rf -- "$root"' EXIT
   _kit_git_isolate
-  _kit_fetch_source "$root/source" "https://$repo.git" "$ref" . || return 1
+  _kit_discovery_run "$root" _acq_source_commit_fetch "$root/source" "$repo" "$ref" || return 1
   commit=$(git -C "$root/source" rev-parse HEAD) || return 1
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || return 1
   printf '%s\n' "$commit"
 )
+
+_acq_source_commit_fetch() {
+  local destination="$1" repo="$2" ref="$3"
+  _kit_fetch_source "$_ACQ_DISCOVERY_STAGE_ROOT/source" "https://$repo.git" "$ref" . || return 1
+  _kit_discovery_size_ok "$_ACQ_DISCOVERY_STAGE_ROOT" || return 1
+  mv -- "$_ACQ_DISCOVERY_STAGE_ROOT/source" "$destination"
+}
 
 _acq_source_catalog_root() {
   local repo="$1" ref="$2" dir="$3" cache key
@@ -95,7 +102,16 @@ _acq_source_catalog_root() {
   key=$(printf '%s\n' "$repo|$ref|$dir" | git hash-object --stdin) || return 1
   cache="$cache/acq/kit-sources/picker-v1"
   [ ! -L "$cache" ] || return 1
-  kit_translate_fetch "git+https://$repo.git#ref=$ref&dir=$dir" "$cache/$key"
+  _kit_discovery_run "$cache/$key" kit_translate_fetch "git+https://$repo.git#ref=$ref&dir=$dir" "$cache/$key"
+}
+
+# Remote kit roots cannot redirect inspection into an unrelated host directory.
+_acq_source_kit_root_ok() {
+  local collection candidate
+  [ -d "$2" ] && [ ! -L "$2" ] || return 1
+  collection=$(_kit_resolve_path "$1") || return 1
+  candidate=$(_kit_resolve_path "$2") || return 1
+  case "$candidate" in "$collection"/*) return 0 ;; *) return 1 ;; esac
 }
 
 # Listing includes providers as available content, without changing selection.
@@ -113,7 +129,8 @@ acq_remote_kits_list() {
     fi
     found=0
     for spec in "$root"/*/spec.yaml; do
-      [ -f "$spec" ] && [ -r "$spec" ] || continue
+      _acq_source_kit_root_ok "$root" "${spec%/spec.yaml}" || continue
+      [ -f "$spec" ] && [ -r "$spec" ] && [ ! -L "$spec" ] || continue
       kit="${spec%/spec.yaml}"; kit="${kit##*/}"
       _acq_local_kit_name_ok "$kit" || continue
       found=1
@@ -139,7 +156,8 @@ _acq_source_catalog() {
       continue
     fi
     for spec in "$root"/*/spec.yaml; do
-      [ -f "$spec" ] && [ -r "$spec" ] || continue
+      _acq_source_kit_root_ok "$root" "${spec%/spec.yaml}" || continue
+      [ -f "$spec" ] && [ -r "$spec" ] && [ ! -L "$spec" ] || continue
       kit="${spec%/spec.yaml}"; kit="${kit##*/}"
       _acq_local_kit_name_ok "$kit" || continue
       [ ! -f "$root/$kit/provider-input.json" ] || continue
@@ -214,7 +232,6 @@ _acq_source_freeze_provider() {
   IFS='|' read -r repo ref dir <<EOF
 $entry
 EOF
-  [[ "$ref" == '~'* ]] || return 0
   kit="${value##*&dir=}"; kit="${kit##*/}"
   _acq_source_select "provider/$repo/$kit" || return 1
   ACQ_SOURCE_KITS+=("$_ACQ_SOURCE_RECORD")
@@ -322,9 +339,13 @@ _acq_source_update_apply() {
 # The snapshot record is authoritative for floating providers, too. Keeping the
 # provider snapshot with extras makes publication of a successful update atomic.
 _acq_source_provider_load() {
-  local file line ref
+  local file content line ref
   file=$(_acq_cli_kits_file "$1" "$2") || return 1
-  [ -f "$file" ] || return 0
+  # Strict restart restoration owns unreadable-record recovery diagnostics.
+  # Do not open an unreadable record early or expose raw filesystem errors.
+  _acq_cli_kits_path_searchable "$file" || return 0
+  [ -f "$file" ] && [ -r "$file" ] || return 0
+  content=$(cat -- "$file" 2>/dev/null) || return 0
   while IFS= read -r line; do
     case "$line" in
       source=provider/*)
@@ -335,7 +356,7 @@ _acq_source_provider_load() {
         ACQ_PROVIDER_KITS_FROM_ENV=''
         ;;
     esac
-  done < "$file"
+  done <<< "$content"
 }
 
 # Provider generations are mounted read-only at creation. Validate new inputs,
@@ -356,6 +377,10 @@ _acq_source_provider_update_check() {
     return 1
   }
   python=$(_acq_provider_input_path_python) || return 1
+  # Input preparation consumes KITS, not ACQ_PROVIDER_KITS. Rebuild the candidate
+  # list after selecting the new snapshot, before any validation or guest apply.
+  _build_kit_list || return 1
+  _acq_require_provider_selection || return 1
   candidate=$(acq_provider_input_prepare "$backend" "$name" "$python") || return 1
   local result=0
   if ! diff -qr "$current/models" "$candidate/models" >/dev/null; then

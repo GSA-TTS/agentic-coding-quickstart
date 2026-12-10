@@ -3387,7 +3387,7 @@ _acq_cli_kits_path_searchable() {
 }
 
 _acq_cli_kits_load_strict() {
-  local file content line val extras="" selected=() local_kits=()
+  local file content line val recorded_extras="" selected=() local_kits=() source_records=()
   file=$(_acq_cli_kits_file "${1:-}" "${2:-}") || return 1
   _acq_cli_kits_path_searchable "$file" || return 1
   [ -e "$file" ] || [ -L "$file" ] || return 0
@@ -3405,14 +3405,19 @@ _acq_cli_kits_load_strict() {
         case "$line" in
           kit=*) selected+=("$val") ;;
           local=*) local_kits+=("$val") ;;
-          extra=*) [ -z "$val" ] || extras="${extras:+$extras }$val" ;;
+          extra=*) [ -z "$val" ] || recorded_extras="${recorded_extras:+$recorded_extras }$val" ;;
         esac
         ;;
+      source=*)
+        val="${line#source=}"
+        _acq_source_record_ref "$val" >/dev/null 2>&1 || return 1
+        source_records+=("$val") ;;
     esac
   done <<< "$content"
   ACQ_CLI_KITS=( ${selected[@]+"${selected[@]}"} )
   ACQ_LOCAL_KITS=( ${local_kits[@]+"${local_kits[@]}"} )
-  ACQ_EXTRA_KITS="$extras"
+  ACQ_EXTRA_KITS="$recorded_extras"
+  ACQ_SOURCE_KITS=( ${source_records[@]+"${source_records[@]}"} )
   return 0
 }
 
@@ -3476,6 +3481,7 @@ ACQ_PROVIDER_KIT_DEFAULT="agentic-coding-patterns/${USAI_PROVIDER_KIT_NAME}"
 _acq_kit_source_repo_ok() {
   local repo="${1:-}"
   [ -n "$repo" ] && [ "${#repo}" -le 200 ] || return 1
+  case "$repo" in *[[:cntrl:]]*) return 1 ;; esac
   printf '%s' "$repo" | LC_ALL=C grep -E \
     '^[a-z0-9][a-z0-9.-]*/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' >/dev/null
 }
@@ -3485,6 +3491,7 @@ _acq_kit_source_repo_ok() {
 # Fails closed on anything else so a typo cannot silently trust a different repo.
 _acq_kit_source_normalize_repo() {
   local arg="${1:-}" repo
+  case "$arg" in *[[:cntrl:]]*) return 1 ;; esac
   repo="$arg"
   repo="${repo#git+}"
   case "$repo" in
@@ -3506,8 +3513,9 @@ _acq_kit_source_normalize_repo() {
 # unusable for fetching, which the reader reports as unpinned). DIR defaults to
 # repository root, except the shipped Patterns source's acq-kits path.
 _acq_kit_source_parse_entry() {
-  local entry="${1:-}" source="${2:-kit_sources}" rest repo ref="" dir=""
+  local entry="${1:-}" source="${2:-kit_sources}" legacy="${3:-}" rest repo ref="" dir=""
   [ -n "$entry" ] || return 1
+  case "$entry" in *[[:cntrl:]]*) echo 'acq: kit source entries cannot contain control characters.' >&2; return 1 ;; esac
   rest="$entry"
   case "$rest" in
     *'|'*) dir="${rest#*|}"; rest="${rest%%|*}" ;;
@@ -3530,7 +3538,10 @@ _acq_kit_source_parse_entry() {
   if [ -z "$ref" ] && [ "$repo" = "$ACQ_KIT_SOURCE_DEFAULT_REPO" ]; then
     ref="$ACQ_KIT_SOURCE_DEFAULT_REF"
   fi
-  [ -n "$dir" ] || dir=$(_acq_source_default_dir "$repo")
+  if [ -z "$dir" ]; then
+    if [ "$legacy" = legacy ]; then dir="$ACQ_KIT_SOURCE_DEFAULT_DIR"
+    else dir=$(_acq_source_default_dir "$repo"); fi
+  fi
   case "$dir" in
     /*|*..*|*[!A-Za-z0-9._/-]*)
       echo "acq: ${source}: unsafe kit dir '$dir' for '$repo'" >&2
@@ -3549,7 +3560,7 @@ _acq_kit_source_default_entry() {
 # acq_kit_sources_entries — echo one "repo<TAB>ref<TAB>dir" per trusted source.
 # Precedence: ACQ_KIT_SOURCES (this invocation) > config.yaml > shipped default.
 acq_kit_sources_entries() {
-  local raw tokens=() token source_label
+  local raw tokens=() token source_label legacy
   if [ -n "${ACQ_KIT_SOURCES:-}" ]; then
     raw="$ACQ_KIT_SOURCES"
     source_label="ACQ_KIT_SOURCES"
@@ -3567,13 +3578,16 @@ acq_kit_sources_entries() {
   case "$raw" in
     none|NONE|None) return 0 ;;
   esac
+  case "$raw" in *[[:cntrl:]]*) echo 'acq: kit source registry cannot contain control characters.' >&2; return 1 ;; esac
   split_noglob tokens "$raw"
   for token in ${tokens[@]+"${tokens[@]}"}; do
+    legacy=''
     case "$token" in
       local:*) _acq_source_local_decode "$token" >/dev/null || return 1; continue ;;
       remote:*) token="${token#remote:}" ;;
+      *) [ "$source_label" = 'config.yaml kit_sources' ] && legacy=legacy ;;
     esac
-    _acq_kit_source_parse_entry "$token" "$source_label" || return 1
+    _acq_kit_source_parse_entry "$token" "$source_label" "$legacy" || return 1
   done
   return 0
 }
@@ -3921,6 +3935,10 @@ EOF
 
 # acq_kit_source_set REPO --ref REF [--dir DIR] — persist (or replace) one source.
 acq_kit_source_set() {
+  _acq_source_registry_mutate _acq_kit_source_set_locked "$@"
+}
+
+_acq_kit_source_set_locked() {
   # Mutations operate on durable registrations, not invocation discovery.
   local ACQ_KIT_SOURCES=''
   if _acq_source_is_local "${1:-}"; then
@@ -3949,7 +3967,7 @@ acq_kit_source_set() {
     esac
   done
   repo=$(_acq_kit_source_normalize_repo "$repo_arg") || {
-    echo "acq: kit-source add: invalid repository '$repo_arg'" >&2
+    echo 'acq: kit-source add: invalid repository (want one control-free host/owner/repo).' >&2
     echo "     want host/owner/repo (for example github.com/acme/kits)" >&2
     return 1
   }
@@ -3990,6 +4008,10 @@ _acq_kit_source_is_control_plane() {
 # acq_kit_source_rm REPO — drop one discovery registration, including the
 # shipped default. Immutable built-in resolution and its backend grant remain.
 acq_kit_source_rm() {
+  _acq_source_registry_mutate _acq_kit_source_rm_locked "$@"
+}
+
+_acq_kit_source_rm_locked() {
   # Dynamic scope includes backend prefix reconciliation and registry writes.
   local ACQ_KIT_SOURCES=''
   if _acq_source_is_local "${1:-}"; then
@@ -4002,7 +4024,7 @@ acq_kit_source_rm() {
     return 1
   fi
   repo=$(_acq_kit_source_normalize_repo "$repo_arg") || {
-    echo "acq: kit-source rm: invalid repository '$repo_arg'" >&2
+    echo 'acq: kit-source rm: invalid repository (want one control-free host/owner/repo).' >&2
     return 1
   }
   local entry
@@ -4058,12 +4080,13 @@ acq_kit_source_provider_kits() {
     return 0
   fi
   cache="${namespace}/${seed:-0}"
-  root=$(kit_translate_fetch "git+https://${repo}.git#ref=${ref}&dir=${dir}" "$cache" 2>/dev/null) || {
+  root=$(_kit_discovery_run "$cache" kit_translate_fetch "git+https://${repo}.git#ref=${ref}&dir=${dir}" "$cache" 2>/dev/null) || {
     acq_debug "kit-source: could not fetch $repo@$ref for discovery"
     return 0
   }
   [ -d "$root" ] || return 0
   for manifest in "$root"/*/provider-input.json; do
+    _acq_source_kit_root_ok "$root" "${manifest%/provider-input.json}" || continue
     [ -f "$manifest" ] || continue
     kit="${manifest%/provider-input.json}"
     kit="${kit##*/}"
@@ -7727,6 +7750,7 @@ _acq_doctor_backend_pin_check() {
 }
 
 acq_print_doctor() {
+  _acq_warn_obsolete_local_kit_dirs
   local sbx_status msb_status
 
   # Recover a backend installed in ~/.local/bin but not on PATH, so doctor's
@@ -7831,6 +7855,7 @@ acq_print_doctor() {
 # _acq_configure_show_current — print the current durable configuration
 # (config.yaml) to stderr, so `acq configure` opens by showing what is in effect.
 _acq_configure_show_current() {
+  _acq_warn_obsolete_local_kit_dirs
   local cfg backend extras scope bindings provider_kit sources
   cfg=$(_acq_config_file) || return 1
   backend=$(_acq_config_read_field backend)

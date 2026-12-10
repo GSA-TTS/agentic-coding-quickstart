@@ -36,7 +36,21 @@ _acq_source_registry_locals() {
 }
 
 _acq_source_registry_save() {
-  _acq_config_write_field kit_sources "${1:-none}" || {
+  if [ -n "${_ACQ_SOURCE_REGISTRY_LOCKED:-}" ]; then
+    _acq_config_write_field_locked kit_sources "${1:-none}"
+  else
+    _acq_config_write_field kit_sources "${1:-none}"
+  fi || {
     echo 'acq: could not save kit source registry.' >&2; return 1;
   }
 }
+
+# Keep lookup, revocation, validation and publication in one config transaction.
+# Subshell cleanup releases the lock on every return and signal.
+_acq_source_registry_mutate() (
+  local rc=0
+  _acq_config_lock_acquire || return 1
+  trap 'rc=$?; _acq_config_lock_release; exit "$rc"' EXIT
+  local _ACQ_SOURCE_REGISTRY_LOCKED=1
+  "$@"
+)

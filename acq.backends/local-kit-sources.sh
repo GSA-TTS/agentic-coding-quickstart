@@ -48,6 +48,9 @@ _acq_local_source_path() {
 _acq_local_source_change() {
   local action="$1" arg="$2" root default raw token normalized out='' found=0 collection locals=''
   root=$(_acq_local_source_path "$arg") || return 1
+  if [ "$action" = add ]; then
+    case "$root" in *%*) echo 'acq: percent escapes are not allowed in local kit paths; source was not saved.' >&2; return 1 ;; esac
+  fi
   default=$(_acq_local_source_path "${XDG_CONFIG_HOME:-${HOME}/.config}/acq/kits") || return 1
   if [ "$root" = "$default" ]; then
     if [ "$action" = rm ]; then
