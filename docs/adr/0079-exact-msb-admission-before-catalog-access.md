@@ -1,10 +1,10 @@
 ---
-title: "Exact MSB Admission Before Catalog Access"
+title: "ADR-0079: Exact MSB Admission Before Catalog Access"
 description: "Bound MSB admission and select exact 0.8.4 artifacts without floating recovery"
 status: proposed
 tier: 2
 date: 2026-12-05
-last_updated: 2026-12-09
+last_updated: 2026-12-10
 decision_makers: ["Bret Mogilefsky"]
 category: architecture
 nist_controls: ["CM-3", "SA-11", "SI-17", "SR-11"]
@@ -13,7 +13,7 @@ ato_relevance: no
 risk_treatment: mitigate
 ---
 
-# ADR-0077: Exact MSB Admission Before Catalog Access
+# ADR-0079: Exact MSB Admission Before Catalog Access
 
 ## Context and Problem Statement
 

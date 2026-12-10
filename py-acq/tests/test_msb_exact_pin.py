@@ -21,6 +21,7 @@ def test_untested_gate_before_direct_catalog_call(monkeypatch, version):
     problem = backends.check_version(backends.BACKENDS["msb"])
     assert "msb --version" in problem.remediation
     assert "matching binary" in problem.remediation
+    assert "ADR-0079" in problem.remediation
 
 
 @pytest.mark.parametrize("version", ["0.6.9", "0.6.18", "0.7.3", "0.7.7", "0.8.4"])
@@ -86,3 +87,26 @@ def test_verifier_checks_selector_not_script_identity():
     assert "MSB_INSTALL_VERSION" in src
     assert "byte-identical" not in src
     assert "downloaded installer is never executed" in src
+
+
+def test_admission_adr_identity_and_consumers():
+    adr = ROOT / "docs/adr"
+    (record,) = adr.glob("0079-*.md")
+    text = record.read_text()
+    assert record.name == "0079-exact-msb-admission-before-catalog-access.md"
+    assert 'title: "ADR-0079: Exact MSB Admission Before Catalog Access"' in text
+    assert "# ADR-0079: Exact MSB Admission Before Catalog Access" in text
+    assert (adr / "README.md").read_text().count(f"]({record.name})") == 1
+    assert not (adr / record.name.replace("0079", "0077")).exists()
+    assert (adr / "0077-shard-precommit-and-scope-local-bats.md").is_file()
+    for name in (
+        "acq.backends/msb-version-policy.sh", "install.sh", "install.ps1",
+        "scripts/verify-msb-pin", "py-acq/src/acq_py/backends.py",
+        "py-acq/src/acq_py/msb.py", "docs/BACKEND_GUIDE.md",
+        "docs/KNOWN_FAILURE_MODES.md", "docs/howto/msb.md",
+        "docs/adr/0032-msb-version-policy-and-migration-recovery.md",
+    ):
+        consumer = (ROOT / name).read_text()
+        assert "ADR-0079" in consumer, name
+        assert "ADR-" + "0077" not in consumer, name
+        assert "0077" + "-exact-msb-admission" not in consumer, name

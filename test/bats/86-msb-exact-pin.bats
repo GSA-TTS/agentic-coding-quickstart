@@ -172,6 +172,7 @@ SH
     assert_output --partial 'Untested MSB'
     assert_output --partial 'catalog was not opened'
     assert_output --partial 'matching binary'
+    assert_output --partial 'ADR-0079'
     refute_output --partial 'self downgrade'
   done
 }

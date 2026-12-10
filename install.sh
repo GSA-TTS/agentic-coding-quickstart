@@ -1153,10 +1153,10 @@ recover_migrated_catalog() {
   ok "  Sandbox catalog rolled back for msb $MSB_ROLLBACK_VERSION."
 }
 
-# Every existing-install replacement crosses the exact pin's migrations (ADR-0077).
+# Every existing-install replacement crosses the exact pin's migrations (ADR-0079).
 confirm_msb_backup() {
   info "  Exact msb $MSB_PINNED_VERSION crosses catalog migrations: stop all writers"
-  info "  and take a consistent MSB_HOME backup first. See ADR-0077."
+  info "  and take a consistent MSB_HOME backup first. See ADR-0079."
   # Use the ordinary consent policy: explicit --yes accepts; non-interactive
   # without --yes declines. A dry run still goes through this gate.
   if ! confirm "  Backup complete? Install exact msb $MSB_PINNED_VERSION now?"; then
@@ -1173,7 +1173,7 @@ confirm_msb_backup() {
 # can upgrade directly with no downgrade to 0.6 needed.
 #
 # The historical fixed threshold remains 0.7.3. Recovery now selects exact 0.8.4
-# and crosses later migrations, requiring a consistent backup first (ADR-0077).
+# and crosses later migrations, requiring a consistent backup first (ADR-0079).
 # Native session qualification remains outstanding; floating latest is not approved.
 update_msb_to_fixed() {
   blocked_msb="$1"
@@ -1183,7 +1183,7 @@ update_msb_to_fixed() {
   info "  msb $MSB_FIXED_VERSION fixed the historical compatibility defect. The approved"
   info "  install target is exact $MSB_PINNED_VERSION, not latest. This crosses newer catalog"
   info "  migrations: stop all writers and take a consistent MSB_HOME backup first."
-  warn "  Native 0.8.4 session qualification is outstanding; see ADR-0077."
+  warn "  Native 0.8.4 session qualification is outstanding; see ADR-0079."
 
   if ! confirm "  Move forward to exact msb $MSB_PINNED_VERSION now?"; then
     return 1
@@ -1318,7 +1318,7 @@ $BIN_DIR earlier in PATH, then re-run this installer."
   if ! msb_version_supported "$ver"; then
     die "Untested msb $ver; catalog was not opened. Read-only diagnostic: msb --version.
 Do not auto-downgrade a migrated home. Restore a consistent pre-upgrade backup with
-its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
+its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0079."
   fi
   ok "  Active msb is $ver ($active)."
 }
@@ -1349,7 +1349,7 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
     warn "  Unknown or non-final active msb; leaving binary and catalog untouched."
     warn "  Read-only diagnostic: msb --version. Do not downgrade a migrated home."
     warn "  Restore a consistent pre-upgrade backup with its matching binary, or use"
-    warn "  the migrating binary for upstream-supported recovery. See ADR-0077."
+    warn "  the migrating binary for upstream-supported recovery. See ADR-0079."
     INSTALL_MSB=0
   elif [ -n "$active_msb" ] && ! version_ge "$active_msb_version" "$MSB_MIN_VERSION"; then
     step "The active msb version is too old"
@@ -1385,7 +1385,7 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
     warn "  Untested msb $active_msb_version; leaving binary and catalog untouched."
     warn "  Read-only diagnostic: msb --version. Do not auto-downgrade a migrated home."
     warn "  Restore a consistent pre-upgrade backup with its matching binary, or use"
-    warn "  the migrating binary for upstream-supported recovery. See ADR-0077."
+    warn "  the migrating binary for upstream-supported recovery. See ADR-0079."
     INSTALL_MSB=0
   elif [ -n "$active_msb" ]; then
     ok "  msb is already installed ($active_msb${active_msb_version:+, v$active_msb_version})."
@@ -1412,7 +1412,7 @@ if [ "$INSTALL_MSB" -eq 1 ]; then
     info  "  Upstream installers require explicit --version selection; an asset URL is"
     info  "  not a pin. Use exact msb $MSB_PINNED_VERSION, not floating self update."
     info  "  Stop writers and back up MSB_HOME consistently first. Native session"
-    info  "  qualification is outstanding; do not auto-downgrade a migrated home. See ADR-0077."
+    info  "  qualification is outstanding; do not auto-downgrade a migrated home. See ADR-0079."
   fi
 fi
 

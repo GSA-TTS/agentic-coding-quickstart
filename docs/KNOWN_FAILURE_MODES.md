@@ -2701,7 +2701,7 @@ or adjust `PATH` so the intended `msb` appears first.
   and back up consistently before upgrading. The boundary starts at 0.7.11;
   0.7.12 adds protected-state downgrade refusals. Restore a consistent pre-upgrade
   backup with its matching binary, or use the migrating binary's upstream-supported
-  recovery. See [ADR-0077](adr/0077-exact-msb-admission-before-catalog-access.md).
+  recovery. See [ADR-0079](adr/0079-exact-msb-admission-before-catalog-access.md).
 
 ---
 

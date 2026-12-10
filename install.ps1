@@ -505,7 +505,7 @@ function Assert-MsbSupported {
         throw "$Context, but the active msb is $found at $($msb.Source), which acq refuses (msb $MsbBlockedVersionMin-$MsbBlockedVersionMax migrate 0.6.x sandbox state one-way). Another msb may be earlier on PATH."
     }
     if (-not (Test-MsbVersion $found)) {
-        throw "Untested msb $found; catalog was not opened. Read-only diagnostic: msb --version. Do not auto-downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
+        throw "Untested msb $found; catalog was not opened. Read-only diagnostic: msb --version. Do not auto-downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0079."
     }
 
     Write-Host "  Active msb is $found ($($msb.Source))."
@@ -540,7 +540,7 @@ function Confirm-MsbBackup {
     Write-Warn "Stop writers and take a consistent MSB_HOME backup first; native 0.8.4 session qualification is outstanding."
     # Match ordinary Confirm-Action consent, including explicit -Yes and dry runs.
     if (-not (Confirm-Action "Backup complete? Install exact msb $MsbPinnedVersion now?")) {
-        throw "Leaving existing msb $Found and catalog untouched. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0077."
+        throw "Leaving existing msb $Found and catalog untouched. Back up consistently, then install exact $MsbPinnedVersion. See ADR-0079."
     }
 }
 
@@ -558,7 +558,7 @@ function Ensure-Msb {
         $found = Get-MsbVersion -MsbPath $msb.Source
 
         if ((-not $found) -or (-not (Test-MsbVersionFinal -MsbVersion $found))) {
-            throw "Unknown or non-final active msb; binary and catalog untouched. Read-only diagnostic: msb --version. Do not downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0077."
+            throw "Unknown or non-final active msb; binary and catalog untouched. Read-only diagnostic: msb --version. Do not downgrade a migrated home. Restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary for upstream-supported recovery. See ADR-0079."
         }
 
         if ((Compare-MsbVersion -Left $found -Right $MsbMinVersion) -lt 0) {
