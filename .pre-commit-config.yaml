@@ -124,6 +124,7 @@ repos:
         language: system
         pass_filenames: true
         require_serial: true
+        always_run: true
         files: '^(acq|acq\.backends/.*|scripts/(test-acq-lib\.sh|test-acq-bats(-changed)?|test-acq-bash32|test-py-acq-sharded|fetch-bash32-oci\.py|scan-heredoc-subst\.py|bats-shard|run-shellcheck|probe-msb-node-startup|test-probe-msb-node-startup\.py|test-uninstall-macos|uninstall-acceptance-(helper\.py|lib\.sh)|fix-exec-bits|validate-git-executable-modes|verify-backends|verify-host-authority-live(-lib\.sh|-steps\.sh|-manual\.txt)?|summarize-bats-timing|bats_timing_(core|render)\.py)|test/bats/.*|test/vendor/.*|test/secret-terminal\.py|\.gitmodules|\.pre-commit-config\.yaml|\.github/workflows/.*\.yml)$'
 
       # Offline evaluator unit/regression tests, not release qualification.

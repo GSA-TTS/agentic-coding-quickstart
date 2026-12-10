@@ -152,7 +152,13 @@ referencing each changed source's path or basename, and the small fixed
 `10-name-derivation.bats` smoke file. Selection is printed and deduplicated.
 This is heuristic feedback, not proof of the full suite. Missing/unknown inputs,
 selection errors, shared runners/harnesses, vendor pins, `.pre-commit-config.yaml`
-and workflow changes run the full suite. Force the full suite explicitly with:
+and workflow changes run the full suite. Before trusting filenames, the selector
+checks staged deletions and rename sources: relevant removals or inspection errors
+run the full suite, because pre-commit omits deleted paths and supplies only rename
+destinations. The hook always runs so deletion-only commits reach this guard;
+no filenames also means the full suite. An empty staged diff does not prevent
+ordinary filename selection. Ref-range invocations run the full suite rather than
+trusting an index that may not describe that range. Force the full suite with:
 
 ```sh
 ACQ_FULL_SUITE=1 pre-commit run test-acq --all-files

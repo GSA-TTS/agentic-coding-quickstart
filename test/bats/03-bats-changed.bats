@@ -19,6 +19,44 @@ RUNNER
   : >"$FIXTURE/src/widget.sh"
   : >"$FIXTURE/src/unknown.sh"
   SELECTOR="$FIXTURE/scripts/test-acq-bats-changed"
+  acq_clear_git_local_env
+  git -C "$FIXTURE" init -q
+  git -C "$FIXTURE" add .
+  local tree commit
+  tree=$(git -C "$FIXTURE" write-tree)
+  commit=$(printf 'fixture baseline\n' | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
+    GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid git -C "$FIXTURE" commit-tree "$tree")
+  git -C "$FIXTURE" update-ref HEAD "$commit"
+}
+
+# Use the real local hook and pre-commit filtering, not a missing-path argv.
+run_fixture_hook() {
+  python3 - "$REPO_ROOT" "$FIXTURE" <<'PY'
+import pathlib, sys
+text = (pathlib.Path(sys.argv[1]) / '.pre-commit-config.yaml').read_text()
+hook = text.split('      - id: test-acq\n', 1)[1].split('      # Offline evaluator', 1)[0]
+(pathlib.Path(sys.argv[2]) / '.pre-commit-config.yaml').write_text(
+    'repos:\n  - repo: local\n    hooks:\n      - id: test-acq\n' + hook)
+PY
+  # Do not stage the fixture config: it would itself force a shared-input fallback.
+  (cd "$FIXTURE" && pre-commit run test-acq --verbose "$@")
+}
+
+@test "changed bats: real pre-commit filtered deletion plus test edit runs full suite" {
+  mkdir -p "$FIXTURE/acq.backends"
+  git -C "$FIXTURE" mv src/widget.sh acq.backends/widget.sh
+  # Establish the adapter in the baseline without invoking any commit hooks.
+  local tree commit
+  tree=$(git -C "$FIXTURE" write-tree)
+  commit=$(printf 'adapter baseline\n' | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
+    GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid git -C "$FIXTURE" commit-tree "$tree")
+  git -C "$FIXTURE" update-ref HEAD "$commit"
+  git -C "$FIXTURE" rm -q acq.backends/widget.sh
+  printf 'edit\n' >>"$FIXTURE/test/bats/changed.bats"
+  git -C "$FIXTURE" add test/bats/changed.bats
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=0'
 }
 
 @test "changed bats: changed tests plus smoke are sorted and deduplicated" {
@@ -28,6 +66,99 @@ RUNNER
   assert_line 'arg: test/bats/10-name-derivation.bats'
   assert_line 'arg: test/bats/changed.bats'
   assert_output --partial 'CI runs the whole suite.'
+}
+
+@test "changed bats: real pre-commit deletion-only runs full suite" {
+  git -C "$FIXTURE" rm -q test/bats/path.bats
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'staged relevant deletion or rename source'
+}
+
+@test "changed bats: real pre-commit rename source outside destination filter runs full suite" {
+  git -C "$FIXTURE" mv test/bats/path.bats 'renamed source.txt'
+  printf 'edit\n' >>"$FIXTURE/test/bats/changed.bats"
+  git -C "$FIXTURE" add test/bats/changed.bats
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'staged relevant deletion or rename source'
+}
+
+@test "changed bats: real pre-commit rename-only outside destination filter runs full suite" {
+  git -C "$FIXTURE" mv test/bats/path.bats 'renamed source.txt'
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'staged relevant deletion or rename source'
+}
+
+@test "changed bats: staged inspection preserves spaces and newlines" {
+  local source
+  for source in 'test/bats/with space.bats' $'test/bats/with\nnewline.bats'; do
+    git -C "$FIXTURE" mv test/bats/path.bats "$source"
+    local tree commit
+    tree=$(git -C "$FIXTURE" write-tree)
+    commit=$(printf 'odd baseline\n' | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
+      GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid git -C "$FIXTURE" commit-tree "$tree")
+    git -C "$FIXTURE" update-ref HEAD "$commit"
+    git -C "$FIXTURE" mv "$source" test/bats/path.bats
+    run bash "$SELECTOR" test/bats/changed.bats
+    assert_success
+    assert_line 'runner: shard=unset count=0'
+  done
+}
+
+@test "changed bats: failed or malformed staged inspection fails closed" {
+  mkdir "$FIXTURE/bin"
+  local body
+  for body in 'exit 2' "printf 'D\\0'" "printf 'R100\\0src/widget.sh\\0'" \
+    "printf 'R100\\0src/widget.sh\\0\\0'" "printf 'D\\0\\0'" "printf 'broken'"; do
+    printf '#!/bin/sh\n%s\n' "$body" >"$FIXTURE/bin/git"
+    chmod +x "$FIXTURE/bin/git"
+    run env PATH="$FIXTURE/bin:$PATH" bash "$SELECTOR" test/bats/changed.bats
+    assert_success
+    assert_line 'runner: shard=unset count=0'
+  done
+}
+
+@test "changed bats: irrelevant staged removal does not widen mapped selection" {
+  git -C "$FIXTURE" rm -q src/unknown.sh
+  run bash "$SELECTOR" test/bats/changed.bats
+  assert_success
+  assert_line 'runner: shard=unset count=2'
+}
+
+@test "changed bats: unstaged and real pre-commit all-files and ref runs work with empty index diff" {
+  mv "$FIXTURE/src/widget.sh" "$FIXTURE/src/unstaged.sh"
+  run bash "$SELECTOR" test/bats/changed.bats
+  assert_success
+  assert_line 'runner: shard=unset count=2'
+  mv "$FIXTURE/src/unstaged.sh" "$FIXTURE/src/widget.sh"
+  run run_fixture_hook --all-files
+  assert_success
+  assert_output --partial 'runner: shard=unset count='
+  run run_fixture_hook --from-ref HEAD --to-ref HEAD
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  refute_output --partial 'staged inspection failed'
+}
+
+@test "changed bats: real pre-commit nonempty ref range runs full suite with nothing staged" {
+  printf 'edit\n' >>"$FIXTURE/test/bats/changed.bats"
+  git -C "$FIXTURE" add test/bats/changed.bats
+  local tree commit base
+  base=$(git -C "$FIXTURE" rev-parse HEAD)
+  tree=$(git -C "$FIXTURE" write-tree)
+  commit=$(printf 'range fixture\n' | GIT_AUTHOR_NAME=Fixture GIT_AUTHOR_EMAIL=fixture@example.invalid \
+    GIT_COMMITTER_NAME=Fixture GIT_COMMITTER_EMAIL=fixture@example.invalid \
+    git -C "$FIXTURE" commit-tree "$tree" -p "$base")
+  git -C "$FIXTURE" update-ref HEAD "$commit"
+  run run_fixture_hook --from-ref "$base" --to-ref "$commit"
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'pre-commit ref-range invocation'
 }
 
 @test "changed bats: source path and basename select every referencing file" {
@@ -104,6 +235,7 @@ import pathlib, re, sys
 text = pathlib.Path(sys.argv[1]).read_text().split("      - id: test-acq\n", 1)[1].split("      # Offline evaluator", 1)[0]
 assert "entry: bash scripts/test-acq-bats-changed" in text
 assert "pass_filenames: true" in text and "require_serial: true" in text
+assert "always_run: true" in text
 pattern = re.search(r"files: " + chr(39) + r"(.*)" + chr(39), text).group(1)
 for path in ("scripts/test-acq-bats-changed", ".pre-commit-config.yaml", ".github/workflows/pre-commit.yml", "test/vendor/bats-core", "test/bats/helper.bash"):
     assert re.search(pattern, path), path

@@ -57,7 +57,13 @@ its measured focused runtime is recorded in the verification report. Unknown,
 empty, unreadable or invalid inputs trigger the full suite. Shared harness,
 runner, vendor, configuration and workflow changes also trigger the full suite;
 `ACQ_FULL_SUITE=1` is the explicit escape hatch. Selection is printed, and never
-used by CI shard jobs.
+used by CI shard jobs. Pre-commit filters deleted paths and supplies only rename
+destinations, so the selector first inspects staged NUL-delimited name-status
+records with rename detection. Relevant deletions, rename sources and inspection
+errors run the full suite. The hook always runs so deletion-only commits reach
+the guard; empty filename lists retain the full-suite fallback. An empty staged
+diff still allows ordinary supplied-filename selection, while ref-range invocations
+fall back to the full suite because the index need not represent that range.
 
 ## Consequences
 

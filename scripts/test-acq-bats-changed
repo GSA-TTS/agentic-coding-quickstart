@@ -5,10 +5,46 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # A full-suite fallback must not inherit a caller's shard restriction.
 unset ACQ_BATS_SHARD
+staged_diff=''
+
+cleanup() { [ -z "$staged_diff" ] || rm -f -- "$staged_diff"; }
+trap cleanup EXIT
 
 full_suite() {
   echo "test-acq-bats-changed: full suite ($1); CI runs the whole suite."
+  cleanup
   exec bash scripts/test-acq-bats
+}
+
+# pre-commit omits deleted files and supplies only rename destinations. Inspect
+# the index independently, retaining NUL delimiters and the command's status.
+inspect_staged_removals() {
+  local status source destination
+  staged_diff=$(mktemp "${TMPDIR:-/tmp}/acq-bats-changed.XXXXXX") || full_suite 'staged inspection setup failed'
+  git diff --cached --name-status -z -M --diff-filter=DR --no-ext-diff --no-textconv -- >"$staged_diff" ||
+    full_suite 'staged inspection failed'
+  while :; do
+    status=''
+    if ! IFS= read -r -d '' status; then
+      [ -z "$status" ] || full_suite 'invalid staged status'
+      break
+    fi
+    IFS= read -r -d '' source || full_suite 'invalid staged source'
+    [ -n "$source" ] || full_suite 'empty staged source'
+    case "$status" in
+      D) ;;
+      R[0-9]*)
+        IFS= read -r -d '' destination || full_suite 'invalid staged destination'
+        [ -n "$destination" ] || full_suite 'empty staged destination' ;;
+      *) full_suite 'unknown staged status' ;;
+    esac
+    case "$source" in
+      acq|acq.backends/*|scripts/*|test/bats/*|test/vendor/*|test/secret-terminal.py|.gitmodules|.pre-commit-config.yaml|.github/workflows/*)
+        full_suite 'staged relevant deletion or rename source' ;;
+    esac
+  done <"$staged_diff"
+  cleanup
+  staged_diff=''
 }
 
 case "${ACQ_FULL_SUITE:-0}" in
@@ -16,6 +52,9 @@ case "${ACQ_FULL_SUITE:-0}" in
   1) full_suite 'ACQ_FULL_SUITE=1' ;;
   *) full_suite 'unknown ACQ_FULL_SUITE value' ;;
 esac
+# Ref-range filename lists omit old paths too, but need not match the index.
+[ -z "${PRE_COMMIT_FROM_REF:-}${PRE_COMMIT_TO_REF:-}" ] || full_suite 'pre-commit ref-range invocation'
+inspect_staged_removals
 [ "$#" -gt 0 ] || full_suite 'no changed files supplied'
 
 # Foundational name derivation: no long process-lifetime waits.
