@@ -292,6 +292,28 @@ def test_harness_command_has_no_secrets_and_matches_the_cell():
     assert "scripts" in cmd[cmd.index("--") + 2]
 
 
+def test_execute_plan_preserves_named_inputs_and_mutable_results(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    args = host._build_parser().parse_args(["--no-publish", "--timeout", "917"])
+    context = host.RunPlan(root=tmp_path, host=macos(), to_run=["msb"], rev="r" * 40,
+                           sha="s" * 64, remote=None, slug=None)
+    result = host.Result("msb", "PASS", transcript=tmp_path / "transcript.json")
+    run_backend = Mock(return_value=result)
+    apply_results = Mock()
+    monkeypatch.setattr(host, "run_backend", run_backend)
+    monkeypatch.setattr(host, "apply_results", apply_results)
+    results, versions, proposed = [], {"msb": "0.7.7"}, {"msb": "0.7.7"}
+
+    assert host._execute_plan(args, context, results=results, versions=versions, proposed=proposed) == 0
+    command, out, backend = run_backend.call_args.args
+    assert command == host.harness_command(macos(), "msb", "0.7.7", "r" * 40, "s" * 64, out, 917)
+    assert out.parent.parent == tmp_path / "tmp"
+    assert backend == "msb" and results == [result]
+    apply_results.assert_called_once_with(tmp_path / host.DEFAULT_LEDGER, results, macos(), False, proposed)
+    assert versions == proposed == {"msb": "0.7.7"}
+
+
 def test_run_backend_maps_exit_codes_and_reads_the_result_line(tmp_path):
     out = tmp_path / "out"
     out.mkdir()

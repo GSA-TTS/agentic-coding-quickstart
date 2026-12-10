@@ -1,19 +1,5 @@
 """Qualify THIS host in one command, on any OS (ADR-0062).
-
-    python -m qualification.host                 # run, record, open a ledger PR
-    python -m qualification.host --dry-run       # show the plan and any refusal; run nothing
-    python -m qualification.host --only-stale    # skip cells that are already current
-    python -m qualification.host --no-publish    # record in this checkout only
-
-Detects this host and runs each claimed backend's committed cell oracle. Green
-transcripts enter ``docs/qualification-ledger.json`` and retire the cell's waiver.
-Windows/MSB's bounded scope travels in the transcript, entry and visible PR text.
-The checkout must be clean with HEAD on the publish remote's main. Unless
-``--no-publish`` is given, publication uses a throwaway worktree and one new
-branch, never main; see :mod:`qualification.publish` and the qualification guide.
-Backend major.minor changes require explicit ``--accept-backend-version``.
-Missing CLIs are SKIPPED, not evidence; FAIL/FLAKY needs ``--record-failures``.
-This recorder is outside the Tier-3 surface. Python >= 3.12, stdlib only.
+See the qualification guide for guards. Outside Tier-3. Python >= 3.12, stdlib only.
 """
 
 from __future__ import annotations
@@ -72,6 +58,17 @@ class Result:
     detail: str = ""
     result_line: str = ""
     transcript: Path | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunPlan:
+    root: Path
+    host: Host
+    to_run: list[str]
+    rev: str
+    sha: str
+    remote: str | None
+    slug: str | None
 
 
 def backend_version(backend: str, *, which=hostexec.which, run=subprocess.run) -> str | None:
@@ -343,13 +340,17 @@ def _run(args: argparse.Namespace) -> int:
             return 2
         return 0
 
-    return _execute_plan(args, root, host, to_run, results, versions, proposed, rev, sha, remote, slug)
+    context = RunPlan(root=root, host=host, to_run=to_run, rev=rev, sha=sha, remote=remote, slug=slug)
+    return _execute_plan(args, context, results=results, versions=versions, proposed=proposed)
 
 
-def _execute_plan(args, root, host, to_run, results, versions, proposed, rev, sha, remote, slug):
+def _execute_plan(args, context: RunPlan, *, results: list[Result], versions: dict, proposed: dict):
     """Execute the approved run plan and record/publish its settled results."""
+    root, host, rev, sha, remote, slug = (
+        context.root, context.host, context.rev, context.sha, context.remote, context.slug,
+    )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    for b in to_run:
+    for b in context.to_run:
         out = root / "tmp" / f"qualify-out-{stamp}" / f"transcript-{b}"
         print(f"\n== {b} {versions[b]} ==", flush=True)
         r = run_backend(harness_command(host, b, versions[b], rev, sha, out, args.timeout), out, b)
