@@ -3,7 +3,7 @@ title: "Manual Python preview freeze and publication"
 description: "Exact-byte approval, dedicated Git npm packaging and isolated Homebrew previews"
 status: draft
 tier: 3
-last_updated: "2026-12-05"
+last_updated: "2026-12-10"
 related_files: ["docs/adr/0075-manual-python-preview-publisher.md", ".github/workflows/python-preview.yml", "scripts/preview_publisher.py", "scripts/preview_packaging.py", "docs/howto/qualification.md"]
 ---
 
@@ -104,6 +104,11 @@ Publication requires `ENABLE_PYTHON_PREVIEW_PUBLISH=true`, the protected
 exact manifest approvals. Administrators must configure reviewers and main-only
 deployment protection; source code cannot prove those settings exist.
 
+The approval/evidence/signing-policy values below are administrator-owned
+**repository variables**, available to the read-only `evaluate` job. Publication
+tokens are **protected-environment secrets** available only to `publish`.
+Evaluation has no protected environment, write permission or publication secret.
+
 - `PREVIEW_AUTHORIZED_MANIFEST_SHA256`: approved frozen preview manifest.
 - `PREVIEW_AUTHORIZED_ROUTES_SHA256`: approved route manifest, including bundle.
 - `PREVIEW_AUTHORIZED_EVIDENCE_SHA256` and `PREVIEW_EVIDENCE_JSON`: reviewed native
@@ -144,7 +149,18 @@ native hosts. Missing, blocked or skipped observations stop publication.
 Dispatch publication from main L (equal to C or the reviewed ledger-only descendant)
 with the prior successful freeze run,
 approved source, version, manifest digest and `confirmation="publish 5.0.0-rc.N"`. No rebuilding
-occurs. After verifying bytes/evidence/attestations and credentials, the workflow
+occurs. The read-only `evaluate` job verifies the prior frozen run, bytes,
+administrator approval, native evidence, qualification and build attestations.
+It uploads a result binding source/version, manifest/routes/evidence/ledger and
+signing-policy hashes, frozen run ID, repository, evaluator revision/run/attempt
+and a canonical-content digest. The protected `publish` job requires evaluation
+success and downloads its same-run immutable artifact by the job's artifact ID.
+It compares the result's file digest with the trusted job output, checks Actions
+run/job/artifact identity (including successful evaluation in this attempt), and
+checks the frozen assets' hashes/enumeration. The digest alone is not a signature;
+the trusted workflow job output and Actions artifact provenance establish origin.
+Publication never reruns authorization or qualification with write credentials.
+After these integrity checks and credential preflight, the workflow
 refuses existing release and packaging tags, pushes the dedicated packaging tag,
 creates a GitHub prerelease with `latest=false`, then updates only `acq-python`.
 

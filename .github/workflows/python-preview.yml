@@ -127,16 +127,18 @@ jobs:
             dist/
             routes/
           if-no-files-found: error
-  publish:
+  evaluate:
     needs: validate
     if: ${{ inputs.publish == true && vars.ENABLE_PYTHON_PREVIEW_PUBLISH == 'true' && github.ref == 'refs/heads/main' }}
-    environment: python-preview-publish
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
-      contents: write
+      contents: read
       actions: read
       attestations: read
+    outputs:
+      result_sha256: ${{ steps.result.outputs.sha256 }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -151,7 +153,7 @@ jobs:
         run: |
           python3 -c 'import os,re; assert re.fullmatch("[1-9][0-9]*",os.environ["RUN"])'
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" > run.json
-          python3 -c 'import json,os; r=json.load(open("run.json")); assert r["conclusion"]=="success" and r["event"]=="workflow_dispatch" and r["head_branch"]=="main" and r["path"]==".github/workflows/python-preview.yml"'
+          python3 -c 'import json,os; r=json.load(open("run.json")); assert str(r["id"])==os.environ["RUN"] and r["repository"]["full_name"]==os.environ["GITHUB_REPOSITORY"] and r["conclusion"]=="success" and r["event"]=="workflow_dispatch" and r["head_branch"]=="main" and r["path"]==".github/workflows/python-preview.yml"'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: frozen-preview
@@ -170,8 +172,9 @@ jobs:
           PREVIEW_EVIDENCE_JSON: ${{ vars.PREVIEW_EVIDENCE_JSON }}
           PREVIEW_APPROVED_SIGNING_POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
         run: |
+          python3 -c 'import json; r=json.load(open("run.json")); m=json.load(open("frozen/dist/preview-manifest.json")); assert r["head_sha"]==m["builder_revision"]'
           python3 -c 'import os,pathlib; pathlib.Path("preview-evidence.json").write_text(os.environ["PREVIEW_EVIDENCE_JSON"])'
-           git --no-replace-objects show "$GITHUB_SHA":docs/qualification-ledger.json > current-ledger.json
+          git --no-replace-objects show "$GITHUB_SHA":docs/qualification-ledger.json > current-ledger.json
           python3 -m scripts.preview_publisher publish-gate frozen/dist --source-sha "$SOURCE" --version "$VERSION" --confirmation "$CONFIRMATION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json
           python3 -m qualification.gate --ledger current-ledger.json check
       - name: Verify frozen build attestations against the trusted workflow
@@ -181,6 +184,69 @@ jobs:
           for subject in frozen/dist/* frozen/routes/route-manifest.json; do
             gh attestation verify "$subject" --repo GSA-TTS/agentic-coding-quickstart --signer-workflow GSA-TTS/agentic-coding-quickstart/.github/workflows/python-preview.yml --source-ref refs/heads/main --deny-self-hosted-runners
           done
+      - name: Seal successful evaluation for this run and attempt
+        id: result
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          RUN: ${{ inputs.frozen_run }}
+          POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+        run: |
+          python3 -m scripts.preview_evaluation write frozen/dist --source-sha "$SOURCE" --version "$VERSION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json --ledger current-ledger.json --frozen-run "$RUN" --signing-policy "$POLICY" --result evaluation/result.json
+          echo "sha256=$(sha256sum evaluation/result.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: preview-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            evaluation/result.json
+            preview-evidence.json
+            current-ledger.json
+          if-no-files-found: error
+  publish:
+    needs: evaluate
+    if: ${{ inputs.publish == true && vars.ENABLE_PYTHON_PREVIEW_PUBLISH == 'true' && github.ref == 'refs/heads/main' }}
+    environment: python-preview-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.source_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frozen-preview
+          run-id: ${{ inputs.frozen_run }}
+          github-token: ${{ github.token }}
+          path: frozen
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.evaluate.outputs.artifact_id }}
+          merge-multiple: true
+          path: evaluated
+      - name: Verify same-run evaluation provenance and byte integrity only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          RUN: ${{ inputs.frozen_run }}
+          POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+          RESULT_SHA256: ${{ needs.evaluate.outputs.result_sha256 }}
+          ARTIFACT_ID: ${{ needs.evaluate.outputs.artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > run-metadata.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" > jobs-metadata.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$ARTIFACT_ID" > artifact-metadata.json
+          python3 -m scripts.preview_evaluation verify frozen/dist --source-sha "$SOURCE" --version "$VERSION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence evaluated/preview-evidence.json --ledger evaluated/current-ledger.json --frozen-run "$RUN" --signing-policy "$POLICY" --result evaluated/evaluation/result.json --result-sha256 "$RESULT_SHA256" --artifact-id "$ARTIFACT_ID"
       - name: Preflight all administrator write credentials
         env:
           PACKAGING: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
@@ -198,15 +264,14 @@ jobs:
           GH_TOKEN: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
           SOURCE: ${{ inputs.source_sha }}
           VERSION: ${{ inputs.version }}
-          CONFIRMATION: ${{ inputs.confirmation }}
           MANIFEST: ${{ inputs.manifest_sha256 }}
-          PREVIEW_AUTHORIZED_MANIFEST_SHA256: ${{ vars.PREVIEW_AUTHORIZED_MANIFEST_SHA256 }}
-          PREVIEW_AUTHORIZED_ROUTES_SHA256: ${{ vars.PREVIEW_AUTHORIZED_ROUTES_SHA256 }}
-          PREVIEW_AUTHORIZED_EVIDENCE_SHA256: ${{ vars.PREVIEW_AUTHORIZED_EVIDENCE_SHA256 }}
-          PREVIEW_APPROVED_SIGNING_POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+          RUN: ${{ inputs.frozen_run }}
+          POLICY: ${{ vars.PREVIEW_APPROVED_SIGNING_POLICY }}
+          RESULT_SHA256: ${{ needs.evaluate.outputs.result_sha256 }}
+          ARTIFACT_ID: ${{ needs.evaluate.outputs.artifact_id }}
         run: |
           test -n "$GH_TOKEN"
-          python3 -m scripts.preview_packaging publish frozen/dist --source-sha "$SOURCE" --version "$VERSION" --confirmation "$CONFIRMATION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence preview-evidence.json
+          python3 -m scripts.preview_packaging publish frozen/dist --source-sha "$SOURCE" --version "$VERSION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence evaluated/preview-evidence.json --ledger evaluated/current-ledger.json --frozen-run "$RUN" --signing-policy "$POLICY" --result evaluated/evaluation/result.json --result-sha256 "$RESULT_SHA256" --artifact-id "$ARTIFACT_ID"
       - name: Create GitHub prerelease without changing latest
         env:
           GH_TOKEN: ${{ github.token }}

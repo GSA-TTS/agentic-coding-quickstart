@@ -52,8 +52,8 @@ def bundle(package: Path, out: Path, manifest: dict) -> None:
 
 def publish(args) -> None:
     from .preview_collisions import check
-    from .preview_publish_gate import authorize
-    authorize(args)
+    from .preview_evaluation import verify_result
+    verify_result(args)
     check(args.version, os.environ.get('GITHUB_REPOSITORY', ''))
     binding = json.loads((args.routes / 'packaging.json').read_text())
     if (binding['source_sha'], binding['tag'], binding['fixture']) != (
@@ -75,16 +75,12 @@ def publish(args) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['publish'])
-    parser.add_argument('dist', type=Path)
-    parser.add_argument('--routes', type=Path, required=True)
-    parser.add_argument('--evidence', type=Path, required=True)
-    parser.add_argument('--ledger', type=Path, default=Path('current-ledger.json'))
-    for name in ('version', 'source-sha', 'confirmation', 'manifest-sha256'):
-        parser.add_argument(f'--{name}', required=True)
+    from .preview_evaluation import arguments
+    arguments(parser)
     try:
         publish(parser.parse_args())
         return 0
-    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
+    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
         print(f'packaging publication refused: {exc}', file=__import__('sys').stderr)
         return 1
 

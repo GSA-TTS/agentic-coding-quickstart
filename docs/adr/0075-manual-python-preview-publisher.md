@@ -4,7 +4,7 @@ description: "Manual main-bound RC assembly, isolated distribution and administr
 status: proposed
 tier: 2
 date: 2026-12-01
-last_updated: "2026-12-05"
+last_updated: "2026-12-10"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (approver)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "CM-5", "SA-11", "SI-7", "SR-3"]
@@ -50,8 +50,15 @@ Never silently rebuild or replace an already authorized candidate.
 
 Default to no publication. A later explicit dispatch identifies the frozen build
 run and manifest digest, and requires a version-specific confirmation and an
-administrator-protected environment. Reverify frozen bytes and current evidence
-before writes; missing approval, custody or evidence fails closed. This separates
+administrator-protected environment. A separate read-only `evaluate` job verifies
+frozen assets, exact-byte approval, native evidence, qualification and attestations
+without publication secrets or the protected environment. It seals a result bound
+to source/version, manifest/routes/evidence/ledger/signing-policy hashes, the frozen
+run and this evaluator's repository, workflow revision, run ID and attempt.
+The protected `publish` job requires that successful job and its immutable result
+artifact. It checks Actions run/job/artifact provenance and the trusted job-output
+digest, then checks byte integrity without rerunning qualification under write
+credentials. Missing approval, custody or evidence fails closed. This separates
 build-time from approval-time identity and permits native testing of the exact
 bytes eventually published. `rc.0` remains fixture-only and cannot enter this
 publication path.

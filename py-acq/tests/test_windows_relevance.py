@@ -56,7 +56,7 @@ REQUIRED = {
     "scripts/preview_candidate.py", "scripts/preview_collisions.py",
     "scripts/preview_packaging.py", "scripts/preview_publish_gate.py",
     "scripts/preview_publisher.py", "scripts/preview_provenance.py", "scripts/preview_routes.py",
-    "scripts/preview_tap.py", "scripts/preview_tools.py",
+    "scripts/preview_tap.py", "scripts/preview_tools.py", "scripts/preview_evaluation.py",
     "scripts/preview-npm-install.cjs", "scripts/preview-npm",
     ".github/workflows/python-preview.yml",
     "qualification", "docs/qualification-ledger.json",
