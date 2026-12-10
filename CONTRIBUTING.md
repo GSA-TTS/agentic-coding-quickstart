@@ -160,10 +160,16 @@ referencing each changed source's path or basename, and the small fixed
 This is heuristic feedback, not proof of the full suite. Missing/unknown inputs,
 selection errors, shared runners/harnesses, vendor pins, `.pre-commit-config.yaml`
 and workflow changes run the full suite. Before trusting filenames, the selector
-checks staged deletions and rename sources: relevant removals or inspection errors
+checks all staged paths against the hook's own `files:` regex: relevant deletions
+and rename sources or inspection errors
 run the full suite, because pre-commit omits deleted paths and supplies only rename
 destinations. The hook always runs so deletion-only commits reach this guard;
-no filenames also means the full suite. An empty staged diff does not prevent
+an empty filename list with a successfully inspected, nonempty irrelevant-only
+staged change set returns success without running Bats. With no staged changes
+and no filenames, the input is unknown and runs the full suite (including
+no-change amend and empty commits). Merge/cherry-pick contexts with no filenames
+also run the full suite. `--all-files` supplies tracked filenames and does not use
+the irrelevant-only shortcut. An empty staged diff does not prevent
 ordinary filename selection. Ref-range invocations run the full suite rather than
 trusting an index that may not describe that range. Force the full suite with:
 

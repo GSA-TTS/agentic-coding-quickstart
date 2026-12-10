@@ -113,9 +113,17 @@ The `test-acq` hook passes changed filenames to `scripts/test-acq-bats-changed`.
 It runs changed Bats files, tests referencing each changed non-test source path
 or basename, plus `test/bats/10-name-derivation.bats` as a small fixed smoke set.
 It prints selected files and clearly distinguishes this feedback from full CI.
-Empty, unknown, invalid or unavailable inputs and selection failures fall back
+Unknown, invalid or unavailable inputs and selection failures fall back
 to the full suite. Shared runner/harness files, vendor pins, hook configuration
-and workflow changes always run the full suite. To demand every test explicitly:
+and workflow changes always run the full suite. The always-running hook inspects
+all staged paths using its configured `files:` regex, including deletion and
+rename sources omitted from pre-commit's filenames. Relevant removals, failed
+inspection and ref-range invocations run the full suite. With no filenames, a
+known nonempty irrelevant-only staged change set succeeds without Bats; no staged
+changes remains unknown (manual hook runs, no-change amend and empty commits).
+Merge/cherry-pick contexts with no filenames also fall back. `--all-files` uses
+its supplied tracked filenames even if staged changes are irrelevant-only.
+To demand every test explicitly:
 
 ```sh
 ACQ_FULL_SUITE=1 pre-commit run test-acq --all-files

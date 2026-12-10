@@ -7,6 +7,7 @@ setup() {
   FIXTURE="$BATS_TEST_TMPDIR/selection"
   mkdir -p "$FIXTURE/scripts" "$FIXTURE/test/bats" "$FIXTURE/src"
   cp "$REPO_ROOT/scripts/test-acq-bats-changed" "$FIXTURE/scripts/"
+  prepare_fixture_config
   cat >"$FIXTURE/scripts/test-acq-bats" <<'RUNNER'
 printf 'runner: shard=%s count=%s\n' "${ACQ_BATS_SHARD:-unset}" "$#"
 printf 'arg: %s\n' "$@"
@@ -18,6 +19,7 @@ RUNNER
   printf 'widget.sh\n' >"$FIXTURE/test/bats/base.bats"
   : >"$FIXTURE/src/widget.sh"
   : >"$FIXTURE/src/unknown.sh"
+  printf 'baseline guide\n' >"$FIXTURE/guide.md"
   SELECTOR="$FIXTURE/scripts/test-acq-bats-changed"
   acq_clear_git_local_env
   git -C "$FIXTURE" init -q
@@ -29,12 +31,7 @@ RUNNER
   git -C "$FIXTURE" update-ref HEAD "$commit"
 }
 
-# Use the real local hook and pre-commit filtering, not a missing-path argv.
-run_fixture_hook() {
-  command -v pre-commit >/dev/null 2>&1 || {
-    echo 'Real hook integration requires pre-commit==4.7.0 on PATH; see docs/PRE_COMMIT_SETUP.md.' >&2
-    return 127
-  }
+prepare_fixture_config() {
   python3 - "$REPO_ROOT" "$FIXTURE" <<'PY'
 import pathlib, sys
 text = (pathlib.Path(sys.argv[1]) / '.pre-commit-config.yaml').read_text()
@@ -42,7 +39,14 @@ hook = text.split('      - id: test-acq\n', 1)[1].split('      # Offline evaluat
 (pathlib.Path(sys.argv[2]) / '.pre-commit-config.yaml').write_text(
     'repos:\n  - repo: local\n    hooks:\n      - id: test-acq\n' + hook)
 PY
-  # Do not stage the fixture config: it would itself force a shared-input fallback.
+}
+
+# Use the real local hook and pre-commit filtering, not a missing-path argv.
+run_fixture_hook() {
+  command -v pre-commit >/dev/null 2>&1 || {
+    echo 'Real hook integration requires pre-commit==4.7.0 on PATH; see docs/PRE_COMMIT_SETUP.md.' >&2
+    return 127
+  }
   (cd "$FIXTURE" && pre-commit run test-acq --verbose "$@")
 }
 
@@ -101,6 +105,101 @@ MKTEMP
   assert_success
   assert_line 'runner: shard=unset count=0'
   assert_output --partial 'staged relevant deletion or rename source'
+}
+
+@test "changed bats: real pre-commit docs-only edit does not run suite" {
+  printf 'guide edit\n' >>"$FIXTURE/guide.md"
+  git -C "$FIXTURE" add guide.md
+  run run_fixture_hook
+  assert_success
+  assert_output --partial 'no relevant staged paths; suite not run.'
+  refute_output --partial 'runner:'
+}
+
+@test "changed bats: real pre-commit irrelevant-only deletion does not run suite" {
+  git -C "$FIXTURE" rm -q src/unknown.sh
+  run run_fixture_hook
+  assert_success
+  assert_output --partial 'no relevant staged paths; suite not run.'
+  refute_output --partial 'runner:'
+}
+
+@test "changed bats: real pre-commit mixed docs and relevant edit stays scoped" {
+  printf 'guide\n' >"$FIXTURE/guide.md"
+  printf 'edit\n' >>"$FIXTURE/test/bats/changed.bats"
+  git -C "$FIXTURE" add guide.md test/bats/changed.bats
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=2'
+}
+
+@test "changed bats: real pre-commit all-files ignores irrelevant-only staged shortcut" {
+  printf 'guide\n' >"$FIXTURE/guide.md"
+  git -C "$FIXTURE" add guide.md
+  run run_fixture_hook --all-files
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'shared input: .pre-commit-config.yaml'
+}
+
+@test "changed bats: deletion and rename fallback preserve original stdin" {
+  cat >"$FIXTURE/scripts/test-acq-bats" <<'RUNNER'
+IFS= read -r original
+printf 'stdin: %s\n' "$original"
+if ( : <&3 ) 2>/dev/null; then echo 'diff descriptor leaked'; exit 1; fi
+RUNNER
+  printf 'original input\n' >"$FIXTURE/original-input"
+  git -C "$FIXTURE" mv test/bats/path.bats renamed.txt
+  run bash -c 'bash "$1" <"$2"' _ "$SELECTOR" "$FIXTURE/original-input"
+  assert_success
+  assert_line 'stdin: original input'
+  git -C "$FIXTURE" mv renamed.txt test/bats/path.bats
+  git -C "$FIXTURE" rm -q test/bats/path.bats
+  run bash -c 'bash "$1" <"$2"' _ "$SELECTOR" "$FIXTURE/original-input"
+  assert_success
+  assert_line 'stdin: original input'
+}
+
+@test "changed bats: no staged inputs including amend and empty commits remain unknown" {
+  run run_fixture_hook
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+  assert_output --partial 'no changed files supplied'
+  # A no-change amend and an empty commit expose the same empty index/argv state.
+  run bash "$SELECTOR"
+  assert_success
+  assert_line 'runner: shard=unset count=0'
+}
+
+@test "changed bats: merge and cherry-pick contexts with empty argv fail closed" {
+  printf 'guide\n' >"$FIXTURE/guide.md"
+  git -C "$FIXTURE" add guide.md
+  local marker
+  for marker in MERGE_HEAD CHERRY_PICK_HEAD; do
+    git -C "$FIXTURE" rev-parse HEAD >"$FIXTURE/.git/$marker"
+    run bash "$SELECTOR"
+    assert_success
+    assert_line 'runner: shard=unset count=0'
+    assert_output --partial 'merge or cherry-pick context without filenames'
+    rm "$FIXTURE/.git/$marker"
+  done
+}
+
+@test "changed bats: hook regex is the staged-path relevance source of truth" {
+  # scripts/ is not wholly relevant: only the hook's explicit names qualify.
+  printf 'unrelated\n' >"$FIXTURE/scripts/unrelated"
+  git -C "$FIXTURE" add scripts/unrelated
+  run bash "$SELECTOR"
+  assert_success
+  refute_output --partial 'runner:'
+  python3 - "$FIXTURE/.pre-commit-config.yaml" <<'PY'
+import pathlib, re, sys
+path = pathlib.Path(sys.argv[1])
+path.write_text(re.sub(r"        files: .*", "        files: '^scripts/unrelated$'", path.read_text()))
+PY
+  run bash "$SELECTOR"
+  assert_success
+  assert_line 'runner: shard=unset count=0'
 }
 
 @test "changed bats: real pre-commit rename source outside destination filter runs full suite" {
