@@ -37,7 +37,7 @@ _acq_msb_version_untested() {
 
 _acq_msb_untested_diagnostic() {
   printf 'Untested MSB %s; catalog was not opened. Approved target: exact %s.\n' "$1" "$MSB_PINNED_VERSION" >&2
-  printf 'Read-only diagnostic: msb --version. Do not replace a binary over an already-migrated home. Stop all writers and back up MSB_HOME consistently before upgrading. For a newer migrated home, restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary to perform upstream-supported recovery. See ADR-0077.\n' >&2
+  printf 'Read-only diagnostic: msb --version. Do not replace a binary over an already-migrated home. Stop all writers and back up MSB_HOME consistently before upgrading. For a newer migrated home, restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary to perform upstream-supported recovery. See ADR-0079.\n' >&2
 }
 
 acq_msb_check_catalog_version() {

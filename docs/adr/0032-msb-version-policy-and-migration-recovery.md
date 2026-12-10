@@ -13,7 +13,7 @@ supersedes: ["0026"]
 
 # ADR-0032: msb Version Policy and Sandbox-State Migration Recovery
 
-> **Current amendment:** [ADR-0077](0077-exact-msb-admission-before-catalog-access.md)
+> **Current amendment:** [ADR-0079](0079-exact-msb-admission-before-catalog-access.md)
 > bounds historical admission at 0.7.7 and adds exact 0.8.4. Native 0.8.4
 > behavior is unverified; the historical evidence below does not qualify it.
 > Upstream installers support explicit version selection since 0.7.15. Recovery
@@ -158,7 +158,7 @@ a recoverable version mismatch into an apparent brick.
 ### 1. Version policy
 
 The historical policy accepted `msb >= 0.6.9`, **refused `0.7.0`–`0.7.2`**, and accepted
-`0.7.3` or newer. ADR-0077 now bounds this at 0.7.7 and admits exact 0.8.4.
+`0.7.3` or newer. ADR-0079 now bounds this at 0.7.7 and admits exact 0.8.4.
 The floor is unchanged and independently motivated
 (`--net-rule` grammar, `--trust-host-cas`, `--secret`, `--net-default-egress`,
 the release-build `allow@dns` parser fix; see
@@ -232,7 +232,7 @@ For a blocked `msb` that has **already** migrated the catalog, the legacy instal
 offers exact 0.8.4 installation after stopping writers and taking a consistent backup.
 That acknowledgement applies once to every existing-install replacement, not just
 the forward offer: a successful blocked-version listing or rollback fallback also
-precedes installation of migration-crossing 0.8.4 (see [ADR-0077](0077-exact-msb-admission-before-catalog-access.md)).
+precedes installation of migration-crossing 0.8.4 (see [ADR-0079](0079-exact-msb-admission-before-catalog-access.md)).
 The following migration observations apply only to the historical 0.7.3 recovery.
 
 Forward is strictly safer, and that is verifiable rather than assumed. The

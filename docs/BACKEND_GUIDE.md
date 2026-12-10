@@ -158,7 +158,7 @@ automation story.
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default install pin is exact 0.8.4. Other newer releases are refused before catalog access, separately from the known-defective 0.7.0–0.7.2 migration releases. Native 0.8.4 behavior is **unverified**; admission is not qualification evidence. Stop all writers and back up the MSB home consistently before upgrading. Never swap an older binary over a migrated home; see [ADR-0077](adr/0077-exact-msb-admission-before-catalog-access.md) and the historical policy in [ADR-0032](adr/0032-msb-version-policy-and-migration-recovery.md). |
+| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default install pin is exact 0.8.4. Other newer releases are refused before catalog access, separately from the known-defective 0.7.0–0.7.2 migration releases. Native 0.8.4 behavior is **unverified**; admission is not qualification evidence. Stop all writers and back up the MSB home consistently before upgrading. Never swap an older binary over a migrated home; see [ADR-0079](adr/0079-exact-msb-admission-before-catalog-access.md) and the historical policy in [ADR-0032](adr/0032-msb-version-policy-and-migration-recovery.md). |
 | Host virtualization | — | Linux: KVM (`/dev/kvm`); macOS: HVF (Apple Silicon); Windows: WHP |
 
 Run `msb doctor` to check host readiness (`msb doctor --fix` attempts setup).

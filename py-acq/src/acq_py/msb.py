@@ -252,7 +252,7 @@ def capability_record(version: str | None = None) -> dict:
 
 
 def _guard_catalog_version(argv: list[str]) -> None:
-    """Check even direct adapter calls before opening a catalog (ADR-0077)."""
+    """Check even direct adapter calls before opening a catalog (ADR-0079)."""
     if argv == ["--version"]:
         return
     from . import backends

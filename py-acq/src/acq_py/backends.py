@@ -385,7 +385,7 @@ def check_version(spec: BackendSpec) -> VersionProblem | None:
             "read-only diagnostic: msb --version. Do not auto-downgrade an already-migrated home. "
             "Stop all writers and back up MSB_HOME consistently before upgrading. For a newer migrated home, "
             "restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary "
-            "for upstream-supported recovery; see ADR-0077",
+            "for upstream-supported recovery; see ADR-0079",
         )
     return None
 

@@ -118,7 +118,7 @@ if [ "$DO_INSTALL" -eq 1 ]; then
   if command -v msb >/dev/null 2>&1; then
     raw=$(msb --version) || exit 2
     current=$(printf '%s\n' "$raw" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+([+-][^[:space:]]*)?' | head -n1)
-    case "$current" in ''|*[-+]*) echo "Unknown or non-final MSB; refusing replacement. Read-only diagnostic: msb --version. Restore a matching backup or use upstream-supported recovery (ADR-0077)." >&2; exit 2 ;; esac
+    case "$current" in ''|*[-+]*) echo "Unknown or non-final MSB; refusing replacement. Read-only diagnostic: msb --version. Restore a matching backup or use upstream-supported recovery (ADR-0079)." >&2; exit 2 ;; esac
     if _acq_msb_version_untested "$current"; then
       _acq_msb_untested_diagnostic "$current"; exit 2
     fi
@@ -128,7 +128,7 @@ if [ "$DO_INSTALL" -eq 1 ]; then
       echo "Known-defective migration release: exact forward installation requires stopped writers and a consistent backup; catalog was not opened." >&2
     fi
   elif [ -d "$REAL_HOME/db" ]; then
-    echo "Existing catalog without an active matching binary; refusing replacement. Restore a consistent backup with its matching binary or use upstream-supported recovery (ADR-0077)." >&2
+    echo "Existing catalog without an active matching binary; refusing replacement. Restore a consistent backup with its matching binary or use upstream-supported recovery (ADR-0079)." >&2
     exit 2
   fi
 fi
@@ -644,7 +644,7 @@ if [ "$DO_INSTALL" -eq 1 ]; then
     note "this replaces the binary only; it does NOT migrate or roll back sandbox state"
     note "stop all writers and take a consistent MSB_HOME backup before first catalog access"
     note "a binary rollback is not a state rollback; restore a matching backup or use"
-    note "the migrating binary's upstream-supported recovery (ADR-0077)"
+    note "the migrating binary's upstream-supported recovery (ADR-0079)"
   fi
 
   printf '  backup complete? install verified msb %s into %s? [y/N] ' "$PINNED_VERSION" "$real_home"

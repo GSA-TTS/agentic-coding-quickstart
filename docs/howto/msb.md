@@ -54,7 +54,7 @@ strengths/tradeoffs comparison.
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default pin is exact 0.8.4, not all 0.8.x. Untested versions fail before catalog access. Native 0.8.4 behavior remains **unverified**; see [ADR-0077](../adr/0077-exact-msb-admission-before-catalog-access.md). |
+| `msb` CLI | Final 0.6.9–0.7.7, except 0.7.0–0.7.2; exact 0.8.4 | The default pin is exact 0.8.4, not all 0.8.x. Untested versions fail before catalog access. Native 0.8.4 behavior remains **unverified**; see [ADR-0079](../adr/0079-exact-msb-admission-before-catalog-access.md). |
 | Host virtualization | — | Linux: KVM (`/dev/kvm`); macOS: HVF (Apple Silicon); Windows: WHP |
 
 Run `msb doctor` to check host readiness (`msb doctor --fix` attempts setup).
