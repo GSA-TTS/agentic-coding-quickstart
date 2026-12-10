@@ -39,7 +39,7 @@ By making hooks opt-in, users can:
 
 ```bash
 # Install pre-commit
-pip install pre-commit
+python -m pip install pre-commit==4.7.0
 # or on Mac
 brew install pre-commit
 
@@ -56,7 +56,7 @@ If you're working inside a Docker Sandbox and want to use pre-commit:
 
 ```bash
 # Install pre-commit (inside sandbox)
-pip install pre-commit
+python -m pip install pre-commit==4.7.0
 
 # Install the hooks (from repo root)
 pre-commit install
@@ -102,6 +102,13 @@ The agent should be configured to run pre-commit checks before committing if hoo
 
 ## Local Bats Selection and Full CI Coverage
 
+The offline Bats suite requires `pre-commit==4.7.0` on `PATH` (Python 3.10 or
+newer) to test real local-hook filename filtering, deletions and ref ranges.
+Installing Git hooks is still optional. Missing pre-commit fails the integration
+tests locally and in CI; there is no silent skip or opt-out. Both the Pre-commit
+and Bash 3.2 shard workflows install this version under Python 3.12 before running
+the full suite, independently of the other-hooks job.
+
 The `test-acq` hook passes changed filenames to `scripts/test-acq-bats-changed`.
 It runs changed Bats files, tests referencing each changed non-test source path
 or basename, plus `test/bats/10-name-derivation.bats` as a small fixed smoke set.
@@ -143,7 +150,7 @@ To update hook versions, edit `.pre-commit-config.yaml` and update both the rev 
 
 Install pre-commit first:
 ```bash
-pip install pre-commit
+python -m pip install pre-commit==4.7.0
 ```
 
 ### Hooks failing on existing files

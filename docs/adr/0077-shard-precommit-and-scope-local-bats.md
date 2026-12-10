@@ -10,7 +10,7 @@ nist_controls: ["SA-11", "CM-3", "SR-3"]
 impact_level: Low
 ato_relevance: no
 risk_treatment: mitigate
-related_files: [".github/workflows/pre-commit.yml", ".pre-commit-config.yaml", "scripts/test-acq-bats-changed", "CONTRIBUTING.md", "docs/PRE_COMMIT_SETUP.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
+related_files: [".github/workflows/pre-commit.yml", ".github/workflows/bash32-compat.yml", ".pre-commit-config.yaml", "scripts/test-acq-bats-changed", "CONTRIBUTING.md", "docs/PRE_COMMIT_SETUP.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
 ---
 
 # Shard pre-commit CI and scope local Bats feedback
@@ -66,6 +66,18 @@ diff still allows ordinary supplied-filename selection, while ref-range invocati
 fall back to the full suite because the index need not represent that range.
 
 ## Consequences
+
+The full suite's real-hook filtering tests require pre-commit independently of
+the other-hooks job. Provision the existing tool as `pre-commit==4.7.0` in both
+shard workflows and the hooks job, using the existing Python 3.12 setup and pip
+installation pattern. Local suite runs require the same version on PATH, without
+requiring Git hook installation. Missing tooling fails the integration tests;
+no required coverage is skipped. Moving these tests into a new required check
+was rejected: provisioning the existing tool has the smaller blast radius, keeps
+Bash 3.2 exercising the same files, and leaves both aggregate gates untouched.
+
+Staged-inspection scratch follows the existing user-directory rule: accept only
+absolute TMPDIR, otherwise use `/tmp`, never a path relative to the checkout.
 
 - Every CI Bats file remains covered automatically, including newly added files.
 - Local selection is heuristic feedback, not a substitute for full CI or live checks.

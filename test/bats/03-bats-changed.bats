@@ -31,6 +31,10 @@ RUNNER
 
 # Use the real local hook and pre-commit filtering, not a missing-path argv.
 run_fixture_hook() {
+  command -v pre-commit >/dev/null 2>&1 || {
+    echo 'Real hook integration requires pre-commit==4.7.0 on PATH; see docs/PRE_COMMIT_SETUP.md.' >&2
+    return 127
+  }
   python3 - "$REPO_ROOT" "$FIXTURE" <<'PY'
 import pathlib, sys
 text = (pathlib.Path(sys.argv[1]) / '.pre-commit-config.yaml').read_text()
@@ -66,6 +70,29 @@ PY
   assert_line 'arg: test/bats/10-name-derivation.bats'
   assert_line 'arg: test/bats/changed.bats'
   assert_output --partial 'CI runs the whole suite.'
+}
+
+@test "changed bats: scratch honours absolute TMPDIR and ignores relative TMPDIR" {
+  mkdir "$FIXTURE/bin" "$FIXTURE/relative-directory" "$FIXTURE/absolute scratch"
+  local real_mktemp tmp expected
+  real_mktemp=$(command -v mktemp)
+  cat >"$FIXTURE/bin/mktemp" <<'MKTEMP'
+#!/bin/sh
+printf 'scratch template: %s\n' "$1" >&2
+exec "$REAL_MKTEMP" "$@"
+MKTEMP
+  chmod +x "$FIXTURE/bin/mktemp"
+  for tmp in relative-directory "$FIXTURE/absolute scratch"; do
+    case "$tmp" in /*) expected="$tmp" ;; *) expected=/tmp ;; esac
+    run env PATH="$FIXTURE/bin:$PATH" REAL_MKTEMP="$real_mktemp" TMPDIR="$tmp" \
+      bash "$SELECTOR" test/bats/changed.bats
+    assert_success
+    assert_line 'runner: shard=unset count=2'
+    assert_line "scratch template: $expected/acq-bats-changed.XXXXXX"
+    run find "$FIXTURE/relative-directory" "$FIXTURE/absolute scratch" -type f
+    assert_success
+    assert_output ''
+  done
 }
 
 @test "changed bats: real pre-commit deletion-only runs full suite" {

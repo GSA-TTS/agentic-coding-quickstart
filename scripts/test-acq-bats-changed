@@ -19,8 +19,10 @@ full_suite() {
 # pre-commit omits deleted files and supplies only rename destinations. Inspect
 # the index independently, retaining NUL delimiters and the command's status.
 inspect_staged_removals() {
-  local status source destination
-  staged_diff=$(mktemp "${TMPDIR:-/tmp}/acq-bats-changed.XXXXXX") || full_suite 'staged inspection setup failed'
+  local status source destination tmp_base
+  # As in acq_tmp_dir, relative TMPDIR must never put scratch in the checkout.
+  case "${TMPDIR:-}" in /*) tmp_base="$TMPDIR" ;; *) tmp_base=/tmp ;; esac
+  staged_diff=$(mktemp "$tmp_base/acq-bats-changed.XXXXXX") || full_suite 'staged inspection setup failed'
   git diff --cached --name-status -z -M --diff-filter=DR --no-ext-diff --no-textconv -- >"$staged_diff" ||
     full_suite 'staged inspection failed'
   while :; do

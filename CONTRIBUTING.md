@@ -130,6 +130,13 @@ npm ci --prefix .github/linters
 - requires `pre-commit` installation and setup
 - see `docs/PRE_COMMIT_SETUP.md` for instructions
 
+Installing Git hooks remains optional, but the offline Bats suite requires
+`pre-commit==4.7.0` on `PATH` for its real-hook filtering integration tests.
+Install it in your development environment with
+`python -m pip install pre-commit==4.7.0` (Python 3.10 or newer).
+Missing pre-commit fails those tests; it never silently skips coverage.
+Both CI shard workflows provision that same version with their Python 3.12 runtime.
+
 ### Available scripts
 
 | Command | What it does |
