@@ -440,6 +440,76 @@ _run_canary() { # [ENV...]
     STEP_TIMEOUT=20 EXEC_TIMEOUT=20 bash "$REPO_ROOT/scripts/qualify-msb-ro-mount"
 }
 
+@test "canary: msb create gets MSYS argument conversion off and native host paths in the volume spec" {
+  _plant_canary_msb
+  # Record exactly what the native msb would receive: its argv and the MSYS knob.
+  python3 - "$STUBDIR/canary-bin/msb" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace("  create)\n    shift\n", "  create)\n    printf '%s\\n' \"$MSYS2_ARG_CONV_EXCL\" >\"$STUBDIR/.qual_conv\"\n    printf '%s\\n' \"$*\" >\"$STUBDIR/.qual_argv\"\n    shift\n", 1)
+open(p, "w").write(s)
+PY
+  # A fake cygpath that maps the host path into a Windows-looking native form.
+  mkdir -p "$STUBDIR/cyg-bin"
+  cat >"$STUBDIR/cyg-bin/cygpath" <<'CYG'
+#!/usr/bin/env bash
+[ "$1" = "-m" ] || exit 2
+printf 'C:/native%s\n' "$2"
+CYG
+  chmod +x "$STUBDIR/cyg-bin/cygpath"
+  run env STUB_RO_ENFORCED=1 STUB_MSB_VERSION=0.7.7 PATH="$STUBDIR/cyg-bin:$STUBDIR/canary-bin:$PATH" \
+    STUBDIR="$STUBDIR" ACQ_QUALIFY_OUT_DIR="$STUBDIR/qout" STEP_TIMEOUT=20 EXEC_TIMEOUT=20 \
+    bash "$REPO_ROOT/scripts/qualify-msb-ro-mount"
+  [ -s "$STUBDIR/.qual_argv" ]
+  assert_equal "$(cat "$STUBDIR/.qual_conv")" "*"
+  # The host side is in the native form cygpath produced; the guest side stays POSIX.
+  run grep -c -E -- '--volume C:/native[^ ]*/ro:/mnt/qual-ro:ro --volume C:/native[^ ]*/rw:/mnt/qual-rw ' "$STUBDIR/.qual_argv"
+  assert_output 1
+}
+
+@test "canary: the MSYS knob reaches msb only, not the script's own git call (EXPECT_SHA keeps working on Windows)" {
+  _plant_canary_msb
+  # A stand-in git that fails the way a native git.exe does under MSYS when argument
+  # conversion is off (it cannot resolve a POSIX `-C` path): exit 128 if the knob is set.
+  mkdir -p "$STUBDIR/git-bin"
+  cat >"$STUBDIR/git-bin/git" <<'GIT'
+#!/usr/bin/env bash
+if [ -n "${MSYS2_ARG_CONV_EXCL:-}" ]; then echo "fatal: cannot change to '$2'" >&2; exit 128; fi
+case "$*" in *"rev-parse HEAD"*) echo abcdef0123456789abcdef0123456789abcdef01; exit 0 ;; esac
+exit 0
+GIT
+  chmod +x "$STUBDIR/git-bin/git"
+  run env STUB_RO_ENFORCED=1 STUB_MSB_VERSION=0.7.7 EXPECT_SHA=abcdef01 \
+    PATH="$STUBDIR/git-bin:$STUBDIR/canary-bin:$PATH" STUBDIR="$STUBDIR" \
+    ACQ_QUALIFY_OUT_DIR="$STUBDIR/qout" STEP_TIMEOUT=20 EXEC_TIMEOUT=20 \
+    bash "$REPO_ROOT/scripts/qualify-msb-ro-mount"
+  assert_success
+  assert_output --partial "RESULT PASS"
+  assert_output --partial "rev=abcdef0123456789abcdef0123456789abcdef01"
+}
+
+@test "canary: without cygpath the host side of the volume spec is unchanged (macOS and Linux)" {
+  _plant_canary_msb
+  python3 - "$STUBDIR/canary-bin/msb" <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+s = s.replace("  create)\n    shift\n", "  create)\n    printf '%s\\n' \"$*\" >\"$STUBDIR/.qual_argv\"\n    shift\n", 1)
+open(p, "w").write(s)
+PY
+  # Mask any cygpath the host PATH might have: a PATH of the stub msb plus the system
+  # tools only, so the "no cygpath" claim is real, not assumed.
+  [ -z "$(PATH="/usr/bin:/bin" command -v cygpath)" ] || skip "a system cygpath is present on this host"
+  run env STUB_RO_ENFORCED=1 STUB_MSB_VERSION=0.7.7 PATH="$STUBDIR/canary-bin:/usr/bin:/bin" \
+    STUBDIR="$STUBDIR" ACQ_QUALIFY_OUT_DIR="$STUBDIR/qout" STEP_TIMEOUT=20 EXEC_TIMEOUT=20 \
+    bash "$REPO_ROOT/scripts/qualify-msb-ro-mount"
+  [ -s "$STUBDIR/.qual_argv" ]
+  case "$(cat "$STUBDIR/.qual_argv")" in *"--volume C:/"*) false ;; esac
+  run grep -c -E -- "--volume $(cat "$STUBDIR/.qual_ro"):/mnt/qual-ro:ro --volume $(cat "$STUBDIR/.qual_rw"):/mnt/qual-rw " "$STUBDIR/.qual_argv"
+  assert_output 1
+}
+
 @test "canary: host directory unchanged and controls seen => PASS" {
   _plant_canary_msb
   _run_canary STUB_RO_ENFORCED=1 STUB_MSB_VERSION=0.7.7
