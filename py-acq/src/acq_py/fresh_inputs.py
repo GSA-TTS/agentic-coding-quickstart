@@ -116,6 +116,13 @@ def _read(root: Path, relative: str, limit: int) -> bytes:
     parts = relative.split("/")
     if any(p in (".", "..") or re.fullmatch(r"[A-Za-z0-9._-]+", p) is None for p in parts):
         raise FreshInputsError()
+    return _read_parts(root, parts, limit)
+
+
+def _read_parts(root: Path, parts: list[str], limit: int) -> bytes:
+    """Secure traversal shared by inventory names and validated host paths."""
+    if not parts or any(p in ("", ".", "..") or "/" in p or "\0" in p for p in parts):
+        raise FreshInputsError()
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         for index, part in enumerate(parts):
