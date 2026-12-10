@@ -25,6 +25,18 @@ which supersedes ADR-0075 in part. This note remains **tier 3 / draft** research
 the earlier recommendation and experiment transcript below are retained as history,
 not competing authorization. No public package or release is authorized here.
 
+**Evidence contract correction:** ADR-0080 now proposes protected-main evidence
+commit E, separately admin-pinned by full SHA/path/raw-byte digest, followed by
+ledger commit L and dispatch D for the original frozen candidate C. The retained
+guard compares C/D endpoint trees, not first-parent commits: separating E and L
+does not hide the evidence addition. The proposal therefore requires a narrow
+publication-only exception for exactly the approved evidence path, verified as
+an unchanged regular `100644` blob at E and D; the frozen builder guard remains
+ledger-only. Original-candidate publication without rebuilding and negative
+ancestry/digest/mutation/extra-path regressions are activation prerequisites, not
+measured results. Earlier general file/locator recommendations below are research
+history, not a claim that the unchanged dispatch guard supports this topology.
+
 **v3 source correction:** the accessible normative
 [Docker SPEC-v3](https://github.com/docker/sandbox-kit-spec/blob/2f6134bccc54f1e8ba3f618bb8df3191618b0b7e/docs/spec/SPEC-v3.md)
 §§1, 9.3–9.4 and 10 defines ordinary OCI images with image config, filesystem

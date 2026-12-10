@@ -53,8 +53,10 @@ Bret Mogilefsky decided on 2026-12-10:
    pushed to `ghcr.io` as digest-pinned OCI artifacts without rebuilding.
 
 This **supersedes ADR-0075 in part**, specifically its Git-sourced npm packaging
-decision and evidence-blob storage design. Its build-once freeze, source/builder
+decision and evidence-blob storage design. Its build-once freeze, frozen-builder
 guard, evaluator/publisher separation, native evidence and approval gates remain.
+The proposed evidence contract below narrowly extends only the later publication
+dispatch tree check; it does not extend the frozen source/builder check.
 There is no npm registry publication: **npm `latest` is never touched**. Neither
 this decision nor a successful signature authorizes a real release by itself.
 
@@ -68,17 +70,60 @@ build attestations. Publish them as versioned prerelease assets with
 `make_latest=false`; refuse existing release/tag/assets, never clobber or rebuild.
 Homebrew's separate `acq-python` formula remains release-URL/hash based initially.
 
-Replace the evidence JSON variable with a reviewed exact-byte file and an
-independently authorized SHA-256. Proposed home:
-`docs/preview-approvals/<version>/evidence.json`, committed under an explicit
-admins CODEOWNERS rule plus required code-owner review. A protected environment
-variable holds its digest, not its contents; a pinned revision/path supplies the
-locator. These protections are **not configured today**. Admins must decide who
-may change both before implementation. Hash raw bytes before parsing; never
-reserialize the approved file. Bind its digest, source, original builder,
-manifest, routes, ledger and signing policy in the evaluated approval result.
-Publish only disclosure-reviewed evidence; compact attested approval predicates
-can bind its digest without embedding native transcripts in the permanent log.
+**Chosen proposed retrieval contract:** store reviewed exact-byte evidence at
+`docs/preview-approvals/<version>/evidence.json` on protected main, under an
+explicit admins CODEOWNERS rule and required code-owner review. Independently
+protected configuration pins the approval commit **E** (full lowercase 40-hex
+SHA), that exact version-derived path and the raw-byte SHA-256 (64 lowercase hex),
+not the evidence contents. Retrieve the blob by plain Git object read at E,
+not from a worktree, mutable branch, dispatch checkout or reserialized JSON.
+Only admins may change the tuple with independent review; authors/workflows cannot self-authorize. **Not configured today**.
+
+**Topology and guard consequence:** `preview_provenance.ledger_delta`, called by
+`preview_publisher.source_guard`, compares the complete endpoint trees at source
+**C** and dispatch **D**, with renames disabled. It is not a first-parent commit
+range or a check of only the latest commit. An evidence addition between C and D
+appears in that tree delta even if E and ledger commit **L** are separate commits.
+Pinning E does not remove that path. Choose a narrow publication-only exception,
+not the infeasible unchanged check or a new approvals branch/ref:
+
+- Freeze and natively test the original candidate at C before writing evidence.
+  Commit its evidence as a separate docs-only E, then the reviewed qualification
+  ledger entries as L; dispatch from D on main. Require C ancestor of E, E ancestor
+  of L, and L ancestor of or equal to D. E and L are distinct; D may equal L.
+  E and D must both be reachable on protected main at dispatch time. Ledger
+  entries continue to name C and the original frozen manifest, not E, L or D.
+- Permit exactly the ledger modification and the one authorized version-specific
+  evidence addition in the C-to-D tree delta, never the approvals directory or a
+  wildcard. The evidence path must be absent at C, a regular `100644 blob` at E
+  and D, and byte-identical at E and D. E's parent-to-E delta must contain only
+  this evidence addition; L changes only the existing regular `100644` ledger.
+  Preserve all other ancestry, complete-history, plain-Git and ledger type/mode
+  checks. No source, workflow, builder, other evidence path or executable change
+  receives an exception. Future candidates freeze prior evidence history;
+  each publication permits only its own new evidence path.
+- Keep `ledger_delta` unchanged for original frozen builder/source provenance and
+  manifest binding. Implement the publication exception as a separately reviewed
+  dispatch check in both workflow-owned pre-checkout Git and the publisher's
+  source guard. The original builder revision, freeze attestations and tested
+  bytes stay unchanged; D is promotion, not a replacement builder.
+
+**Publisher verification:** before any write, establish the protected main/ref
+and complete unmodified Git history, C/E/L/D ordering and E's main reachability;
+validate the pinned tuple and exact tree/type/mode constraints above. Resolve
+E's path with `ls-tree`, then read that blob's raw bytes with `cat-file`, with
+replacement objects/grafts, external diff and text conversion excluded as in the
+existing provenance checks. Hash before parsing; require the authorized digest
+and D's blob equality. Bind E, path, digest, C, original builder, frozen manifest,
+routes, ledger and signing policy in the read-only evaluator's sealed approval
+result; the publisher verifies it without qualification under write credentials.
+
+Fail closed for E not ancestral to D or not on protected main, missing/shallow
+history, wrong path, missing/non-blob/symlink/executable evidence, digest mismatch,
+changed evidence at D after authorization, or any extra tree-delta path. Edits
+cannot replace E's immutable blob: new bytes need a newly reviewed E/digest tuple
+and the same checks. Only disclosure-reviewed evidence is publishable; compact
+approval predicates bind its digest without permanent-log native transcripts.
 
 The separately trusted pre-install guard verifies the local `.tgz`'s approved
 hash, attestation/workflow/source policy and manifest binding **before npm can
@@ -104,10 +149,12 @@ tarball invocation; it is not the Git packaging publisher. Remove only the `v<ve
 `scripts/preview_collisions.py:check`, not the ordinary RC tag/release probes.
 Remove `.github/workflows/python-preview.yml`'s packaging publication and
 `PREVIEW_EVIDENCE_JSON` plumbing; adapt `scripts/preview_publish_gate.py:authorize`
-to the file/digest contract and named ordered checks. These are future changes,
+to the pinned-file/digest contract and named ordered checks; add the narrow
+publication dispatch check described above. These are future changes,
 not implementation in this docs-only task.
 
-Keep `preview_publisher.freeze`, `verify`, `source_guard`, original freeze
+Keep `preview_publisher.freeze`, `verify`, the source guard except its explicitly
+reviewed publication dispatch delta check, original freeze
 attestations, `preview_evaluation.verify_result`, `preview_tap.publish`,
 qualification and route/native tests. The optional
 `preview_routes.provenance_bundle` / npm `provenance.bundle` carries source
@@ -120,6 +167,15 @@ Retire the packaging-only token use after checking its other consumers; do not
 delete shared secrets or already-published refs as part of this change.
 GHCR package permission is not needed for Phase 1. Review signing-service egress
 and public evidence before activation, even when retaining existing attestations.
+
+**Required approval regression:** using real local Git trees and the publisher
+path, freeze C once, record native approval E and ledger L, and publish that
+ORIGINAL candidate from main D without rebuilding. Assert unchanged original
+builder/manifest/payload hashes and freeze attestations. Negatives must refuse
+E not ancestral to D or not on main, digest mismatch, post-authorization mutation,
+wrong type/mode and extra C/D delta paths. Prove separate E/L still fails the old
+check and frozen-builder checks still reject evidence additions. Required before
+Phase 1 activation; not implemented or claimed passing here.
 
 **Verification and rollback:** native Windows, Linux x86_64/aarch64 and Apple
 Silicon install/upgrade/back-out must consume the exact frozen tarball/archives
@@ -293,10 +349,11 @@ may mutate even though stored blobs cannot; no global no-bytecode penalty follow
 
 ## Open questions for Bret Mogilefsky and Peter Burkholder
 
-1. Approve the exact-byte evidence home, pinned locator revision and change
-   authority: committed `docs/preview-approvals/<version>/evidence.json` under
-   admins CODEOWNERS plus required review, digest in a protected variable? Who
-   may update the digest, and how is evidence/catalog approval independently bound?
+1. Approve the chosen protected-main C→E→L→D evidence contract, independently
+   admin-pinned E/path/digest tuple and narrowly extended publication dispatch
+   check (not the frozen builder check). Confirm independent reviewers and admin
+   custody for both CODEOWNERS-reviewed evidence and protected pinned values;
+   require the original-candidate/no-rebuild regression before activation.
 2. Confirm a dedicated `acq-python-distribution` GHCR namespace, or choose another
    package. Is the ordinary distribution-image envelope sufficient, or must Phase
    2 produce a genuine v3 workload/mixin? Which capabilities/platforms and layer
@@ -317,6 +374,14 @@ this proposed record; no infrastructure activation or public issue is assumed.
 ## Alternatives and links / tracking
 
 - Keep Git packaging: rejected for binary history growth and npm coupling.
+- Independently pin E on main with unchanged publication guard: infeasible;
+  separate E/L commits still put evidence in the C/D tree diff.
+- Put evidence on a separately protected approvals ref outside the guarded main
+  tree: rejected for now. It would preserve the ledger-only dispatch check, but
+  cannot meet E's main ancestry without merging evidence into that tree, and adds
+  ref protection/custody/retention. The bounded exact-path/type/mode/digest
+  exception changes a guard protecting future publications: explicit approval
+  and regressions are required. It is not a general docs-delta allowance.
 - Release-only forever: solves immediate storage problems, but not the decided
   long-term OCI canonical store and multi-language distribution direction.
 - Direct OCI everywhere now or two mandatory signers: rejected for premature
