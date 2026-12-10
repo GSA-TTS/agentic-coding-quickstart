@@ -5,8 +5,10 @@ separate from these offline selection tests.
 """
 
 import json
+import os
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -24,6 +26,66 @@ from acq_py import (
 )
 from acq_py.commands import common, lifecycle, session
 from acq_py.runtime_preparation import parse_result
+
+
+@pytest.fixture
+def public_ca_path(tmp_path, monkeypatch):
+    from fresh_fixture import _model_ancestors
+
+    _model_ancestors(monkeypatch, tmp_path)
+    root = tmp_path / "operator home é"
+    root.mkdir(mode=0o700)
+    source = root / "ca.crt"
+    source.write_bytes(b"-----BEGIN CERTIFICATE-----\nU1lOVEhFVElD\n-----END CERTIFICATE-----\n")
+    source.chmod(0o444)
+    return source
+
+
+@pytest.mark.parametrize("directory", ["operator home", "opérateur"])
+def test_public_ca_accepts_protected_operator_paths(public_ca_path, directory):
+    source = public_ca_path.parent.rename(public_ca_path.parent.with_name(directory)) / "ca.crt"
+    assert fresh_launch._public_ca(source) == source.read_bytes()
+
+
+@pytest.mark.parametrize("kind", ["symlink", "parent-link", "dotdot", "owner", "mode",
+                                   "parent-mode", "directory", "fifo", "oversize"])
+def test_public_ca_rejects_unsafe_operator_paths(public_ca_path, monkeypatch, kind):
+    source = public_ca_path
+    if kind == "dotdot":
+        source = source.parent / ".." / source.parent.name / source.name
+    elif kind == "parent-mode":
+        source.parent.chmod(0o777)
+    elif kind == "mode":
+        source.chmod(0o666)
+    elif kind == "owner":
+        original = Path.lstat
+
+        def wrong_owner(path, *args, **kwargs):
+            info = original(path, *args, **kwargs)
+            if path == source:
+                fields = list(info)
+                fields[4] = os.getuid() + 10000
+                return os.stat_result(fields)
+            return info
+
+        monkeypatch.setattr(Path, "lstat", wrong_owner)
+    elif kind == "parent-link":
+        root = source.parent
+        target = root.rename(root.with_name("real"))
+        root.symlink_to(target, target_is_directory=True)
+    else:
+        source.chmod(0o600)
+        source.unlink()
+        if kind == "symlink":
+            source.symlink_to(source.parent / "missing")
+        elif kind == "directory":
+            source.mkdir()
+        elif kind == "fifo":
+            os.mkfifo(source)
+        else:
+            source.write_bytes(b"x" * (fresh_launch._CA_LIMIT + 1))
+    with pytest.raises((msb.MsbError, fresh_inputs.FreshInputsError, OSError)):
+        fresh_launch._public_ca(source)
 
 
 @pytest.fixture

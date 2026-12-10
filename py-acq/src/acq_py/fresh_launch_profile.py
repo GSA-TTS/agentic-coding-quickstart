@@ -189,12 +189,16 @@ def _ca_source(name: str, document: dict) -> Path:
 
 def _public_ca(source: Path) -> bytes:
     """Bounded no-follow public certificate read, including every ancestor."""
+    if not source.is_absolute() or ".." in source.parts:
+        raise fresh_launch._refuse("interception CA is not an approved host public source")
     for path in (source, *source.parents):
         info = path.lstat()
         if (stat.S_ISLNK(info.st_mode) or info.st_mode & 0o022
                 or info.st_uid not in (0, os.getuid())):
             raise fresh_launch._refuse("interception CA source or ancestor is unsafe")
-    raw = fresh_inputs._read(Path("/"), source.as_posix().lstrip("/"), fresh_launch._CA_LIMIT)
+    # Host paths are operator-chosen, not packaged inventory identifiers. Keep
+    # the descriptor-relative traversal without imposing the inventory alphabet.
+    raw = fresh_inputs._read_parts(Path("/"), list(source.parts[1:]), fresh_launch._CA_LIMIT)
     # A public-only PEM, never a mixed cert/key file. TLS itself validates trust.
     cert = rb"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----\s*"
     if not raw or re.fullmatch(rb"(?:" + cert + rb")+", raw) is None:
