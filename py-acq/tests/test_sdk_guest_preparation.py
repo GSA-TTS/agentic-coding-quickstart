@@ -232,8 +232,41 @@ def _process_alive(pid):
     except ProcessLookupError:
         return False
     status = Path(f"/proc/{pid}/stat")
+    try:
+        text = status.read_text()
+    except (FileNotFoundError, ProcessLookupError):
+        # The process exited between the signal probe and the procfs read.
+        return False
     # An orphan zombie is dead; its reap belongs to the host's init process.
-    return not (status.exists() and status.read_text().split(") ", 1)[1].startswith("Z"))
+    return not text.split(") ", 1)[1].startswith("Z")
+
+
+@pytest.mark.parametrize("error", [FileNotFoundError, ProcessLookupError])
+def test_process_alive_treats_procfs_disappearance_as_dead(monkeypatch, error):
+    import os
+    from pathlib import Path
+
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+
+    def vanished(self, *args, **kwargs):
+        raise error()
+
+    monkeypatch.setattr(Path, "read_text", vanished)
+    assert _process_alive(4242) is False
+
+
+def test_process_alive_still_surfaces_unrelated_io_errors(monkeypatch):
+    import os
+    from pathlib import Path
+
+    monkeypatch.setattr(os, "kill", lambda pid, sig: None)
+
+    def denied(self, *args, **kwargs):
+        raise PermissionError(13, "denied")
+
+    monkeypatch.setattr(Path, "read_text", denied)
+    with pytest.raises(PermissionError):
+        _process_alive(4242)
 
 
 @pytest.mark.parametrize("signum", [2, 15])
