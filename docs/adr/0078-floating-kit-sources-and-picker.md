@@ -4,6 +4,7 @@ description: "Discover trusted remote mixins and refresh floating selections onl
 status: proposed
 tier: 2
 date: 2026-12-07
+last_updated: "2026-12-10"
 decision_makers: ["Tyler Burton"]
 nist_controls: ["AC-6", "CM-3", "SI-10", "SA-11"]
 impact_level: moderate
@@ -36,12 +37,17 @@ Selections use repository-qualified identities to avoid basename collisions.
 Remote collection directories default to repository root (`.`), except the
 shipped Patterns source's known `integrations/isolation/acq-kits` layout. Store
 resolved directories explicitly so registry rewrites preserve the chosen path.
+Legacy untyped persisted remote entries retain their historical collection
+directory; only new typed registrations use the new default. Source mutations
+hold the shared config lock across lookup, validation and publication.
 
 Use one Bash `kit-source add/ls/rm` interface for local collections and remote
 repositories. Explicit filesystem paths (and existing bare directory names)
 select local management; repository addresses select remote management. Local
 and remote registrations share typed `local:`/`remote:` records in `kit_sources`.
-Local path spaces and percent signs are encoded to preserve token boundaries.
+Local path spaces are encoded to preserve token boundaries. New registrations
+reject percent-bearing paths to match checked materialization; old entries remain
+removable. Configure and doctor diagnose the obsolete local directory field.
 Remove `local_kit_dirs` entirely, without migration. Normalize paths
 to absolute lexical paths while preserving symlink collection names. Removal
 unregisters a collection without deleting files or rewriting sandbox selections.
@@ -51,6 +57,7 @@ refuses import of the new typed registry rather than interpreting it partially.
 
 Resolve floating selections to commits at creation and preserve those commits
 across resume. Retain their original source selectors for explicit `kit update`.
+Registered providers are snapshotted at creation even when already pinned.
 The current registry authorizes the repository and floating use, but does not
 replace a sandbox's recorded branch/tag or directory. Revoked trust or floating
 consent blocks updates. Source-managed creation requires successful snapshot
@@ -116,6 +123,11 @@ Python adds `remote_sources` to its existing JSON data, with per-source
 policy remains in force. Discovery may fetch and populate caches; Python uses the
 existing default MSB kit cache without requiring an installed backend. The shipped
 control-plane bundle remains represented by the existing pinned-kit section.
+Remote kit roots must be real directories physically inside the fetched
+collection, not symlinks. Discovery has a 60-second per-operation deadline
+(configurable through `ACQ_DISCOVERY_TIMEOUT`, from 1 to 300 seconds), a 128 MiB
+cache budget and a 4096-file skill-scan budget. Refusal remains visible rather
+than looking like an empty catalog. Manifest diagnostics strip control bytes.
 
 The initial Bash `kit skills list/show` interface inspects bundled `SKILL.md`
 files and sibling resources, never installation commands. Qualified identities

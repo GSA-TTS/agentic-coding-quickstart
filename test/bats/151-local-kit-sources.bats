@@ -50,12 +50,12 @@ teardown() { acq_teardown_stubs; }
 }
 
 @test "local sources: relative spaced paths register idempotently alongside default and remote sources" {
-  mkdir -p "$STUBDIR/collections with spaces%20/team/demo"
-  touch "$STUBDIR/collections with spaces%20/team/demo/spec.yaml"
+  mkdir -p "$STUBDIR/collections with spaces/team/demo"
+  touch "$STUBDIR/collections with spaces/team/demo/spec.yaml"
   cd "$STUBDIR"
-  run "$ACQ" kit-source add './collections with spaces%20/team/'
+  run "$ACQ" kit-source add './collections with spaces/team/'
   assert_success
-  local root="$STUBDIR/collections with spaces%20/team"
+  local root="$STUBDIR/collections with spaces/team"
   assert_equal "$(_acq_source_registry_locals)" "$root"
   run "$ACQ" kit-source add "$root"
   assert_success
@@ -72,6 +72,9 @@ teardown() { acq_teardown_stubs; }
   assert_equal "$(_acq_source_registry_locals)" "$root"
   acq_kit_source_set github.com/acme/kits --ref 1111111111111111111111111111111111111111
   _acq_set_extra_kit_selection local/team/demo
+  run kit_translate_fetch "${ACQ_LOCAL_KITS[0]}" "$STUBDIR/materialized"
+  assert_success
+  assert_output "$root/demo"
   acq_cli_kits_write msb localbox
   local before
   before=$(cat "$(_acq_cli_kits_file msb localbox)")

@@ -64,8 +64,7 @@ SPEC
   assert_output --partial 'Source SHA-256'
   run "$ACQ" kit skills show engineering-skills/grill-me --hashes
   assert_success
-  local digest
-  digest=$(_acq_skills_sha256 "$STUBDIR/team/engineering-skills/files/skills/grill-me/SKILL.md")
+  local digest=5d8c48573e1deb67a968de00c2f44880c98b019906b7663ba22c0f295d0685d1
   assert_output --partial "$digest  files/skills/grill-me/SKILL.md"
   mkdir -p "$STUBDIR/team/loose/grill-me"
   printf 'Plain instructions without metadata.\n' > "$STUBDIR/team/loose/grill-me/SKILL.md"

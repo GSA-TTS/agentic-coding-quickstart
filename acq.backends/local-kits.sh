@@ -4,6 +4,11 @@
 
 ACQ_LOCAL_KITS=()
 
+_acq_warn_obsolete_local_kit_dirs() {
+  [ -n "$(_acq_config_read_field local_kit_dirs)" ] || return 0
+  echo 'acq: local_kit_dirs is obsolete and ignored; re-register each collection with acq kit source add PATH. Existing sandbox records are preserved.' >&2
+}
+
 # shellcheck disable=SC2120 # proposed paths supplied by local-kit-sources.sh before registration
 _acq_local_kit_dirs() {
   local raw root collection previous duplicate seen="|"

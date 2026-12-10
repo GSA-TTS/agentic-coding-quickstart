@@ -14,22 +14,29 @@ _acq_skills_scan() {
   ACQ_SKILL_SCAN=()
   listing=$(mktemp "$(acq_tmp_dir)/acq-skill-scan.XXXXXX") || return 1
   if [ "$mode" = skills ]; then
-    find -H "$root" -type f -name SKILL.md -print0 > "$listing" || rc=$?
+    _kit_discovery_run "$root" find -H "$root" -type f -name SKILL.md -print0 > "$listing" || rc=$?
   else
-    find -H "$root" -type f -print0 > "$listing" || rc=$?
+    _kit_discovery_run "$root" find -H "$root" -type f -print0 > "$listing" || rc=$?
   fi
   if [ "$rc" -ne 0 ]; then
     rm -f -- "$listing" || return 1
     echo 'acq: skill scan incomplete; inventory cannot be reported.' >&2
     return 1
   fi
-  while IFS= read -r -d '' file; do ACQ_SKILL_SCAN+=("$file"); done < "$listing"
+  while IFS= read -r -d '' file; do
+    if [ "${#ACQ_SKILL_SCAN[@]}" -ge 4096 ]; then
+      rm -f -- "$listing"
+      echo 'acq: skill scan exceeds the 4096-file limit.' >&2; return 1
+    fi
+    ACQ_SKILL_SCAN+=("$file")
+  done < "$listing"
   rm -f -- "$listing" || return 1
 }
 
 _acq_skills_collect_root() {
   local id="$1" root="$2" ref="$3" file rel skill
   case "$id$root$ref" in *'|'*|*[[:cntrl:]]*) echo 'acq: unsupported skill inventory path.' >&2; return 1 ;; esac
+  [ ! -L "$root/spec.yaml" ] || { echo 'acq: symlink kit manifests cannot be inspected.' >&2; return 1; }
   _acq_skills_scan "$root" skills || return 1
   for file in ${ACQ_SKILL_SCAN[@]+"${ACQ_SKILL_SCAN[@]}"}; do
     rel="${file#"$root"/}"
@@ -58,7 +65,7 @@ _acq_skills_catalog() {
     if ! _acq_source_hex_ref "$ref"; then ref=$(_acq_source_commit "$repo" "$ref") || return 1; fi
     root=$(_acq_source_catalog_root "$repo" "$ref" "$dir") || return 1
     for kit in "$root"/*; do
-      [ -d "$kit" ] || continue
+      _acq_source_kit_root_ok "$root" "$kit" || continue
       _acq_local_kit_name_ok "${kit##*/}" || continue
       _acq_skills_collect_root "source/$repo/${kit##*/}" "$kit" \
         "$(_acq_kit_source_kit_ref "$repo" "$ref" "$dir" "${kit##*/}")" || return 1
@@ -112,7 +119,7 @@ _acq_skills_sandbox() {
       *) echo 'acq: recorded kit path must be absolute.' >&2; return 1 ;;
     esac
     key=$(printf '%s' "$ref" | git hash-object --stdin) || return 1
-    root=$(kit_translate_fetch "$ref" "$cache/acq/skill-inspection/$key") || return 1
+    root=$(_kit_discovery_run "$cache/acq/skill-inspection/$key" kit_translate_fetch "$ref" "$cache/acq/skill-inspection/$key") || return 1
     _acq_skills_collect_root "$id" "$root" "$ref" || return 1
   done <<EOF
 $refs
@@ -138,7 +145,7 @@ _acq_skills_hashes() {
     relative="${file#"$root"/}"; relative="${relative#./}"
     case "$relative" in *[[:cntrl:]]*) echo 'acq: unsupported resource filename.' >&2; return 1 ;; esac
     kit_source_within "$root" "$relative" || return 1
-    hash=$(_acq_skills_sha256 "$file") || return 1
+    hash=$(_kit_discovery_run "$root" _acq_skills_sha256 "$file") || return 1
     printf '%s  %s\n' "$hash" "$relative"
   done
 }

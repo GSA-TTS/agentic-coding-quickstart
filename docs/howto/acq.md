@@ -1017,12 +1017,21 @@ acq kit source rm /path/to/team-kits
 ```
 
 Both source types are stored in the single `kit_sources` field, using typed
-`local:` and `remote:` records. Commands encode local paths with spaces or percent
-signs; use the interface rather than hand-editing these tokens. `ls` shows local
+`local:` and `remote:` records. Commands encode local paths with spaces; paths
+containing percent signs are rejected on registration because checked kit
+materialization cannot consume them. Previously saved entries remain removable.
+Use the interface rather than hand-editing these tokens. `ls` shows local
 collections (including the always-available default) and remote pin status.
 `rm` unregisters a source without deleting files or rewriting saved selections
 or existing sandbox records. The default local collection cannot be removed;
 deselect its kits in configure instead.
+
+Legacy untyped remote registrations retain their historical
+`integrations/isolation/acq-kits` directory when none was recorded. New typed
+registrations use the repository-root default. Discovery rejects symlink kit
+roots and bounds each fetch/scan to 60 seconds and a 128 MiB cache budget;
+`ACQ_DISCOVERY_TIMEOUT` accepts 1–300 seconds. Skill scans allow at most 4096
+files. Exceeding these limits reports unavailable or incomplete discovery.
 
 **Breaking configuration change:** `local_kit_dirs` has been removed. There is no
 migration; register each custom local collection again with `kit source add PATH`.
