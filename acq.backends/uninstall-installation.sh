@@ -21,19 +21,21 @@ uninstall_installation_inventory() {
   fi
   if [ -e "$uninstall_install/.acq-uninstalled" ] || [ -L "$uninstall_install/.acq-uninstalled" ]; then
     uninstall_validate_root "$uninstall_install/.acq-uninstalled" .acq-uninstalled || return 1
-    [ -f "$uninstall_install/.acq-uninstalled" ] || return 1
+    [ -f "$uninstall_install/.acq-uninstalled" ] || { uninstall_error 'The exhausted ownership marker must be a regular file; no files removed.'; return 1; }
   fi
   if [ -e "$uninstall_install/.acq-uninstall-pending" ] || [ -L "$uninstall_install/.acq-uninstall-pending" ]; then
     uninstall_validate_root "$uninstall_install/.acq-uninstall-pending" .acq-uninstall-pending || return 1
-    [ -d "$uninstall_install/.acq-uninstall-pending" ] || return 1
+    [ -d "$uninstall_install/.acq-uninstall-pending" ] || { uninstall_error 'The pending installation path must be a directory; no files removed.'; return 1; }
     uninstall_pending_inventory || return 1
   fi
   if [ -e "$marker" ] || [ -L "$marker" ]; then
     uninstall_validate_root "$marker" .acq-v1-install || return 1
-    [ -f "$marker" ] || return 1
+    [ -f "$marker" ] || { uninstall_error 'The installation ownership manifest must be a regular file; no files removed.'; return 1; }
     uninstall_marked=1
-    IFS= read -r line < "$marker" || return 1
-    case "$line" in ''|*[!0-9a-zA-Z.+-]*) return 1 ;; esac
+    IFS= read -r line < "$marker" || {
+      uninstall_error 'Cannot read installation ownership manifest version header; no files removed.'; return 1; }
+    case "$line" in ''|*[!0-9a-zA-Z.+-]*)
+      uninstall_error 'Invalid installation ownership manifest version header; no files removed.'; return 1 ;; esac
     while IFS= read -r name || [ -n "$name" ]; do
       case "$name" in
         acq|acq-python|acq.cmd|acq.ps1|acq.backends|py-acq|wheelhouse|LICENSE|README.md|provenance.json|install.ps1|uninstall.command)

@@ -19,7 +19,7 @@ uninstall_name_check() {
 uninstall_validate_root() {
   local path="$1" allowed="$2" part walk="" relative
   case "$path" in "$HOME"/*) ;; *) uninstall_error "unsafe location: $path"; return 1 ;; esac
-  case "$path" in *$'\n'*|*$'\r'*|*'//'*) return 1 ;; esac
+  case "$path" in *$'\n'*|*$'\r'*|*'//'*) uninstall_error 'unsafe location format; review the configured path manually.'; return 1 ;; esac
   relative="${path#/}"
   while [ -n "$relative" ]; do
     part="${relative%%/*}"
@@ -272,6 +272,16 @@ uninstall_links() {
       continue
     fi
     target=$(readlink "$link") || return 1
+    # npm owns its exact inventoried launcher. Accept its normal prefix-relative
+    # link only when that prefix agrees with npm root -g; never unlink it here.
+    if [ "$name" = acq ] && [ "${uninstall_npm:-0}" = 1 ] &&
+      { [ "$target" = "$uninstall_npm_root/@gsa-tts/agentic-coding-quickstart/acq" ] ||
+        { [ "$uninstall_npm_root" = "${uninstall_bin%/bin}/lib/node_modules" ] &&
+          [ "$target" = ../lib/node_modules/@gsa-tts/agentic-coding-quickstart/acq ]; }; }; then
+      [ "${1:-remove}" = check ] || {
+        uninstall_error "npm launcher still present after package removal: $link"; return 1; }
+      continue
+    fi
     if [ "$name" = acq-python ] && [ "${uninstall_preview_present:-0}" = 1 ] &&
       [ "$target" = "$uninstall_preview_root/acq-python" ]; then
       [ "${1:-remove}" = check ] || rm -f -- "$link" || return 1

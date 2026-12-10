@@ -105,10 +105,15 @@ uninstall_inventory() {
       case "$formula" in acq|microsandbox|microsandbox-acq|microsandbox-acq@[0-9]*) uninstall_formulas+=("$formula") ;; esac
     done <<< "$uninstall_brew_list"
   fi
-  uninstall_npm=0
+  uninstall_npm=0; uninstall_npm_root=""
   if command -v npm >/dev/null 2>&1; then
     path=$(npm root -g) || return 1
-    [ ! -f "$path/@gsa-tts/agentic-coding-quickstart/package.json" ] || uninstall_npm=1
+    if [ -f "$path/@gsa-tts/agentic-coding-quickstart/package.json" ]; then
+      # Consumed by uninstall_links in the companion filesystem module.
+      uninstall_npm=1
+      # shellcheck disable=SC2034
+      uninstall_npm_root="$path"
+    fi
   fi
   uninstall_names=""; uninstall_running=""
   if [ -n "$uninstall_msb" ]; then

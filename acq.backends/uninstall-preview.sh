@@ -45,9 +45,12 @@ uninstall_preview_inventory() {
   [ -f "$receipt" ] && [ -f "$files" ] || { uninstall_error 'Preview ownership receipt or inventory missing.'; return 1; }
   # Receipt/inventory share the user's trust level. They guard stale claims,
   # modified and unlisted files, not a same-user attacker editing the inventory.
-  grep -Fxq 'channel=python' "$receipt" &&
-    grep -Fxq "root=$uninstall_preview_root" "$receipt" &&
-    grep -Fxq "command=$uninstall_bin/acq-python" "$receipt" || return 1
+  grep -Fxq 'channel=python' "$receipt" || {
+    uninstall_error 'Preview receipt channel mismatch; expected python. No files removed.'; return 1; }
+  grep -Fxq "root=$uninstall_preview_root" "$receipt" || {
+    uninstall_error 'Preview receipt root mismatch; review the preview installation manually. No files removed.'; return 1; }
+  grep -Fxq "command=$uninstall_bin/acq-python" "$receipt" || {
+    uninstall_error 'Preview receipt command mismatch; expected the preview launcher. No files removed.'; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
     uninstall_preview_line "$line" || { uninstall_error 'Invalid preview file inventory.'; return 1; }
     # Validate ancestors but permit the inventoried leaf to be a runtime alias.
@@ -57,13 +60,14 @@ uninstall_preview_inventory() {
   entry="$uninstall_preview_root/.acq-uninstall-pending"
   if [ -e "$entry" ] || [ -L "$entry" ]; then
     uninstall_validate_root "$entry" .acq-uninstall-pending || return 1
-    [ -d "$entry" ] || return 1
+    [ -d "$entry" ] || { uninstall_error 'Preview pending path must be a directory; no files removed.'; return 1; }
     for entry in "$entry"/* "$entry"/.[!.]* "$entry"/..?*; do
       [ -e "$entry" ] || [ -L "$entry" ] || continue
       rel="${entry##*/}"; rel="${rel//:/$slash}"
-      uninstall_preview_path "$rel" || return 1
+      uninstall_preview_path "$rel" || { uninstall_error 'Invalid preview pending entry name; no files removed.'; return 1; }
       [ -L "$entry" ] || uninstall_validate_root "$entry" "${entry##*/}" || return 1
-      [ -L "$entry" ] || [ -f "$entry" ] || { [ -d "$entry" ] && [ -z "$(ls -A "$entry")" ]; } || return 1
+      [ -L "$entry" ] || [ -f "$entry" ] || { [ -d "$entry" ] && [ -z "$(ls -A "$entry")" ]; } || {
+        uninstall_error 'Unsupported preview pending payload; no files removed.'; return 1; }
     done
   fi
   uninstall_preview_present=1
@@ -99,7 +103,8 @@ uninstall_preview_pending_check() {
   [ ! -e "$file" ] && [ ! -L "$file" ] || {
     uninstall_error "Preview file changed; pending payload retained for manual recovery: $pending"; return 1; }
   mv -n -- "$pending" "$file" || return 1
-  [ ! -e "$pending" ] && [ ! -L "$pending" ] || return 1
+  [ ! -e "$pending" ] && [ ! -L "$pending" ] || {
+    uninstall_error 'Preview restoration did not complete; pending payload retained for manual recovery.'; return 1; }
   mkdir "$pending" || return 1
   uninstall_preview_manifest_drop "$line" || return 1
   uninstall_error "Preview file changed; restored and preserved: $file"
@@ -109,7 +114,7 @@ uninstall_preview_remove() {
   local line rel file pending entry
   [ "${uninstall_preview_present:-0}" = 1 ] || return 0
   while IFS= read -r line || [ -n "$line" ]; do
-    uninstall_preview_line "$line" || return 1
+    uninstall_preview_line "$line" || { uninstall_error 'Invalid preview file inventory during removal.'; return 1; }
     rel="$uninstall_preview_rel"; file="$uninstall_preview_root/$rel"
     pending="$uninstall_preview_root/.acq-uninstall-pending/${rel//\//:}"
     if [ ! -e "$pending" ] && [ ! -L "$pending" ]; then
