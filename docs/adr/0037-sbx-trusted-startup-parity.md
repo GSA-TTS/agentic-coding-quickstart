@@ -186,7 +186,7 @@ names the kit and the guest path of every `readonly: true` file and states that
 on SBX they are guest-resident copies with no integrity guarantee against a
 sudo guest. The kit still applies unchanged; kits with no `readonly: true`
 files stay silent. The first kit to opt in is `oci-engine` (first shipped in the
-Patterns v1.18.0 pin; v2.2.0 is current).
+Patterns v1.18.0 pin; v2.2.1 is current).
 Regression coverage: `test/bats/91-sbx-readonly-warning.bats`. Option B (the
 read-only mount) is unimplemented and not scheduled; see the reopening conditions above.
 
