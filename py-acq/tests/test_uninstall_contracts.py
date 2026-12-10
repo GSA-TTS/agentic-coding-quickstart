@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import random
 import subprocess
 import tarfile
 from pathlib import Path
@@ -373,7 +374,7 @@ def release_with_runtime_alias(tmp_path):
     return release
 
 
-def test_real_preview_installer_recovery_preserves_nested_unowned_and_retry(tmp_path):
+def installed_preview_with_preserved_files(tmp_path):
     release = release_with_runtime_alias(tmp_path)
     proc = _run_installer(tmp_path, "--source", str(release), "--yes", "--no-prereq-check")
     assert proc.returncode == 0, proc.stderr.decode()
@@ -389,26 +390,73 @@ def test_real_preview_installer_recovery_preserves_nested_unowned_and_retry(tmp_
     proc = recovery(tmp_path, "--dry-run")
     assert proc.returncode == 0, proc.stderr.decode()
     assert (root / "acq-python").exists()
-    proc = recovery(tmp_path, "--yes", before="uninstall_preview_manifest_drop() { return 1; }")
-    assert proc.returncode == 1
-    # A failed ownership update must not reclaim a subsequently recreated name.
-    pending = root / ".acq-uninstall-pending"
-    assert pending.is_dir()
-    inventory = (root / ".acq-python-preview-files").read_text().splitlines()
-    first = inventory[0].split(" ", 1)[1]
-    recreated = root / first
-    recreated.parent.mkdir(parents=True, exist_ok=True)
-    recreated.write_text("recreated user file\n")
+    # Relinquish the modified wheel before injecting failure into another claim;
+    # its diagnostic must not masquerade as recovery of the pending payload.
+    manifest = root / ".acq-python-preview-files"
+    inventory = manifest.read_text().splitlines()
+    inventory.sort(key=lambda entry: entry.split(" ", 1)[1] != "wheelhouse/placeholder.whl")
+    manifest.write_text("\n".join(inventory) + "\n")
     proc = recovery(tmp_path, "--yes")
-    assert proc.returncode == 1
-    assert b"Preview file changed; restored and preserved" in proc.stderr
+    assert proc.returncode == 1, proc.stderr.decode()
+    assert f"Preview file changed; restored and preserved: {modified}".encode() in proc.stderr
+    assert keep.read_text() == "unowned\n"
+    assert modified.read_text() == "user-modified\n"
+    return root, keep, modified
+
+
+def ordered_preview_claims(inventory, selected, order):
+    remainder = [entry for entry in inventory if entry.split(" ", 1)[1] != selected.split(" ", 1)[1]]
+    if order == "reversed":
+        remainder.reverse()
+    elif order == "shuffled":
+        random.Random(713).shuffle(remainder)
+    return [selected] + remainder
+
+
+@pytest.mark.parametrize("order", ["native", "reversed", "shuffled"])
+@pytest.mark.parametrize("changed_pending", [False, True])
+def test_real_preview_installer_recovery_preserves_nested_unowned_and_retry(tmp_path, order, changed_pending):
+    root, keep, modified = installed_preview_with_preserved_files(tmp_path)
+    manifest = root / ".acq-python-preview-files"
+    inventory = manifest.read_text().splitlines()
+    # Select a real regular-file claim, independently of find/extraction order.
+    line = min(entry for entry in inventory if not entry.startswith("- ")
+               and (root / entry.split(" ", 1)[1]).is_file())
+    digest, selected = line.split(" ", 1)
+    recreated = root / selected
+    original = recreated.read_text()
+    assert hashlib.sha256(recreated.read_bytes()).hexdigest() == digest
+    inventory = ordered_preview_claims(inventory, line, order)
+    manifest.write_text("\n".join(inventory) + "\n")
+    proc = recovery(tmp_path, "--yes", before="uninstall_preview_manifest_drop() { return 1; }")
+    assert proc.returncode == 1, proc.stderr.decode()
+    pending = root / ".acq-uninstall-pending" / selected.replace("/", ":")
+    assert pending.is_file() and not pending.is_symlink()
+    assert pending.read_text() == original
+    assert line in manifest.read_text().splitlines()
+    recreated.write_text("recreated user file\n")
+    if changed_pending:
+        pending.write_text("changed pending payload\n")
+        proc = recovery(tmp_path, "--yes")
+        assert proc.returncode == 1, proc.stderr.decode()
+        assert f"pending payload retained for manual recovery: {pending}".encode() in proc.stderr
+        assert pending.read_text() == "changed pending payload\n"
+        assert recreated.read_text() == "recreated user file\n"
+        assert line in manifest.read_text().splitlines()
+        recreated.unlink()  # free only the fixture destination, never overwrite it
+    proc = recovery(tmp_path, "--yes")
+    assert proc.returncode == (1 if changed_pending else 0), proc.stderr.decode()
+    diagnostic = f"Preview file changed; restored and preserved: {recreated}".encode()
+    assert (diagnostic in proc.stderr) == changed_pending
+    assert not pending.is_file()
+    assert line not in manifest.read_text().splitlines()
     assert modified.read_text() == "user-modified\n"
     for _ in range(2):
         proc = recovery(tmp_path, "--yes")
         assert proc.returncode == 0, proc.stderr.decode()
         assert keep.read_text() == "unowned\n"
         assert modified.read_text() == "user-modified\n"
-        assert recreated.read_text() == "recreated user file\n"
+        assert recreated.read_text() == ("changed pending payload\n" if changed_pending else "recreated user file\n")
     assert not (root / "acq-python").exists()
     assert not (root / "py-acq/runtime/bin/python").is_symlink()
     assert not (_bin_dir(tmp_path) / "acq-python").is_symlink()
