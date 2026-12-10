@@ -6,6 +6,50 @@ load './helper.bash'
 setup() { acq_setup_stubs; }
 teardown() { acq_teardown_stubs; }
 
+_pinned_install_script() {
+  local name
+  for name in install_msb_pinned verify_active_msb_pinned msb_version_of; do
+    sed -n "/^$name() {/,/^}/p" "$REPO_ROOT/install.sh"
+  done
+  cat <<'SH'
+MSB_PINNED_VERSION=0.8.4 MSB_BREW_FORMULA=GSA-TTS/tap/microsandbox-acq
+DRY_RUN=0
+info() { printf '%s\n' "$*"; }
+warn() { printf '%s\n' "$*"; }
+run() { "$@"; }
+install_msb_pinned_tarball() { echo bundle-installed; }
+SH
+}
+
+@test "installer pin: successful Homebrew install of an older admitted version fails visibly" {
+  printf '#!/bin/sh\nprintf "msb 0.7.7\\n"\n' > "$STUBDIR/msb"
+  printf '#!/bin/sh\nexit 0\n' > "$STUBDIR/brew"
+  chmod +x "$STUBDIR/msb" "$STUBDIR/brew"
+  run bash -c "$(_pinned_install_script)"$'\ninstall_msb_pinned'
+  assert_failure
+  assert_output --partial 'requires exact msb 0.8.4'
+  refute_output --partial 'bundle-installed'
+}
+
+@test "installer pin: Homebrew no-op with an existing older keg cannot report success" {
+  printf '#!/bin/sh\nprintf "msb 0.7.3\\n"\n' > "$STUBDIR/msb"
+  printf '#!/bin/sh\necho already-installed\nexit 0\n' > "$STUBDIR/brew"
+  chmod +x "$STUBDIR/msb" "$STUBDIR/brew"
+  run bash -c "$(_pinned_install_script)"$'\ninstall_msb_pinned'
+  assert_failure
+  assert_output --partial 'already-installed'
+  assert_output --partial 'requires exact msb 0.8.4'
+}
+
+@test "installer pin: Homebrew exact target succeeds" {
+  printf '#!/bin/sh\nprintf "msb 0.8.4\\n"\n' > "$STUBDIR/msb"
+  printf '#!/bin/sh\nexit 0\n' > "$STUBDIR/brew"
+  chmod +x "$STUBDIR/msb" "$STUBDIR/brew"
+  run bash -c "$(_pinned_install_script)"$'\ninstall_msb_pinned'
+  assert_success
+  refute_output --partial 'bundle-installed'
+}
+
 # Exercise the stable installer's replacement seam without downloading binaries.
 _replacement_script() {
   local name

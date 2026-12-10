@@ -934,6 +934,20 @@ install_msb_pinned_tarball() {
   ok "  Installed msb $MSB_PINNED_VERSION to $MSB_HOME_DIR/bin/msb."
 }
 
+verify_active_msb_pinned() {
+  [ "$DRY_RUN" -eq 1 ] && return 0
+  hash -r 2>/dev/null || true
+  active=$(command -v msb 2>/dev/null || true)
+  ver=""
+  [ -n "$active" ] && ver=$(msb_version_of "$active")
+  if [ "$ver" != "$MSB_PINNED_VERSION" ]; then
+    warn "  Installation requires exact msb $MSB_PINNED_VERSION; active version is ${ver:-unavailable}."
+    warn "  Upgrade $MSB_BREW_FORMULA to the matching release, or install the verified"
+    warn "  release bundle and ensure its msb is first on PATH. No catalog was opened."
+    return 1
+  fi
+}
+
 # Install the pinned msb. Homebrew hosts get our version-pinned formula so that
 # `brew upgrade` stays meaningful and brew keeps owning what it installed;
 # everyone else gets the verified release bundle.
@@ -941,12 +955,16 @@ install_msb_pinned() {
   if command -v brew >/dev/null 2>&1; then
     info "  Installing msb $MSB_PINNED_VERSION via Homebrew ($MSB_BREW_FORMULA)..."
     if run brew install "$MSB_BREW_FORMULA"; then
-      return 0
+      # A successful install can be an older formula or a no-op on an older keg.
+      # Fail visibly rather than overwrite brew-owned files with a bundle.
+      verify_active_msb_pinned
+      return $?
     fi
     warn "  Homebrew could not install $MSB_BREW_FORMULA; falling back to the"
     warn "  pinned release bundle."
   fi
-  install_msb_pinned_tarball
+  install_msb_pinned_tarball || return 1
+  verify_active_msb_pinned
 }
 
 # Does this msb refuse to open the local catalog because a newer msb migrated it?
