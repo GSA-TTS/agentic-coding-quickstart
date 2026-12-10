@@ -3,7 +3,7 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-12-07"
+last_updated: "2026-12-09"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
@@ -5594,6 +5594,50 @@ not establish native macOS acceptance. If an untrappable termination leaves echo
 disabled, run
 `stty sane` on the host terminal. See
 [ADR-0041](adr/0041-hold-terminal-echo-off-during-secret-entry.md).
+
+---
+
+## 101. MSB still fails authentication after saving a new USAi key
+
+`acq secret ls` shows the host store, not a sandbox's active binding. Earlier
+versions hid rejected `msb modify --secret` calls and returned success after
+saving the key. MSB may require a restart to apply a secret change. Rotation
+through `acq usai-rotate-api-key` uses the same application path.
+
+An incomplete rotation returns nonzero whether storage or application failed.
+The rotation wrapper's final diagnostic is stage-neutral: consult the preceding
+storage/application diagnostic. If it says the secret was stored but application
+failed, the new key remains in the host store; do not assume the old key is still
+stored. A storage failure does not proceed to sandbox modification.
+
+Check variable presence without printing its value or expanding it on the host:
+
+```bash
+acq exec SANDBOX -- sh -c \
+  'if [ -n "${USAI_API_KEY:-}" ]; then echo present; else echo missing; fi'
+```
+
+Presence alone does not prove the key is valid or the binding is active. For a
+failed application, explicitly permit a named sandbox to restart using this
+Bash-only recovery (override Python selection with `ACQ_IMPL=bash`):
+
+```bash
+ACQ_IMPL=bash acq --backend msb secret set SANDBOX usai --restart
+```
+
+Enter the new key at the prompt. This supplies other acq-managed credentials for
+the restart and lets MSB restart if needed; running processes may be interrupted,
+but the sandbox is not recreated. Global `--restart` is refused. If MSB still
+rejects the change, acq returns failure with the target's name; check installed
+MSB version and non-secret binding metadata rather than dumping credentials.
+See [ADR-0043](adr/0043-explicit-msb-secret-update-recovery.md).
+
+A named secret set before sandbox creation succeeds as store-only when MSB
+confirms the sandbox is absent. An inspection error is not absence and fails.
+Malformed endpoint metadata is reported with its service name; repair it using
+a complete, valid `--host`/`--env` pair. Credential removal still deletes the
+stored value when metadata is corrupt, but warns that a persisted live binding
+could not be identified and must be inspected separately.
 
 ---
 

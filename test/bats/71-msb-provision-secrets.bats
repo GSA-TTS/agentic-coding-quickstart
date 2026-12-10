@@ -362,6 +362,7 @@ LIST
   assert_success
   local log; log=$(cat "$CALLS")
   assert_regex "$log" 'msb modify withusai --secret USAI_API_KEY@api\.gsa\.usai\.gov'
+  assert_equal "$(grep -c '^msb modify ' "$CALLS")" 1
   refute_regex "$log" 'msb modify nousai'
   # A record that exists but cannot be read or parsed fails closed: reading it as
   # empty would look like a legacy (default-selection) record.
@@ -369,15 +370,21 @@ LIST
   printf 'provider_selection=sideways\n' > "$nf"
   : > "$CALLS"
   run env ACQ_SECRET_TEST_VALUE="k2" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key
-  assert_success
+  assert_failure
+  assert_output --partial "cannot evaluate provider selection for service 'usai' on sandbox 'nousai'"
+  assert_output --partial 'no credential was stored'
+  refute_output --partial sideways
   refute_regex "$(cat "$CALLS")" 'msb modify nousai'
+  assert bash -c '[ "$(cat "$1")" = new-usai-key ]' _ "$STUBDIR/secrets/acq.usai"
   mv -f "$nf" "$nf.saved"
   mkdir -p "$nf"
   : > "$CALLS"
   run env ACQ_SECRET_TEST_VALUE="k3" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key
-  assert_success
+  assert_failure
   refute_regex "$(cat "$CALLS")" 'msb modify nousai'
-  assert_output --partial "provenance record cannot be read"
+  assert_output --partial "cannot evaluate provider selection for service 'usai' on sandbox 'nousai'"
+  assert_output --partial 'no credential was stored'
+  assert bash -c '[ "$(cat "$1")" = new-usai-key ]' _ "$STUBDIR/secrets/acq.usai"
   rmdir "$nf"
   mv -f "$nf.saved" "$nf"
   if [ "$(id -u)" != 0 ]; then
@@ -385,9 +392,11 @@ LIST
     : > "$CALLS"
     run env ACQ_SECRET_TEST_VALUE="k4" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key
     chmod 600 "$nf"
-    assert_success
+    assert_failure
     refute_regex "$(cat "$CALLS")" 'msb modify nousai'
-    assert_regex "$(cat "$CALLS")" 'msb modify withusai --secret'
+    assert_output --partial "cannot evaluate provider selection for service 'usai' on sandbox 'nousai'"
+    assert_output --partial 'no credential was stored'
+    assert bash -c '[ "$(cat "$1")" = new-usai-key ]' _ "$STUBDIR/secrets/acq.usai"
   fi
   # A non-provider service still reaches every sandbox.
   : > "$CALLS"
@@ -405,6 +414,9 @@ LIST
     . "$1/acq.backends/msb.sh"
     acq_secret_resolve() { printf "%s\n" sentinel; }
     _acq_msb_refeed_eligible() { return 0; }
+    # Endpoints resolve per target now: give every sandbox the same mapping.
+    _acq_msb_service_binding() { printf "%s\t%s\n" API_KEY api.example.gov; }
+    _acq_msb_binding_ok() { return 0; }
     _acq_msb_cli() {
       printf "%s\n" "$*" >> "$CALLS"
       case "$*" in
@@ -414,11 +426,11 @@ LIST
         *) return 1 ;;
       esac
     }
-    applied=$(_acq_msb_secret_refeed custom "" API_KEY api.example.gov)
+    applied=$(_acq_msb_secret_refeed custom "")
     _acq_msb_secret_set_guidance custom API_KEY api.example.gov "$applied"
     [ "$applied" = 2 ] || exit 1
     # A named, stopped sandbox is bound too: msb accepts a new secret there.
-    [ "$(_acq_msb_secret_refeed custom idle API_KEY api.example.gov)" = 1 ]
+    [ "$(_acq_msb_secret_refeed custom idle)" = 1 ]
   ' _ "$REPO_ROOT"
   assert_success
   assert_regex "$output" 'Applied to 2 sandbox'

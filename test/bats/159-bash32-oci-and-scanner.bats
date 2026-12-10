@@ -143,6 +143,36 @@ PY
   assert_output --partial "random truncations"
 }
 
+@test "bash32 --lint: long truncated case alternatives finish without regex backtracking" {
+  run python3 - "$REPO_ROOT/scripts/scan-heredoc-subst.py" "$STUBDIR" <<'PY'
+import pathlib, subprocess, sys
+
+scanner, root = sys.argv[1], pathlib.Path(sys.argv[2])
+alternatives = "|".join("NAME_%d" % i for i in range(60))
+for suffix, expected in (("", 0), (") value=$(cat <<EOF\nit's\nEOF\n)", 1)):
+    source = root / "case.sh"
+    source.write_text("    " + alternatives + suffix + "\n")
+    try:
+        result = subprocess.run([sys.executable, scanner, str(source)],
+                                capture_output=True, text=True, timeout=3)
+    except subprocess.TimeoutExpired:
+        sys.exit("scanner timed out on long case alternatives")
+    assert result.returncode == expected, result.stdout + result.stderr
+    if expected:
+        assert "odd single quotes" in result.stdout, result.stdout
+print("bounded-case-scan")
+PY
+  assert_success
+  assert_output "bounded-case-scan"
+}
+
+@test "bash32 --lint: escaped literal pipes in case patterns retain substitution hazards" {
+  printf '%s\n' 'x=$(' 'case x in' '\|) cat <<EOF' "it's" 'EOF' ';;' 'esac' ')' > "$STUBDIR/escaped.sh"
+  run "$RUNNER" --lint "$STUBDIR/escaped.sh"
+  assert_failure 1
+  assert_output --partial 'escaped.sh:3: odd single quotes'
+}
+
 @test "bash32 --lint: an unexpected scanner exception is one clear error line, exit 2, no traceback" {
   run python3 - "$REPO_ROOT/scripts/scan-heredoc-subst.py" <<'PY'
 import importlib.util, io, contextlib, sys
