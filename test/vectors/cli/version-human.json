@@ -21,7 +21,7 @@
     "exit": 0,
     "stdout": {
       "mode": "exact",
-      "value": "acq v1 (Python skeleton)\n  acq version:       0.1.0\n  impl:              python\n  source revision:   0000000000000000000000000000000000000000\n  backend:           none\n  backend version:   none\n  kit control plane: 54c27bbfdbb4c5fc1c931aaaff0b589353430b27\n",
+      "value": "acq v1 (Python skeleton)\n  acq version:       0.1.0\n  impl:              python\n  source revision:   0000000000000000000000000000000000000000\n  backend:           none\n  backend version:   none\n  kit control plane: 1194fd33d2db6e8b5c896507246b55223376f436\n",
       "normalize": ["crlf"]
     },
     "stderr": {
