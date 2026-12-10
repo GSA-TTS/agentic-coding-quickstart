@@ -325,11 +325,14 @@ brew_listed() {
 
 # Install acq explicitly and microsandbox-acq as its dependency to test removal order.
 brew_prepare() {
-  local tool
+  local tool before_prefix after_prefix
   BREW=$(command -v brew || true)
   [ -n "$BREW" ] || { STAGE_NOTEX='Homebrew is not installed on this runner'; return 1; }
   BREW_DIR=$(dirname "$BREW")
   set_wenv "$BREW_DIR:$BASE_PATH"
+  brew_run brew-prefix-before 120 "$BREW" --prefix || { STAGE_NOTEX='cannot read Homebrew prefix'; return 1; }
+  before_prefix=$(cat "$OUT/logs/brew-prefix-before.out")
+  [ -n "$before_prefix" ] || { STAGE_NOTEX='Homebrew prefix is empty'; return 1; }
   for tool in acq msb microsandbox sbx; do
     if PATH=$WZ_PATH command -v "$tool" >/dev/null 2>&1; then
       STAGE_NOTEX="$tool is already on the runner PATH; the stage needs a clean slate"; return 1
@@ -348,11 +351,17 @@ brew_prepare() {
     { STAGE_NOTEX='acq and its microsandbox-acq dependency are not both listed after brew install'; return 1; }
   # Expose brew and its subject launchers, never unrelated global npm commands.
   mkdir -p "$WORK/brew-tools" || return 1
-  ln -s "$BREW" "$WORK/brew-tools/brew" || return 1
+  # Homebrew derives its prefix from the invocation path before resolving links.
+  # Execute the original absolute path, even when it contains spaces or quotes.
+  printf '#!/bin/bash\nexec %q "$@"\n' "$BREW" > "$WORK/brew-tools/brew" || return 1
+  chmod 0755 "$WORK/brew-tools/brew" || return 1
   for tool in acq msb microsandbox; do
     [ ! -x "$BREW_DIR/$tool" ] || ln -s "$BREW_DIR/$tool" "$WORK/brew-tools/$tool" || return 1
   done
   set_wenv "$WORK/shims:$WORK/brew-tools:$BASE_PATH"
+  brew_run brew-prefix-after 120 brew --prefix || { STAGE_NOTEX='cannot read isolated Homebrew prefix'; return 1; }
+  after_prefix=$(cat "$OUT/logs/brew-prefix-after.out")
+  [ "$before_prefix" = "$after_prefix" ] || { STAGE_NOTEX='Homebrew prefix changed in the wizard environment'; return 1; }
 }
 
 # A partial install must not leave target formulae behind on this disposable runner.

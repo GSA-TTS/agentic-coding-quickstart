@@ -337,13 +337,45 @@ clone_assert() {
   done
 }
 
+# Only the shared original config may change, and only to the expected bytes.
+# Retain its mode/type in the tree baseline while checking its contents separately.
+clone_protected_manifest() {
+  local snapshot config=$FAKE_HOME/projects/remote-original/.git/config
+  snapshot=$(protected_manifest) || return 1
+  printf '%s\n' "$snapshot" | awk -v config="$config" '
+    index($0, config " file ") == 1 { $0 = config " file " $(NF-2) }
+    { print }
+  '
+}
+
+clone_check_protected() {
+  check_manifest "$CLONE_PROTECTED" 'clone run changed protected files' clone_protected_manifest
+  check 'unexpected project Git config change' cmp -s "$CLONE_CONFIG" "$FAKE_HOME/projects/remote-original/.git/config"
+}
+
+clone_expect_remote() { # name remove|add [url]
+  if [ "$2" = remove ]; then
+    fixture_git config --file "$CLONE_CONFIG" --remove-section "remote.$1"
+  else
+    fixture_git config --file "$CLONE_CONFIG" "remote.$1.url" "$3" &&
+      fixture_git config --file "$CLONE_CONFIG" "remote.$1.fetch" "+refs/heads/*:refs/remotes/$1/*"
+  fi
+}
+
 stage_clone_remotes() {
   local repo=$FAKE_HOME/projects/remote-original scratch
   clone_fixture || { fail_note 'cannot build Git clone/worktree fixture'; return 0; }
+  CLONE_PROTECTED=$(clone_protected_manifest) || { fail_note 'cannot snapshot protected files before clone removal'; return 0; }
+  CLONE_CONFIG=$WORK/clone-expected-config
+  cp "$repo/.git/config" "$CLONE_CONFIG" || return 1
+  local name
+  for name in original linked example.dev; do clone_expect_remote "sandbox-$name" remove || return 1; done
   wiz_pipe clone-remotes --yes
+  clone_check_protected
   check 'clone removal failed' test "$WZ_RC" = 0
   clone_assert
   wiz_pipe clone-repeat --yes
+  clone_check_protected
   check 'repeated clone removal failed' test "$WZ_RC" = 0
   clone_assert
   # An absent dotted remote must not match the surviving lookalike.
@@ -351,14 +383,17 @@ stage_clone_remotes() {
   mkdir -p "$scratch/.git" || return 1
   printf '%s\n' "$repo" > "${scratch%/project}/.origin"
   wiz_pipe clone-dotted-absent --yes
+  clone_check_protected
   check 'absent dotted remote matched lookalike' test "$WZ_RC" = 0
   clone_assert
   mkdir -p "$scratch/.git" || return 1
   printf '%s\n' "$repo" > "${scratch%/project}/.origin"
   fixture_git -C "$repo" remote add sandbox-example.dev "$WORK/changed" || return 1
+  clone_expect_remote sandbox-example.dev add "$WORK/changed" || return 1
   local before
   before=$(manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq") || { fail_note 'cannot snapshot files before changed-remote refusal'; return 0; }
   wiz_pipe clone-changed --yes
+  clone_check_protected
   check 'changed remote was accepted' test "$WZ_RC" != 0
   expect_out 'temporary remote was changed' "$WZ_ERR"
   check 'refused clone tree was removed' test -d "${scratch%/project}"
@@ -366,7 +401,9 @@ stage_clone_remotes() {
   check 'refused clone .origin was removed' test -f "${scratch%/project}/.origin"
   check_manifest "$before" 'changed remote or project was modified' manifest "$FAKE_HOME/projects" "$FAKE_HOME/.local/state/acq"
   fixture_git -C "$repo" remote remove sandbox-example.dev || return 1
+  clone_expect_remote sandbox-example.dev remove || return 1
   wiz_pipe clone-retry --yes
+  clone_check_protected
   check 'clone retry failed' test "$WZ_RC" = 0
   clone_assert
   STAGE_DETAIL='Real Git original/shared linked-worktree config; matching remotes, clone tree and .origin records removed, dotted lookalike and projects preserved; changed URL refused with clone retained; repeat and retry succeeded.'

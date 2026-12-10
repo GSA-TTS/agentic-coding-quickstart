@@ -4,7 +4,7 @@ description: "A dispatch-only workflow that exercises the guided uninstaller aga
 status: proposed
 tier: 2
 date: 2026-11-19
-last_updated: "2026-12-04"
+last_updated: "2026-12-10"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "SA-15", "CM-3", "CM-5", "AC-6", "SI-7"]
@@ -107,10 +107,11 @@ Real MSB sandboxes (GitHub documents nested virtualization as unsupported on
 arm64 macOS runners, so none is created); a human Keychain Deny/Allow permission
 prompt); a forwarding process surviving until a reboot; and opening a browser-downloaded
 `uninstall.command` (Gatekeeper, quarantine). Those remain manual acceptance, which
-this workflow supplements and does not replace. The Homebrew stage is skipped, and
-reported as NOT-EXERCISED, whenever Homebrew or the tap formulae cannot be installed
-on the runner. The temporary keychain is not the login keychain, so its unlock and
-partition-list behavior can differ from a user's.
+this workflow supplements and does not replace. If requested Homebrew or its tap
+formulae cannot be installed on the runner, the stage is NOT-EXERCISED and fails
+required-stage acceptance; this is not a benign skip. Only an explicit Homebrew
+opt-out makes that stage optional. The temporary keychain is not the login keychain,
+so its unlock and partition-list behavior can differ from a user's.
 
 ## Consequences
 
