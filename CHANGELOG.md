@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0](https://github.com/GSA-TTS/agentic-coding-quickstart/compare/v4.2.1...v4.3.0) (2026-12-10)
+
+
+### Features
+
+* **acq:** add opt-in Python preview and cross-platform verification ([#697](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/697)) ([bc3caca](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/bc3cacaa1bab143ee41a8f7c7d83670f8e6a5339))
+* **configure:** add local kit collection toggles ([#774](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/774)) ([dfc9eeb](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/dfc9eebd003ffac5f0d13894bd9806bfadf07a64))
+* **models:** add fresh preparation protocol consumer ([#727](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/727)) ([739319d](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/739319dad152cf549205485ce3b3b11e88fb6792))
+* **models:** add isolated python sdk transport and context loader spikes ([#730](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/730)) ([597bff2](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/597bff2fc12ba35ce8ddb605b9920d40cfcb7fe0))
+* **models:** package pinned provider preparation validator ([#728](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/728)) ([342103a](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/342103af6f4efe73fc4e672c48a236b0fa330f22))
+* **msb:** record credential revisions and applied bindings ([#726](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/726)) ([483649f](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/483649f90368a0d265490aa547d2fee6d20c71cb))
+* **qualification:** introduce base-branch evaluator for review ([#699](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/699)) ([fd104b5](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/fd104b51ef91aa12e3b09d365ded5fdeac0014d0))
+* **test:** add local bash 3.2 test runner ([#653](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/653)) ([3b0faa8](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/3b0faa8f0d3114ec47029e612f9faff38ce167bb))
+* **uninstall:** add guided offline acq and msb removal ([#712](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/712)) ([6cf3560](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/6cf3560a09744d12b302a915e0faa6d8b3e2e8bf))
+
+
+### Bug Fixes
+
+* **hooks:** run the offline suite for secret-terminal helper changes and split the harness ([#786](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/786)) ([5906910](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/59069101d262e3eea183aa4f95788c1c82e7afa8))
+* **issues:** Make 'Which document?' input optional ([#794](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/794)) ([5e64939](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/5e6493915651c7c6592b9c97ba4bb0816d12c4dd))
+* **lint:** run markdown adapter tests in pre-commit and fix colored --count-only ([#718](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/718)) ([6c4526c](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/6c4526cc79694cf26cccddf07ebd46caf8487aa1))
+* **msb:** report secret update failures and allow scoped recovery ([#715](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/715)) ([27757e8](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/27757e82becf0ca91f3a25e7736a92f1813394b2))
+* **qualify:** accept the cell oracle's credential names and keep the ledger LF ([#792](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/792)) ([6283b69](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/6283b694e9718297cacb4a058a243e2f261dc97f))
+* **secrets:** hold terminal echo off throughout masked input ([#716](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/716)) ([be16185](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/be161852652673c2aee0f6032a64124be919f96a))
+* **test:** harden portable offline test integrity ([#694](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/694)) ([f2e1276](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/f2e1276807a3d9fc72c631643c6366a45b2a0ca6))
+* **test:** isolate git fixtures from hook-exported GIT_* state ([#596](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/596)) ([cabea7e](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/cabea7e383e2b2b27fbc8166b5156c49573d8e7f))
+* **test:** keep shared kit fixture identities stable ([#721](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/721)) ([8564621](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/85646219af5457010d65d01fb7b8e666f8bf33ba))
+
 ## [4.2.1](https://github.com/GSA-TTS/agentic-coding-quickstart/compare/v4.2.0...v4.2.1) (2026-11-05)
 
 
