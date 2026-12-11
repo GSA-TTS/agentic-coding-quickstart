@@ -177,6 +177,12 @@ def _fixture(step: dict, root: Path, env: dict, locked: list) -> str | None:
 
 def _run(steps: list, acq: list[str], value: bytes, root: Path, locked: list) -> int:
     env = dict(os.environ)
+    # These vectors model CLI behavior against the bundled backend fake, not
+    # native SDK foreground qualification. Share pytest's explicit transport
+    # opt-in while retaining real CLI entry points and all admission checks.
+    tests = Path(__file__).resolve().parents[3] / "py-acq" / "tests"
+    env["PYTHONPATH"] = os.pathsep.join((str(tests / "subprocess_fixture"), str(tests),
+                                       env.get("PYTHONPATH", "")))
     workspace = None
     if env.get("ACQ_VECTOR_FRESH_SESSION") == "1":
         fixture = runpy.run_path(str(Path(__file__).with_name("fresh-session-fixture.py")))
