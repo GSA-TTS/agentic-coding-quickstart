@@ -182,6 +182,39 @@ NOT-EXERCISED, never PASS, and cannot satisfy a requested-stage verdict. It
 installs real tap formulae only on the disposable hosted runner; npm stays off
 the wizard PATH outside its isolated stage, including the Homebrew stage.
 
+## Amendment (2026-12-10): install the Python preview before recovery
+
+**Status:** maintainer-approved scope; native execution required for evidence.
+
+Require a subject-aware `python-preview` stage after the original destructive
+and repeat stages, before reseeding. Subjects without preview-uninstall support
+report NOT-EXERCISED with a reason and cannot satisfy required-stage acceptance.
+The stage uses the subject's real `install.sh`, explicit Python channel and RC
+pin, and local checksum-valid fixture assets. The installer, not the harness,
+creates ownership inventory, receipt, private runtime tree and preview command.
+
+A complete real payload build was considered: the asset workflow downloads a
+pinned standalone runtime and hash-pinned validator wheels. Those downloads and
+the extra build environment are unnecessary for this filesystem contract and
+are not added to the acceptance workflow's network/permission scope. Instead,
+the fixture follows the POSIX asset names in the subject's `installer/assets.json`
+and archive component layout, including a relative runtime alias; its provenance
+plainly labels synthetic content. This is not a published release asset set.
+
+Dry-run must preserve the installation. Modified-file refusal must restore the
+file and retain pending/inventory retry evidence. A successful retry and repeat must
+remove unchanged owned files, runtime payload/alias and command (including dangling links),
+preserve nested unowned and modified owned files, an unrelated sibling and
+protected projects, and retain receipt/inventory evidence for retries without
+pending payloads. Empty runtime directories are permitted by per-file ownership.
+Snapshots are checked immediately, before later reseeding can
+hide damage. Offline fault controls test these assertions but do not establish
+native macOS behavior. A hosted PASS establishes real installer/uninstaller
+filesystem behavior on arm64 macOS with synthetic payloads, not execution of the
+shipped Python runtime, dependency wheels, default-channel promotion, release
+publication/signing, or browser/Gatekeeper behavior. No workflow change is needed:
+the existing summary publishes the harness-generated stage table.
+
 ## Links and tracking
 
 - [ADR-0039](0039-bash32-ci-shard-matrix-and-interpreter-handoff.md): CI conventions

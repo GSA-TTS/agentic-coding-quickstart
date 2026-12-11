@@ -312,3 +312,17 @@ WIZARD
   assert_success
   assert_output --partial "$(printf 'homebrew\tPASS\t')"
 }
+
+@test "Python preview fixture: real installer creates ownership receipt inventory runtime and command" {
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    SUBJECT=$1; WORK=$2/work; FAKE_HOME=$WORK/home; OUT=$2/out
+    mkdir -p "$FAKE_HOME" "$WORK/tmp" "$OUT/logs"
+    set_wenv "$PATH"
+    preview_install || { cat "$OUT/logs/python-install.out"; exit 1; }
+    root=$FAKE_HOME/.local/share/acq-python-preview
+    test -f "$root/.acq-python-preview-files" && test -f "$root/.acq-python-preview-receipt" &&
+      test -L "$root/py-acq/runtime/bin/python3" && test -L "$FAKE_HOME/.local/bin/acq-python"
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_success
+}

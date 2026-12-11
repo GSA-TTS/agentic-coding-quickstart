@@ -1096,13 +1096,26 @@ report() { # tsv-content require -> runs helper report; outputs go to $SCRATCH
   order=$(sed -n '/^run_all() {/,/^}/p' "$REPO_ROOT/$SCRIPT_REL" | awk '/run_stage/ {print $2}')
   case "$order" in *$'sbx-record-removal\nclone-remotes\nnpm-removal\nsbx-installed-refusal\nkeychain-os-denial\nhomebrew') ;; *) fail "unexpected order: $order" ;; esac
   local stage
-  for stage in clone-remotes npm-removal sbx-installed-refusal keychain-os-denial; do
+  for stage in python-preview clone-remotes npm-removal sbx-installed-refusal keychain-os-denial; do
     grep -q "REQUIRED_STAGES=.*$stage" "$REPO_ROOT/$SCRIPT_REL"
     run report "$stage\tNOT-EXERCISED\tunavailable\n" "$stage"
     assert_failure
     grep -q "$stage: unavailable" "$SCRATCH/r.md"
     grep -q "$stage: unavailable" "$SCRATCH/r.json"
   done
+}
+
+@test "harness: Python preview is selected between repeat and reseed and summary is harness-driven" {
+  local order
+  order=$(sed -n '/^run_all() {/,/^}/p' "$REPO_ROOT/$SCRIPT_REL" | awk '/run_stage/ {print $2}')
+  case "$order" in *$'repeat\npython-preview\nsbx-record-refusal'*) ;; *) fail "unexpected order: $order" ;; esac
+  grep -Fq 'cat "$RUNNER_TEMP/acceptance/summary.md" >> "$GITHUB_STEP_SUMMARY"' "$REPO_ROOT/$WORKFLOW_REL"
+  run bash -c '
+    . "$1/scripts/test-uninstall-macos"; . "$LIB"
+    SUBJECT=$2; UNINSTALLER=$2/missing
+    preview_supported
+  ' _ "$REPO_ROOT" "$SCRATCH"
+  assert_failure
 }
 
 @test "helper: duplicate stages and unknown or blocked statuses cannot mask failures" {

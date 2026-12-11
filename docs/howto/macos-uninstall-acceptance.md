@@ -3,7 +3,7 @@ title: "Run the macOS uninstall acceptance workflow"
 description: "Dispatch the hosted macOS acceptance run for the guided uninstaller and read its summary"
 status: canonical
 tier: 2
-last_updated: "2026-12-04"
+last_updated: "2026-12-10"
 audience: "developers"
 keywords: ["macos", "uninstall", "acceptance", "github actions", "keychain"]
 related_files: ["../../.github/workflows/macos-uninstall-acceptance.yml", "../../scripts/test-uninstall-macos", "../adr/0048-macos-uninstall-acceptance-workflow.md"]
@@ -39,6 +39,35 @@ it with `gh run view <run-id> --web`. Use a full commit SHA when you need the ru
 fail if the checkout is any other commit.
 
 ## Read the result
+
+The required `python-preview` stage runs after the original destructive/repeat
+checks and before reseeding. It installs through the **subject's real
+`install.sh --channel python --ref 5.0.0-rc.1 --source <local-assets> --yes
+--no-prereq-check`**, into the same isolated HOME. Assets are a checksum-valid
+offline fixture with synthetic launcher, source, wheel and private-runtime
+contents, plus a relative runtime alias and clearly synthetic provenance.
+POSIX archive names come from the subject's `installer/assets.json`. This is
+not a complete published release asset set or a real runtime build: building
+those requires pinned runtime and wheel downloads, which this stage avoids.
+
+The real installer creates the ownership manifest, receipt, preview launcher,
+private runtime tree and command symlink. The stage adds an unowned file, modifies
+an owned source file, and adds an unrelated sibling. It checks dry-run leaves the
+installation unchanged. The first removal must report the modified-file refusal,
+restore that file and keep pending/inventory retry evidence; a retry then deletes unchanged owned files,
+runtime payload/alias and command (no dangling `acq-python`), while preserving the changed and
+unowned files, sibling, protected projects and retry receipt/inventory. No pending
+payloads or ownership claims may remain. Empty runtime directories may remain:
+ownership is per-file, not recursive directory ownership. A second removal must succeed unchanged.
+Snapshots are checked before any later reseeding. Subjects lacking preview
+uninstall support report a named NOT-EXERCISED reason and fail the required-stage
+verdict, rather than silently skipping or claiming a pass.
+
+A native PASS proves this real installer-to-uninstaller filesystem path on
+macOS arm64 with synthetic payloads. It does **not** prove shipped Python/runtime
+or wheel execution, publication/signing, a Python-default channel flip, or
+Gatekeeper/browser download behavior. Offline controls only rehearse assertions;
+the native evidence requires an actual hosted `macos-15` dispatch.
 
 The `macos-15` (Apple Silicon) runner has its own job summary. It starts with
 the tested commit, the runner image, the macOS and bash versions, and the SHA-256 of

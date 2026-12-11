@@ -203,6 +203,43 @@ protected_manifest() {
 
 seeded_roots() { printf '%s\n' "$FAKE_HOME/.local/share/acq" "$FAKE_HOME/.local/state/acq" "$FAKE_HOME/.config/acq" "$FAKE_HOME/.cache/acq" "$FAKE_HOME/.microsandbox"; }
 
+# Keep the preview separate from the original seeded-state snapshots (ADR-0048).
+preview_supported() {
+  [ -f "$SUBJECT/install.sh" ] && [ -f "$SUBJECT/installer/assets.json" ] &&
+    [ -f "$SUBJECT/acq.backends/uninstall-preview.sh" ] &&
+    has_text 'uninstall_preview_inventory' "$UNINSTALLER" &&
+    has_text 'uninstall_preview_remove' "$UNINSTALLER"
+}
+
+preview_install() {
+  python3 "$HELPER" preview-release "$SUBJECT" "$WORK/preview-release" || return 1
+  python3 "$HELPER" run "$OUT/logs/python-install.out" 300 --no-tty -- \
+    "${WENV[@]}" /bin/sh "$SUBJECT/install.sh" --channel python --ref 5.0.0-rc.1 \
+    --source "$WORK/preview-release" --yes --no-prereq-check
+}
+
+preview_preserved_manifest() {
+  manifest "$PREVIEW_ROOT/unowned.txt" "$PREVIEW_ROOT/py-acq/src/acq_py/__init__.py" \
+    "$FAKE_HOME/.local/share/preview-sibling" "$PREVIEW_ROOT/.acq-python-preview-receipt"
+}
+
+preview_assert_removed() {
+  local rel
+  for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3 py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl .acq-uninstall-pending; do
+    check "preview owned path remains: $rel" path_missing "$PREVIEW_ROOT/$rel"
+  done
+  local runtime_entries
+  runtime_entries=$(manifest "$PREVIEW_ROOT/py-acq/runtime") || { fail_note 'cannot snapshot removed preview runtime'; return 1; }
+  if printf '%s\n' "$runtime_entries" | grep -E ' (file|link|other) ' >/dev/null; then
+    fail_note 'preview runtime payload remains'
+  fi
+  check 'preview command remains (possibly dangling)' path_missing "$FAKE_HOME/.local/bin/acq-python"
+  check 'preview ownership inventory missing' test -f "$PREVIEW_ROOT/.acq-python-preview-files"
+  check 'preview ownership claims remain' test ! -s "$PREVIEW_ROOT/.acq-python-preview-files"
+  check_manifest "$PREVIEW_PRESERVED" 'preview unowned/modified files or receipt changed' preview_preserved_manifest
+  check_manifest "$PREVIEW_PROTECTED" 'preview removal changed protected files' protected_manifest
+}
+
 # Unattended run with a command trace on stderr. env -i keeps runner tokens and
 # CI variables out of the subject's code.
 wiz_pipe() { # label args...

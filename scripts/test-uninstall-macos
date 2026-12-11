@@ -261,6 +261,64 @@ stage_repeat() {
   assert_removed repeat
 }
 
+stage_python_preview() {
+  if ! preview_supported; then
+    STAGE_NOTEX='subject lacks Python-preview installer/ownership-aware uninstall support'; return 0
+  fi
+  PREVIEW_ROOT=$FAKE_HOME/.local/share/acq-python-preview
+  PREVIEW_PROTECTED=$(protected_manifest) || { fail_note 'cannot snapshot protected files before preview install'; return 0; }
+  preview_install || { fail_note 'real subject Python-preview install failed (see python-install.out)'; return 0; }
+  local rel
+  for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl \
+    py-acq/src/acq_py/__init__.py .acq-python-preview-files .acq-python-preview-receipt; do
+    check "installed preview file missing: $rel" test -f "$PREVIEW_ROOT/$rel"
+  done
+  check 'installed runtime alias missing' test -L "$PREVIEW_ROOT/py-acq/runtime/bin/python3"
+  check 'installed preview command missing' test -L "$FAKE_HOME/.local/bin/acq-python"
+  check 'installed preview command points elsewhere' test "$(readlink "$FAKE_HOME/.local/bin/acq-python")" = "$PREVIEW_ROOT/acq-python"
+  expect_out 'channel=python' "$PREVIEW_ROOT/.acq-python-preview-receipt"
+  expect_out 'version=5.0.0-rc.1' "$PREVIEW_ROOT/.acq-python-preview-receipt"
+  expect_out 'acq-python' "$PREVIEW_ROOT/.acq-python-preview-files"
+  expect_out '@link:py-acq/runtime/bin/python3@python3.14' "$PREVIEW_ROOT/.acq-python-preview-files"
+  [ -z "$STAGE_FAILS" ] || return 0
+  printf 'unowned preview work\n' > "$PREVIEW_ROOT/unowned.txt"
+  printf 'modified owned source\n' > "$PREVIEW_ROOT/py-acq/src/acq_py/__init__.py"
+  mkdir -p "$FAKE_HOME/.local/share/preview-sibling" || return 1
+  printf 'unrelated sibling\n' > "$FAKE_HOME/.local/share/preview-sibling/keep.txt"
+  PREVIEW_PRESERVED=$(preview_preserved_manifest) || return 1
+  preview_exercise
+}
+
+preview_exercise() {
+  local before
+  before=$(manifest "$PREVIEW_ROOT" "$FAKE_HOME/.local/bin") || return 1
+  wiz_pipe python-preview-dry --dry-run
+  check 'preview dry run failed' test "$WZ_RC" = 0
+  expect_out 'Dry run. Nothing removed.' "$WZ_OUT"
+  expect_out "$PREVIEW_ROOT" "$WZ_OUT"
+  check_manifest "$before" 'preview dry run changed installation' manifest "$PREVIEW_ROOT" "$FAKE_HOME/.local/bin"
+  check_manifest "$PREVIEW_PROTECTED" 'preview dry run changed protected files' protected_manifest
+  [ -z "$STAGE_FAILS" ] || return 0
+  wiz_pipe python-preview-remove --yes
+  check 'modified preview file did not require retry' test "$WZ_RC" != 0
+  expect_out 'Preview file changed; restored and preserved:' "$WZ_ERR"
+  check_manifest "$PREVIEW_PRESERVED" 'preview refusal changed preserved files or receipt' preview_preserved_manifest
+  check_manifest "$PREVIEW_PROTECTED" 'preview refusal changed protected files' protected_manifest
+  check 'preview retry inventory missing' test -f "$PREVIEW_ROOT/.acq-python-preview-files"
+  check 'preview retry pending evidence missing' test -d "$PREVIEW_ROOT/.acq-uninstall-pending"
+  [ -z "$STAGE_FAILS" ] || return 0
+  wiz_pipe python-preview-retry --yes
+  check 'preview retry failed' test "$WZ_RC" = 0
+  expect_out 'ACQ and Microsandbox have been removed.' "$WZ_OUT"
+  preview_assert_removed
+  [ -z "$STAGE_FAILS" ] || return 0
+  wiz_pipe python-preview-repeat --yes
+  check 'preview repeated removal failed' test "$WZ_RC" = 0
+  expect_out 'ACQ and Microsandbox have been removed.' "$WZ_OUT"
+  preview_assert_removed
+  STAGE_DETAIL='Real subject install.sh Python preview, offline synthetic checksum-valid payload; dry-run unchanged, modified-file refusal preserved retry evidence, successful retry removed owned runtime/files/command, preserved modified/unowned files, sibling, projects and receipts; repeat succeeded. Not shipped-runtime or release qualification.'
+}
+
 reseed_with_sbx_record() {
   seed_files 1 && keychain_add_items || return 1
   [ "$(kc_status)" = 0 ] || return 1
@@ -517,6 +575,7 @@ run_all() {
   run_stage cancel stage_cancel
   run_stage destructive stage_destructive
   run_stage repeat stage_repeat
+  run_stage python-preview stage_python_preview
   run_stage sbx-record-refusal stage_sbx_refusal
   run_stage sbx-record-removal stage_sbx_removal
   run_stage clone-remotes stage_clone_remotes
@@ -554,7 +613,7 @@ main() {
   [ "$ANY_FAIL" = 0 ]
 }
 
-REQUIRED_STAGES='preflight,build,seed,preview,cancel,destructive,repeat,sbx-record-refusal,sbx-record-removal,clone-remotes,npm-removal,sbx-installed-refusal,keychain-os-denial'
+REQUIRED_STAGES='preflight,build,seed,preview,cancel,destructive,repeat,python-preview,sbx-record-refusal,sbx-record-removal,clone-remotes,npm-removal,sbx-installed-refusal,keychain-os-denial'
 NOT_EXERCISED_TEXT='real MSB sandboxes (running or stopped); GitHub documents nested virtualization as unsupported on arm64 macOS runners, so none is attempted
 human Keychain Deny/Allow permission prompt (OS-enforced write denial is a separate check)
 forwarding-process refusal and retry across a reboot

@@ -26,6 +26,9 @@
   trace-privilege FILE...
       Exit 1 and print the lines if a shell command trace (PS4 "+TRACE ") shows
       a privilege-escalation command in command position; otherwise exit 0.
+  preview-release SUBJECT DIR
+      Create checksum-valid synthetic POSIX preview assets in a new DIR, using
+      SUBJECT's installer/assets.json archive names. No network or runtime execution.
   report --tsv FILE --json FILE --md FILE --not-exercised FILE [--require A,B,...] [--meta KEY=VALUE]...
       Turn the stage<TAB>status<TAB>detail results into results.json and a
       Markdown summary. The overall verdict is FAIL when any stage is FAIL or
@@ -43,6 +46,8 @@ import stat
 import subprocess
 import sys
 import time
+import tarfile
+from pathlib import Path
 
 try:
     import pty
@@ -339,6 +344,48 @@ def cmd_trace_privilege(args):
     return 0
 
 
+def cmd_preview_release(args):
+    """Checksum-valid synthetic POSIX payload; the subject installer owns publication."""
+    if len(args) != 2:
+        usage()
+    subject, directory = map(Path, args)
+    assets = json.loads((subject / "installer/assets.json").read_text(encoding="utf-8"))
+    directory.mkdir()
+    payload = {
+        "acq": "#!/bin/sh\necho synthetic acceptance launcher\n",
+        "acq-python": "#!/bin/sh\necho synthetic acceptance preview\n",
+        "acq.backends/common.sh": "# synthetic acceptance backend\n",
+        "py-acq/runtime/bin/python3.14": "#!/bin/sh\necho synthetic runtime; exit 99\n",
+        "py-acq/src/acq_py/__init__.py": "# synthetic acceptance source\n",
+        "wheelhouse/placeholder.whl": "synthetic wheel; not executable\n",
+    }
+    stage = directory / "payload"
+    for relative, body in payload.items():
+        path = stage / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o755 if body.startswith("#!/bin/sh") else 0o644)
+    (stage / "py-acq/runtime/bin/python3").symlink_to("python3.14")
+    sums = []
+    for platform, spec in assets["platforms"].items():
+        if not platform.startswith(("macos-", "linux-")):
+            continue
+        name = spec["archive"]
+        if Path(name).name != name or not name.endswith(".tar.gz"):
+            raise ValueError("unsupported POSIX fixture archive name")
+        archive = directory / name
+        with tarfile.open(archive, "w:gz", dereference=False) as handle:
+            for path in sorted(stage.rglob("*")):
+                handle.add(path, arcname=path.relative_to(stage).as_posix(), recursive=False)
+        sums.append(f"{digest(archive)}  {name}\n")
+    provenance = directory / "provenance.json"
+    provenance.write_text('{"schema":1,"note":"synthetic acceptance payload; not a release build"}\n',
+                          encoding="utf-8")
+    sums.append(f"{digest(provenance)}  provenance.json\n")
+    (directory / "SHA256SUMS").write_text("".join(sums), encoding="ascii")
+    return 0
+
+
 def read_rows(path):
     rows = []
     with open(path, encoding="utf-8") as handle:
@@ -412,6 +459,7 @@ def main(argv):
         "report": cmd_report,
         "make-shims": cmd_make_shims,
         "trace-privilege": cmd_trace_privilege,
+        "preview-release": cmd_preview_release,
     }
     if argv[1] not in handlers:
         usage()
