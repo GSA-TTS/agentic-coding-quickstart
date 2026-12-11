@@ -1,6 +1,8 @@
 #!/bin/bash
 # Offline, backend-independent uninstall entry point. See ADR-0042.
 # The release builder embeds uninstall-files.sh; do not source host state.
+# Installation root is initialized by uninstall-installation.sh.
+# shellcheck disable=SC2154
 
 # Keep this builtin-only bootstrap identical to acq's _acq_path_absolute_only.
 # acq must filter before it can locate modules; parity and idempotence are tested.
@@ -82,6 +84,8 @@ uninstall_inventory() {
   uninstall_os=$(uname -s)
   case "$uninstall_os" in Darwin|Linux) ;; *) uninstall_error 'This uninstaller supports macOS and Linux only.'; return 1 ;; esac
   uninstall_paths || return 1
+  uninstall_installation_inventory || return 1
+  uninstall_migrated_state || return 1
   # This wizard is deliberately MSB-only: shared ACQ state may still be required
   # by existing SBX sandboxes, even if MSB is also installed.
   if command -v sbx >/dev/null 2>&1; then
@@ -101,10 +105,15 @@ uninstall_inventory() {
       case "$formula" in acq|microsandbox|microsandbox-acq|microsandbox-acq@[0-9]*) uninstall_formulas+=("$formula") ;; esac
     done <<< "$uninstall_brew_list"
   fi
-  uninstall_npm=0
+  uninstall_npm=0; uninstall_npm_root=""
   if command -v npm >/dev/null 2>&1; then
     path=$(npm root -g) || return 1
-    [ ! -f "$path/@gsa-tts/agentic-coding-quickstart/package.json" ] || uninstall_npm=1
+    if [ -f "$path/@gsa-tts/agentic-coding-quickstart/package.json" ]; then
+      # Consumed by uninstall_links in the companion filesystem module.
+      uninstall_npm=1
+      # shellcheck disable=SC2034
+      uninstall_npm_root="$path"
+    fi
   fi
   uninstall_names=""; uninstall_running=""
   if [ -n "$uninstall_msb" ]; then
@@ -121,6 +130,11 @@ $uninstall_running"
       [ ! -e "$path" ] || { uninstall_error 'MSB is missing but sandbox data remains. Restore MSB to stop and remove it safely.'; return 1; }
     done
   fi
+  uninstall_helpers check || return 1
+  uninstall_clone_remotes check || return 1
+  uninstall_links check || return 1
+  uninstall_shell_config check || return 1
+  [ "$uninstall_os" != Linux ] || uninstall_linux_secrets check || return 1
 }
 
 uninstall_preview() {
@@ -139,6 +153,7 @@ uninstall_preview() {
   done
   printf 'Locations to remove (when present):\n'
   printf '  %s\n' "$uninstall_data" "$uninstall_state" "$uninstall_config" "$uninstall_cache" "$uninstall_clone" "$uninstall_msb_home"
+  [ "${uninstall_preview_present:-0}" = 0 ] || printf '  %s (matching inventoried files only; modified/unowned files kept)\n' "$uninstall_preview_root"
   if [ "${#uninstall_formulas[@]}" -gt 0 ]; then printf 'Homebrew packages: %s\n' "${uninstall_formulas[*]}"; fi
   [ "$uninstall_npm" = 0 ] || printf 'npm package: @gsa-tts/agentic-coding-quickstart\n'
 }
@@ -211,7 +226,9 @@ uninstall_cleanup() {
   uninstall_remove_root "$uninstall_meta" secret-meta || return 1
   uninstall_remove_root "$uninstall_index" secret-index || return 1
   uninstall_remove_root "$uninstall_msb_home" '.microsandbox/microsandbox' || return 1
+  uninstall_installation_remove || return 1
   for path in "$uninstall_data" "$uninstall_state" "$uninstall_config" "$uninstall_cache" "$uninstall_clone"; do
+    [ "$path" != "$uninstall_install" ] || continue
     uninstall_remove_root "$path" acq || return 1
   done
   printf '✓ Removed ACQ and Microsandbox settings, stored files, and caches.\n'
@@ -220,7 +237,7 @@ uninstall_cleanup() {
 uninstall_verify() {
   local command_name formulas root formula
   hash -r
-  for command_name in acq msb microsandbox; do
+  for command_name in acq acq-python acq-py msb microsandbox; do
     if command -v "$command_name" >/dev/null 2>&1; then
       uninstall_error "$command_name is still available at $(command -v "$command_name"). Remove that additional installation and retry."; return 1
     fi

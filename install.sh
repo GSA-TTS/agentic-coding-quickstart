@@ -1719,6 +1719,9 @@ preview_remove() {
 if [ -e "$INSTALL_DIR" ] && [ "$PREVIEW_REMOVE" -eq 0 ]; then
   [ -d "$INSTALL_DIR" ] || die "preview root is not a directory"
   preview_validate_tree "$INSTALL_DIR"
+  if [ -e "$INSTALL_DIR/.acq-uninstall-pending" ] || [ -L "$INSTALL_DIR/.acq-uninstall-pending" ]; then
+    die "an unfinished uninstall exists in $INSTALL_DIR; rerun uninstall.command before reinstalling"
+  fi
   pv_real="$(cd "$INSTALL_DIR" && pwd -P)"
   pv_mount="$(df -P "$INSTALL_DIR" | awk 'NR == 2 && match($0, /[0-9]+%[[:space:]]+/) { print substr($0, RSTART + RLENGTH) }')"
   [ "$pv_real" != "$pv_mount" ] || die "preview cannot atomically replace a mount-point root"

@@ -49,6 +49,7 @@ scripts/probe-msb-startup
 scripts/qualify-backend-cell
 scripts/refresh-kitbundle
 scripts/rotate-apikey
+scripts/run-uninstaller
 scripts/run-shellcheck
 scripts/run-vectors
 scripts/scan-heredoc-subst.py

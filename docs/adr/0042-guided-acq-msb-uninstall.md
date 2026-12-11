@@ -4,6 +4,7 @@ description: "Define guided removal scope, failure handling, and standalone macO
 status: proposed
 tier: 2
 date: 2026-11-17
+last_updated: 2026-12-09
 decision_makers: ["Bret Mogilefsky"]
 category: architecture
 nist_controls: ["CM-3", "CM-5", "SI-17", "SA-11"]
@@ -77,6 +78,34 @@ outside scope. Unknown inventory requires restoring SBX to check it, not guessin
   sandbox-only work before confirming removal.
 
 ## Verification
+
+### Python migration integration
+
+The Python command registers uninstall as an owned verb and dispatches before
+state migration or backend resolution. POSIX release archives embed the generated
+recovery script beside the Python package. The source checkout delegates through
+`scripts/run-uninstaller`; neither entry point inherits relative PATH entries.
+Windows removal remains unsupported and returns an explicit refusal.
+
+The `.acq-v1-install` manifest authorizes individual top-level release entries,
+including the private runtime and `acq-python` launcher. Unknown entries, empty
+manifests, and custom roots fail closed. A remaining unowned file keeps its
+ownership manifest across repeated runs. System Python is never removed.
+
+Schema-versioned sandbox/provider/GitHub-scope records are validated by a local
+isolated system Python parser before deletion; no runtime is installed or state migrated.
+If no parser is available, removal blocks rather than guessing. The recovery
+wizard can run without ACQ's runtime when a system parser is available, and
+legacy non-JSON Bash state requires no Python parser. The flat `config.yaml`
+marker is checked in shell, including schema-less legacy config, with a 1 MiB
+recovery bound. Its final component alone may be a one-level dotfiles symlink
+to a user-owned regular file below HOME without symlink ancestors and outside
+all cleanup roots. Recovery
+checks that target but cleanup only unlinks the standard config path; external
+target content is preserved. Other symlinks remain refused.
+Schema-less legacy JSON sandbox records still require a parser.
+Tracking refs are removed with `--no-deref`,
+preserving symbolic targets and local branches.
 
 Offline regression tests cover cancellation, unsafe paths, command dispatch,
 partial failure, installation discovery, and standalone packaging. Live Mac
