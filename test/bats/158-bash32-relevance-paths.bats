@@ -76,6 +76,10 @@ scripts/verify-msb-secret-update
 scripts/qualify-msb-ro-mount
 scripts/rotate-apikey
 scripts/build-uninstaller
+scripts/run-uninstaller
+py-acq/recovery_build.py
+py-acq/setup.py
+py-acq/MANIFEST.in
 scripts/probe-msb-node-startup
 scripts/test-uninstall-macos
 scripts/uninstall-acceptance-helper.py

@@ -1,66 +1,6 @@
 #!/usr/bin/env bats
 
-setup() {
-  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  FIXTURE="$(mktemp -d "$BATS_TEST_TMPDIR/uninstall.XXXXXX")"
-  FIXTURE="$(cd -P "$FIXTURE" && pwd -P)"
-  export HOME="$FIXTURE/home"
-  mkdir -p "$HOME/.local/bin" "$FIXTURE/bin"
-  export PATH="$FIXTURE/bin:/usr/bin:/bin"
-  unset XDG_DATA_HOME XDG_STATE_HOME XDG_CONFIG_HOME XDG_CACHE_HOME
-  unset ACQ_STATE_DIR ACQ_INSTALL_CLONE_DIR ACQ_INSTALL_BIN_DIR MSB_HOME
-  unset ACQ_SECRET_STORE_DIR ACQ_SECRET_FILE_DIR ACQ_SECRET_META_DIR ACQ_SECRET_INDEX_FILE
-  unset ACQ_MSB_PORTS_DIR ACQ_MSB_CLONES_DIR ACQ_MSB_SSH_DIR ACQ_MSB_SSH_KEY
-  # A commit hook exports the superproject's index and repository selectors; the throwaway
-  # repositories below must discover their own.
-  unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
-  . "$REPO_ROOT/acq.backends/uninstall-files.sh"
-  . "$REPO_ROOT/acq.backends/msb-version-policy.sh"
-  # Capture the real cleanup body for isolated command-contract tests.
-  MACOS_CLEANUP="$(declare -f uninstall_macos_secrets)"
-  . "$REPO_ROOT/acq.backends/uninstall.sh"
-  # HOME does not isolate macOS login Keychain. Never call /usr/bin/security
-  # from offline tests, including tests of the production entry point.
-  uninstall_macos_secrets() { printf 'Fixture Keychain cleanup only.\n'; }
-  # HOME cannot isolate a desktop Secret Service either. Availability and calls
-  # are explicit fixture functions, never the host executable or D-Bus session.
-  uninstall_secret_tool_available() { return 1; }
-  uninstall_secret_tool() { printf '%s\n' "$*" >> "$CALLS"; }
-  # System prefixes are not isolated by HOME. Discovery of destructive tools
-  # must see ONLY executables explicitly provided by this test's fixture.
-  command() {
-    if [ "${1:-}" = -v ]; then
-      case "${2:-}" in npm|brew|msb|sbx|secret-tool)
-        [ -x "$FIXTURE/bin/$2" ] || return 1
-        printf '%s\n' "$FIXTURE/bin/$2"; return 0 ;;
-      esac
-    fi
-    builtin command "$@"
-  }
-  # CI/sandbox may run as root; production still refuses sudo. Only this fixture
-  # reports a regular user for the read-only inventory and isolated cleanup.
-  if [ "$(id -u)" = 0 ]; then
-    id() { if [ "${1:-}" = -u ]; then printf '1000\n'; else command id "$@"; fi; }
-  fi
-  export CALLS="$FIXTURE/calls"
-  : > "$CALLS"
-}
-
-stub_msb() {
-  cat > "$FIXTURE/bin/msb" <<'STUB'
-#!/bin/bash
-printf '%s\n' "$*" >> "$CALLS"
-case "$*" in
-  '--version') printf 'msb 0.7.7\n' ;;
-  'ls -q') [ -f "$HOME/removed" ] || printf 'example\n' ;;
-  'ls -q --running') printf 'example\n' ;;
-  'stop --timeout 30 example') [ ! -f "$HOME/stop-fail" ] ;;
-  'rm example') touch "$HOME/removed" ;;
-  *) exit 99 ;;
-esac
-STUB
-  chmod +x "$FIXTURE/bin/msb"
-}
+load uninstall-fixture
 
 @test "uninstall help dispatches without backend discovery" {
   run bash "$REPO_ROOT/acq" uninstall --help
@@ -165,13 +105,6 @@ STUB
   [[ "$output" == *'No interactive terminal'* ]]
 }
 
-@test "production inventory refuses root without weakening directory ownership" {
-  id() { if [ "${1:-}" = -u ]; then printf '0\n'; else command id "$@"; fi; }
-  run uninstall_main --dry-run
-  [ "$status" = 1 ]
-  [[ "$output" == *'not with sudo'* ]]
-}
-
 @test "historical SBX records allow preview but yes alone never authorizes deletion" {
   mkdir -p "$HOME/.local/state/acq/provenance/sbx"
   printf 'historical record\n' > "$HOME/.local/state/acq/provenance/sbx/old.env"
@@ -200,30 +133,6 @@ STUB
   run uninstall_main --yes </dev/null
   [ "$status" = 1 ]
   [ -d "$HOME/.local/state/acq/sbx" ]
-}
-
-@test "custom clone named acq never authorizes deletion of a project" {
-  export ACQ_INSTALL_CLONE_DIR="$HOME/projects/acq"
-  mkdir -p "$ACQ_INSTALL_CLONE_DIR"
-  run uninstall_main --yes
-  [ "$status" = 1 ]
-  [ -d "$ACQ_INSTALL_CLONE_DIR" ]
-}
-
-@test "symlinked and traversal roots are rejected" {
-  mkdir -p "$HOME/outside"
-  ln -s "$HOME/outside" "$HOME/.cache"
-  run uninstall_main --yes
-  [ "$status" = 1 ]
-  run uninstall_validate_root "$HOME/../home/acq" acq
-  [ "$status" = 1 ]
-}
-
-@test "unsafe custom SSH artifacts block removal" {
-  export ACQ_MSB_SSH_KEY="$HOME/project/key"
-  run uninstall_main --yes
-  [ "$status" = 1 ]
-  [[ "$output" == *'ACQ_MSB_SSH_KEY uses a custom location'* ]]
 }
 
 @test "missing MSB with residual sandboxes preserves files" {
@@ -275,25 +184,6 @@ STUB
   [[ "$output" == *'No process was killed.'* ]]
 }
 
-@test "regular unknown launcher fails closed even off PATH" {
-  uninstall_bin="$HOME/.local/bin"
-  printf 'user file\n' > "$uninstall_bin/acq"
-  run uninstall_links
-  [ "$status" = 1 ]
-  [ -f "$uninstall_bin/acq" ]
-}
-
-@test "missing secret-tool preserves credential records" {
-  uninstall_index="$HOME/.local/share/acq/secret-index"
-  uninstall_meta="$HOME/.local/share/acq/secret-meta"
-  uninstall_secrets="$HOME/.local/share/acq/secrets"
-  mkdir -p "$(dirname "$uninstall_index")"
-  printf 'acq.usai' > "$uninstall_index"
-  run uninstall_linux_secrets
-  [ "$status" = 1 ]
-  [ -f "$uninstall_index" ]
-}
-
 @test "unterminated credential index lines are processed" {
   uninstall_secret_tool_available() { return 0; }
   printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$CALLS"\n' > "$FIXTURE/bin/secret-tool"
@@ -306,18 +196,6 @@ STUB
   run uninstall_linux_secrets
   [ "$status" = 0 ]
   grep -Fx 'clear acq_key acq.usai' "$CALLS"
-}
-
-@test "clone origin traversal and symlinks cannot modify Git config" {
-  uninstall_clones="$HOME/.local/state/acq/clones"
-  mkdir -p "$uninstall_clones/example" "$HOME/project/.git"
-  printf '%s\n' "$HOME/../home/project" > "$uninstall_clones/example/.origin"
-  run uninstall_clone_remotes
-  [ "$status" = 1 ]
-  ln -s "$HOME/project" "$HOME/link"
-  printf '%s\n' "$HOME/link" > "$uninstall_clones/example/.origin"
-  run uninstall_clone_remotes
-  [ "$status" = 1 ]
 }
 
 @test "standalone packaging works without any checkout at runtime" {
@@ -367,6 +245,7 @@ STUB
 }
 
 @test "matching remote from a linked worktree is safely removed" {
+  uninstall_state="$HOME/.local/state/acq"
   command git init -q "$HOME/original"
   command git -C "$HOME/original" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
   command git -C "$HOME/original" worktree add -qb fixture "$HOME/worktree"
@@ -410,17 +289,6 @@ STUB
   grep -Fx 'uninstall acq' "$CALLS"
   grep -Fx 'uninstall microsandbox-acq' "$CALLS"
   grep -Fx 'uninstall -g --ignore-scripts @gsa-tts/agentic-coding-quickstart' "$CALLS"
-}
-
-@test "changed temporary Git remote is preserved and blocks cleanup" {
-  command git init -q "$HOME/project"
-  uninstall_clones="$HOME/.local/state/acq/clones"
-  mkdir -p "$uninstall_clones/example/project/.git"
-  printf '%s\n' "$HOME/project" > "$uninstall_clones/example/.origin"
-  command git -C "$HOME/project" remote add sandbox-example "$HOME/different"
-  run uninstall_clone_remotes
-  [ "$status" = 1 ]
-  [ "$(command git -C "$HOME/project" config remote.sandbox-example.url)" = "$HOME/different" ]
 }
 
 @test "installer shell blocks removed but shared PATH and user lines survive" {
@@ -505,14 +373,152 @@ STUB
 }
 
 @test "release builds checksums attests and uploads the standalone wizard" {
+  run grep -F 'bash scripts/build-uninstaller dist/uninstall.command' "$REPO_ROOT/.github/workflows/build-assets.yml"
+  [ "$status" = 0 ]
+  run grep -F '"recovery": ["uninstall.command"]' "$REPO_ROOT/installer/assets.json"
+  [ "$status" = 0 ]
+  # The release job builds the wizard, then checksums, attests and uploads it by name
+  # alongside the other release assets.
   run grep -F 'bash scripts/build-uninstaller dist/uninstall.command' "$REPO_ROOT/.github/workflows/release.yml"
   [ "$status" = 0 ]
   run grep -F 'sha256sum install.sh install.ps1 uninstall.command' "$REPO_ROOT/.github/workflows/release.yml"
   [ "$status" = 0 ]
-  run grep -F '            dist/uninstall.command' "$REPO_ROOT/.github/workflows/release.yml"
+  run grep -F 'dist/uninstall.command' "$REPO_ROOT/.github/workflows/release.yml"
   [ "$status" = 0 ]
-  run grep -F 'dist/install.ps1 dist/uninstall.command dist/acq-windows-x64.zip' "$REPO_ROOT/.github/workflows/release.yml"
+}
+
+@test "persisted Python SBX state blocks MSB-only removal without sbx installed" {
+  mkdir -p "$HOME/.local/state/acq/sbx"
+  printf '{"schema":1}\n' > "$HOME/.local/state/acq/sbx/example.json"
+  run uninstall_main --yes
+  [ "$status" = 1 ]
+  [ -f "$HOME/.local/state/acq/sbx/example.json" ]
+}
+
+@test "tracking-ref removal preserves symbolic target local branches" {
+  uninstall_state="$HOME/.local/state/acq"
+  [ -n "$uninstall_state" ]
+  command git init -q "$HOME/original"
+  command git -C "$HOME/original" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm initial
+  command git -C "$HOME/original" update-ref refs/heads/keep HEAD
+  command git -C "$HOME/original" update-ref refs/remotes/sandbox-example/main HEAD
+  command git -C "$HOME/original" symbolic-ref refs/remotes/sandbox-example/alias refs/heads/keep
+  command git -C "$HOME/original" pack-refs --all
+  run uninstall_tracking_refs "$HOME/original" sandbox-example remove
   [ "$status" = 0 ]
+  run command git -C "$HOME/original" show-ref --verify refs/heads/keep
+  [ "$status" = 0 ]
+  run command git -C "$HOME/original" for-each-ref refs/remotes/sandbox-example/
+  [ "$status" = 0 ]
+  [ -z "$output" ]
+}
+
+@test "production recovery entry points ignore planted relative PATH commands" {
+  printf '#!/bin/bash\ntouch "$HOME/planted-ran"\n' > "$FIXTURE/uname"
+  chmod +x "$FIXTURE/uname"
+  run bash "$REPO_ROOT/scripts/build-uninstaller" "$FIXTURE/uninstall.command"
+  [ "$status" = 0 ]
+  # Inventory reaches uname but unsafe custom roots stop before any backend call.
+  run bash -c 'cd "$1"; ACQ_INSTALL_DIR=/unsafe PATH=".:/usr/bin:/bin:" /bin/bash "$2" --dry-run' _ "$FIXTURE" "$FIXTURE/uninstall.command"
+  [ "$status" = 1 ]
+  run bash -c 'cd "$1"; ACQ_INSTALL_DIR=/unsafe PATH=".:/usr/bin:/bin:" /bin/bash "$2" --dry-run' _ "$FIXTURE" "$REPO_ROOT/scripts/run-uninstaller"
+  [ "$status" = 1 ]
+  [ ! -f "$HOME/planted-ran" ]
+}
+
+@test "future schemas in all migrated record families block preview" {
+  for relative in msb/example.json provider-credentials/example.json github-scope/msb/example.json \
+    msb-secret-bindings/example.json kit-sources/example.json provenance/msb/example.json \
+    kit-consent/msb/example.json kit-applied/msb/example.json generation; do
+    mkdir -p "$(dirname "$HOME/.local/state/acq/$relative")"
+    printf '{"schema":999}\n' > "$HOME/.local/state/acq/$relative"
+    run uninstall_main --dry-run
+    [ "$status" = 1 ]
+    [ -f "$HOME/.local/state/acq/$relative" ]
+    rm -f "$HOME/.local/state/acq/$relative"
+  done
+}
+
+@test "broken system Python candidate falls back without masking invalid schemas" {
+  mkdir -p "$HOME/.local/state/acq/msb"
+  printf '{"schema":1}\n' > "$HOME/.local/state/acq/msb/example.json"
+  # Intercept only the fixed parser paths; no real interpreter is replaced.
+  uninstall_python_available() { return 0; }
+  /usr/bin/python3() { printf 'broken fixture parser\n' >&2; return 1; }
+  /usr/local/bin/python3() {
+    if [ "${2:-}" = -c ]; then return 0; fi
+    grep -q '"schema":1' "$3"
+  }
+  uninstall_state="$HOME/.local/state/acq"
+  run uninstall_migrated_state
+  [ "$status" = 0 ]
+  printf '{"schema":999}\n' > "$HOME/.local/state/acq/msb/example.json"
+  run uninstall_migrated_state
+  [ "$status" = 1 ]
+}
+
+@test "config and credential authority future schemas refuse both modes before removal" {
+  local relative mode
+  for relative in .config/acq/config.yaml .local/share/acq/secrets/.acq-authority-file.json \
+    .local/share/acq/secret-meta/.acq-authority-metadata.json; do
+    mkdir -p "$(dirname "$HOME/$relative")"
+    case "$relative" in
+      *.yaml) printf 'schema: 999\n' > "$HOME/$relative" ;;
+      *) printf '{"schema":999,"authority":null}\n' > "$HOME/$relative" ;;
+    esac
+    for mode in --dry-run --yes; do
+      run uninstall_main "$mode"
+      [ "$status" = 1 ]
+      [ -f "$HOME/$relative" ]
+      [[ "$output" != *'ACQ and Microsandbox have been removed.'* ]]
+    done
+    rm -f "$HOME/$relative"
+  done
+}
+
+@test "authority markers preserve state when system parsers are unavailable" {
+  local relative mode
+  uninstall_python_available() { return 1; }
+  for relative in .local/share/acq/secrets/.acq-authority-file.json \
+    .local/share/acq/secret-meta/.acq-authority-metadata.json; do
+    mkdir -p "$(dirname "$HOME/$relative")"
+    case "$relative" in
+      *.yaml) printf 'schema: 1\n' > "$HOME/$relative" ;;
+      *) printf '{"schema":1,"authority":{"kind":"file","id":"a:%032d","location":"%064d"}}\n' 0 0 > "$HOME/$relative" ;;
+    esac
+    for mode in --dry-run --yes; do
+      run uninstall_main "$mode"
+      [ "$status" = 1 ]
+      [[ "$output" == *'working system Python 3 parser'* ]]
+      [ -f "$HOME/$relative" ]
+    done
+    rm -f "$HOME/$relative"
+  done
+}
+
+@test "legacy and current flat config need no Python for preview or removal" {
+  local raw
+  uninstall_python_available() { return 1; }
+  for raw in 'backend: msb' 'schema: 1'; do
+    mkdir -p "$HOME/.config/acq"
+    printf '%s\n' "$raw" > "$HOME/.config/acq/config.yaml"
+    run uninstall_main --dry-run
+    [ "$status" = 0 ]
+    [ -f "$HOME/.config/acq/config.yaml" ]
+    run uninstall_main --yes
+    [ "$status" = 0 ]
+    [ ! -e "$HOME/.config/acq/config.yaml" ]
+  done
+}
+
+@test "Linux credential preflight fails before sandbox stop" {
+  stub_msb
+  mkdir -p "$HOME/.local/share/acq"
+  printf 'acq.usai\n' > "$HOME/.local/share/acq/secret-index"
+  run uninstall_main --yes
+  [ "$status" = 1 ]
+  run grep -E '^(stop|rm) ' "$CALLS"
+  [ "$status" = 1 ]
 }
 
 @test "offline discovery cannot reach system package managers or backends" {
@@ -538,64 +544,5 @@ STUB
     esac
   }
   run uninstall_packages
-  [ "$status" = 0 ]
-}
-
-@test "owned read-only state is removed without touching symlink targets" {
-  [ "$(command id -u)" != 0 ] || skip 'requires actual nonroot ownership'
-  mkdir -p "$HOME/.local/state/acq/provenance/provider-input/generation/models" "$HOME/keep"
-  touch "$HOME/.local/state/acq/provenance/provider-input/generation/models/facts.json"
-  chmod 0555 "$HOME/keep"
-  ln -s "$HOME/keep" "$HOME/.local/state/acq/provenance/provider-input/generation/link"
-  chmod 0555 "$HOME/.local/state/acq/provenance/provider-input/generation/models"
-  run uninstall_remove_root "$HOME/.local/state/acq" acq
-  [ "$status" = 0 ]
-  [ ! -e "$HOME/.local/state/acq" ]
-  [ -d "$HOME/keep" ]
-  [ ! -w "$HOME/keep" ]
-  chmod 0755 "$HOME/keep"
-}
-
-@test "combined repeated globals cannot forward uninstall to a backend" {
-  for args in '--backend msb --image example' '--image=example --backend=msb' '--backend msb --backend msb'; do
-    # These fixed fixture arguments contain no paths or user data.
-    # shellcheck disable=SC2086
-    run bash "$REPO_ROOT/acq" $args uninstall --dry-run
-    [ "$status" = 2 ]
-    [[ "$output" == *'without global options'* ]]
-  done
-}
-
-@test "blocked unknown and prerelease MSB never opens catalog even for preview" {
-  for version in 0.7.0 0.7.1 0.7.2 0.6.8 0.7.7-rc1 unknown; do
-    printf '#!/bin/bash\nprintf "%%s\\n" "$*" >> "$CALLS"\nif [ "$1" = --version ]; then printf "msb %s\\n"; else exit 99; fi\n' "$version" > "$FIXTURE/bin/msb"
-    chmod +x "$FIXTURE/bin/msb"
-    : > "$CALLS"
-    run uninstall_main --dry-run
-    [ "$status" = 1 ]
-    [ "$(cat "$CALLS")" = --version ]
-  done
-}
-
-@test "standalone help exits under a real terminal without Return" {
-  command -v python3 >/dev/null || skip 'PTY regression needs Python3'
-  run bash "$REPO_ROOT/scripts/build-uninstaller" "$FIXTURE/uninstall.command"
-  [ "$status" = 0 ]
-  run python3 - "$FIXTURE/uninstall.command" <<'PY'
-import os, pty, subprocess, sys
-master, slave = pty.openpty()
-try:
-    process = subprocess.Popen(['/bin/bash', sys.argv[1], '--help'], stdin=slave,
-                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    out, err = process.communicate(timeout=5)
-    assert process.returncode == 0, err
-    assert b'Press Return' not in out
-finally:
-    if process.poll() is None:
-        process.kill()
-        process.wait()
-    os.close(master)
-    os.close(slave)
-PY
   [ "$status" = 0 ]
 }

@@ -161,8 +161,8 @@ _acq_msb_cli() {
 #      emitter now uses `allow@dns` directly (see ADR-0018), which requires 0.6.9.
 # Fail closed on the floor instead (acq_backend_prepare) so the failure mode is a
 # clear version message, not a raw clap error or DNS parse failure mid-create.
+# shellcheck source=acq.backends/msb-version-policy.sh
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/msb-version-policy.sh"
-
 
 # Lowest msb version on which acq relies on a `:ro` host-config mount for trusted
 # `readonly: true` kit code (ADR-0035 Mechanism 2). 0.7.7 is the version the mount
@@ -827,7 +827,7 @@ _ACQ_MSB_PORT_SEQ_FILE="${ACQ_MSB_PORTS_DIR:+$ACQ_MSB_PORTS_DIR/.port-seq}"
 _ACQ_MSB_PORT_BASE="${_ACQ_MSB_PORT_BASE:-$(( ($$ + ${RANDOM:-0} + $(date +%s 2>/dev/null || echo 0)) % 40000 ))}"
 
 # ---------------------------------------------------------------------------
-# Version comparison (shared shape with sbx.sh; kept local to avoid coupling)
+# Version parsing (comparison and constants live in msb-version-policy.sh)
 # ---------------------------------------------------------------------------
 
 # Parse `msb --version` → bare X.Y.Z. Only final releases are accepted:

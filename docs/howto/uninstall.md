@@ -3,7 +3,7 @@ title: "Remove ACQ and Microsandbox"
 description: "Guided local removal, standalone Mac recovery, and verification."
 status: canonical
 tier: 2
-last_updated: 2026-12-04
+last_updated: 2026-12-09
 related_files: ["../../acq", "../../acq.backends/uninstall.sh", "../adr/0042-guided-acq-msb-uninstall.md"]
 ---
 
@@ -68,23 +68,75 @@ safety checks. Only use it after reviewing the preview.
 5. Read the warning about sandbox-only work, then type `y` and press Return to
    confirm. macOS may request Keychain access to remove saved ACQ credentials.
 6. Leave Terminal open until the result appears. The standalone wizard waits
-   for Return before exiting so its results stay visible.
+    for Return before exiting so its results stay visible. `--help` exits
+    immediately, including when launched from a terminal.
 
 The download is a shell script, not a signed/notarized Mac application. You may
 inspect it before running. Release `SHA256SUMS` includes its checksum.
 
 ## What is removed
 
+On the Python implementation, `acq-python uninstall` uses the same wizard.
+`acq uninstall` reaches recovery before selecting Bash/Python, so a broken
+private runtime does not prevent launching the recovery flow. For Python JSON
+state, an existing system Python parser must validate schema versions;
+if none works, the wizard stops before deleting files. It never installs a
+parser or migrates state during removal.
+
+`config.yaml` is a flat line-based format, not general YAML. Its schema marker
+is checked in shell, without Python: schema-less legacy files and supported
+duplicate markers pass; every malformed or unsupported top-level marker stops
+removal. Recovery limits this file to 1 MiB (the ordinary reader has no size cap).
+Only the final `config.yaml` component may be a dotfiles-managed symlink: recovery
+resolves one level, requires a readable, user-owned regular target below HOME
+with no symlink ancestors, outside all cleanup roots, and applies the same marker check. Cleanup unlinks
+the standard-path link, never modifies or removes its external target. Dangling
+links, link chains and other symlinked locations still require manual review.
+
+State preflight recognizes binding schemas 1 and 2 separately from schema-1
+sandbox/kit records. Generation checkpoints are checked for duplicate fields,
+supported generations and valid Bash-import history. Credential-revision records
+are checked against their own legacy/current formats before whole-state cleanup.
+
+Before listing any sandbox, the wizard checks MSB's version using the shared
+policy in `acq.backends/msb-version-policy.sh` (ADR-0032). Unsupported, unknown,
+prerelease, and build-suffixed versions stop before opening the catalog, even for
+`--dry-run`. Run `acq uninstall` without global backend or image options.
+
 - Installed ACQ packages found through Homebrew and the current npm global prefix.
 - ACQ's managed clone and launcher under `~/.local/share/acq` and `~/.local/bin`.
+- Python release-owned files from `.acq-v1-install`, the app-private runtime,
+  and the `acq-python` launcher. Unowned files in that directory are preserved,
+  including across repeated removal. Custom Python installation roots stop for
+  manual ownership review. System Python is kept.
+- The active Python preview at `~/.local/share/acq-python-preview`, when its
+  receipt matches the default root and public command. Recovery removes only
+  files whose hashes (or runtime-alias targets) match `.acq-python-preview-files`.
+  Modified and unlisted files are preserved even inside runtime/source directories.
+  The receipt and exhausted inventory remain for safe retries; recreated names
+  already relinquished by interrupted removal are never reclaimed.
+  The receipt and inventory are user-writable ownership bookkeeping, not
+  authenticated evidence: they protect against stale inventory, modified files
+  and unlisted files, not a same-user attacker who can edit the inventory (and
+  can already delete the same files directly). Recovery checks moved payloads
+  before deleting them; changed payloads are restored when possible and removal
+  stops for review/retry. Same-user mutation of pending paths remains out of scope.
 - ACQ settings, state, and caches under `~/.config/acq`, `~/.local/state/acq`,
   and `~/.cache/acq`, including its offline validator runtime.
+
 - All MSB sandboxes, volumes, images, credentials, and files under
   `~/.microsandbox`, plus recognized MSB Homebrew packages and command links.
 - Saved ACQ credentials in macOS Keychain, including entries whose on-disk
   index was already removed. No credential values are displayed.
-- Temporary `sandbox-NAME` Git remotes whose URLs still match ACQ's recorded
-  clone locations. Changed or ambiguous remotes block cleanup for manual review.
+- Temporary `sandbox-NAME` Git remotes whose fetch URLs and any push URLs all
+  exactly match ACQ's recorded clone location. Changed or ambiguous remotes block
+  cleanup for manual review; symbolic tracking refs never delete local branches.
+
+On Linux, indexed credentials require Secret Service cleanup even if an older
+file fallback remains. Metadata-only file fallback records also require Secret
+Service tool availability. A no-match deletion succeeds only after a successful
+empty search; errors or surviving items preserve credential records for retry. Preview only
+validates these records and tool availability; it does not delete credentials.
 
 Custom locations are detected but **not recursively deleted**. A custom path
 could be an original project rather than disposable state, so the wizard stops
@@ -111,6 +163,13 @@ already removed; removal is not transactional and does not restore deleted work.
   custom install directories require reviewing that additional copy.
 
 ## What is intentionally kept
+
+For manifest-owned Python installations, the exhausted ownership manifest and
+completion marker remain in the installation directory. These contain no
+credentials or runtime. Keeping this small receipt prevents an interrupted or
+repeated removal from treating user-created files as an old disposable install.
+Missing ownership evidence or unknown pending transaction files require manual
+review before any cleanup begins.
 
 Original projects, Homebrew, npm, Git, shared PATH entries, manually cloned
 checkouts, shell history, backups, and package-manager download caches are kept.

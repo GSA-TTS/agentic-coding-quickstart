@@ -55,6 +55,8 @@ _build_dist() {
     tar -czf "$WORK/dist/provider-input-validator-wheelhouse-$platform.tar.gz" -C "$WORK/wheelhouse" .
   done
   cp install.sh install.ps1 "$WORK/dist/"
+  # The stable release also publishes the standalone uninstall wizard (installer/assets.json "recovery").
+  bash scripts/build-uninstaller "$WORK/dist/uninstall.command"
   ACQ_BUILD_VERSION=8.7.6-rc.0 scripts/gen-provenance "$WORK/dist"
   scripts/gen-install-assets "$WORK/dist"
 }
@@ -179,8 +181,8 @@ assert not any('macos-x86_64' in w for w in assets.get('wheelhouses', []))
 assert not (root / 'acq-macos-x86_64.tar.gz').exists()
 assert not (root / 'provider-input-validator-wheelhouse-macos-x86_64.tar.gz').exists()
 lines = (root / 'SHA256SUMS').read_text().splitlines()
-# install.sh, install.ps1 and provenance.json, plus every archive and wheelhouse.
-assert len(lines) == 3 + len(assets['platforms']) + len(assets.get('wheelhouses', []))
+# install.sh, install.ps1 and provenance.json, plus every archive, wheelhouse and recovery wizard.
+assert len(lines) == 3 + len(assets['platforms']) + len(assets.get('wheelhouses', [])) + len(assets.get('recovery', []))
 for line in lines:
     digest, name = line.split('  ')
     assert 'macos-x86_64' not in name
