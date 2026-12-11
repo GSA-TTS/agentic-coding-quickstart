@@ -1,87 +1,74 @@
-"""Freeze the dedicated npm Git source; push only through the publication gate."""
+"""Freeze a conventional npm tarball once; publish only verified Release assets."""
 
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import subprocess
-import tempfile
+import tarfile
 from pathlib import Path
 
 from .preview_tools import executable
 
-
-def git(repo: Path, *args: str, **kwargs) -> str:
-    return subprocess.check_output([executable('git'), '-C', str(repo), *args],
-                                   text=True, timeout=120, **kwargs).strip()
+PACKAGE = '@gsa-tts/agentic-coding-quickstart'
 
 
-def bundle(package: Path, out: Path, manifest: dict) -> None:
-    # Isolated generated repository: no developer identity, hooks or source edits.
-    with tempfile.TemporaryDirectory(prefix='.packaging-', dir=out) as directory:
-        repo = Path(directory)
-        git(repo, 'init', '-q')
-        for file in sorted(package.rglob('*')):
-            if not file.is_file():
-                continue
-            blob = git(repo, 'hash-object', '-w', '--', str(file.resolve()))
-            mode = '100755' if file.name in ('launch.cjs', 'install.cjs') else '100644'
-            git(repo, 'update-index', '--add', '--cacheinfo',
-                f'{mode},{blob},{file.relative_to(package).as_posix()}')
-        tree = git(repo, 'write-tree')
-        env = {**os.environ, 'GIT_AUTHOR_NAME': 'OpenCode preview publisher',
-               'GIT_AUTHOR_EMAIL': 'preview-publisher@users.noreply.github.com',
-               'GIT_COMMITTER_NAME': 'OpenCode preview publisher',
-               'GIT_COMMITTER_EMAIL': 'preview-publisher@users.noreply.github.com',
-               'GIT_AUTHOR_DATE': '2000-01-01T00:00:00Z',
-               'GIT_COMMITTER_DATE': '2000-01-01T00:00:00Z'}
-        commit = git(repo, 'commit-tree', tree, env=env, input=(
-            f'build(preview): freeze {manifest["version"]} npm package\n\n'
-            f'Accepted source: {manifest["source_sha"]}\n'
-            'AI-generated packaging commit; not a source integration commit.\n'))
-        tag = f'v{manifest["version"]}-npm'
-        git(repo, 'update-ref', f'refs/tags/{tag}', commit)
-        git(repo, 'symbolic-ref', 'HEAD', f'refs/tags/{tag}')
-        git(repo, 'bundle', 'create', str((out / 'preview-npm.bundle').resolve()), '--all')
-        (out / 'packaging.json').write_text(json.dumps({
-            'source_sha': manifest['source_sha'], 'commit': commit, 'tree': tree,
-            'tag': tag, 'fixture': manifest['fixture'],
-        }, indent=2, sort_keys=True) + '\n')
+def tarball_name(version: str) -> str:
+    return f'acq-python-preview-{version}.tgz'
+
+
+def freeze_tarball(dist: Path, manifest: dict) -> str:
+    """Embed the payload manifest, not the outer tarball digest (no hash cycle)."""
+    name = tarball_name(manifest['version'])
+    package = {'name': PACKAGE, 'version': manifest['version'], 'private': True,
+               'description': 'Opt-in Python preview in a separate npm prefix',
+               'license': 'CC0-1.0', 'bin': {'acq-python': 'launch.cjs'},
+               'scripts': {'postinstall': 'node install.cjs'},
+               'os': ['darwin', 'linux', 'win32'], 'cpu': ['x64', 'arm64']}
+    files = {'package.json': json.dumps(package).encode(),
+             'assets/preview-manifest.json': json.dumps(manifest).encode()}
+    scripts = Path(__file__).resolve().parent / 'preview-npm'
+    for script in ('launch.cjs', 'install.cjs', 'provenance.cjs'):
+        files[script] = (scripts / script).read_bytes()
+    for asset in manifest['assets']:
+        files[f'assets/{asset}'] = (dist / asset).read_bytes()
+    with (dist / name).open('xb') as stream, tarfile.open(fileobj=stream, mode='w:gz') as packed:
+        for relative, content in sorted(files.items()):
+            item = tarfile.TarInfo(f'package/{relative}')
+            item.size = len(content)
+            item.mode = 0o755 if relative.endswith('.cjs') else 0o644
+            packed.addfile(item, io.BytesIO(content))
+    return name
 
 
 def publish(args) -> None:
     from .preview_collisions import check
     from .preview_evaluation import verify_result
-    verify_result(args)
+    verify_result(args)  # Integrity and successful read-only handoff; never evaluate.
     check(args.version, os.environ.get('GITHUB_REPOSITORY', ''))
-    binding = json.loads((args.routes / 'packaging.json').read_text())
-    if (binding['source_sha'], binding['tag'], binding['fixture']) != (
-        args.source_sha, f'v{args.version}-npm', False,
-    ):
-        raise ValueError('packaging identity mismatch')
-    with tempfile.TemporaryDirectory(prefix='.publish-package-', dir=args.routes.parent) as directory:
-        repo = Path(directory)
-        git(repo, 'init', '--bare', '-q')
-        git(repo, 'fetch', str((args.routes / 'preview-npm.bundle').resolve()),
-            f'refs/tags/{binding["tag"]}:refs/tags/{binding["tag"]}')
-        if git(repo, 'rev-parse', f'refs/tags/{binding["tag"]}') != binding['commit']:
-            raise ValueError('packaging commit mismatch')
-        git(repo, '-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential',
-            'push', 'https://github.com/GSA-TTS/agentic-coding-quickstart.git',
-            f'refs/tags/{binding["tag"]}:refs/tags/{binding["tag"]}')
+    assets = [str(path) for path in sorted(args.dist.iterdir())]
+    assets += [str(args.routes / name) for name in (
+        'acq-python.rb', 'route-manifest.json', 'preview-npm-install.cjs')]
+    subprocess.run([executable('gh'), 'release', 'create', f'v{args.version}', *assets,
+                    '--repo', 'GSA-TTS/agentic-coding-quickstart', '--target', args.source_sha,
+                    '--prerelease', '--latest=false', '--title', f'Python preview {args.version}',
+                    '--notes', ('Explicit opt-in preview. Install the verified frozen tarball '
+                                'with preview-npm-install.cjs into a new separate prefix. Bash is unchanged.')],
+                   check=True, timeout=120)
 
 
 def main() -> int:
+    from .preview_evaluation import arguments
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['publish'])
-    from .preview_evaluation import arguments
     arguments(parser)
     try:
         publish(parser.parse_args())
         return 0
-    except (ValueError, OSError, KeyError, TypeError, subprocess.CalledProcessError) as exc:
-        print(f'packaging publication refused: {exc}', file=__import__('sys').stderr)
+    except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        print(f'preview Release refused: {exc}', file=__import__('sys').stderr)
         return 1
 
 

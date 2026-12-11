@@ -30,6 +30,9 @@ def authorize(args) -> None:
     seal = json.loads(seal_path.read_text())
     if seal['preview_manifest_sha256'] != approved:
         raise ValueError('route artifacts not bound to frozen preview')
+    if seal.get('npm') != {**candidate['npm'],
+                           'sha256': candidate['assets'][candidate['npm']['tarball']]}:
+        raise ValueError('npm route is not bound to the frozen tarball')
     files = {p.relative_to(args.routes).as_posix(): p for p in args.routes.rglob('*') if p.is_file()}
     if set(files) != set(seal['assets']) | {'route-manifest.json'}:
         raise ValueError('route file enumeration mismatch')

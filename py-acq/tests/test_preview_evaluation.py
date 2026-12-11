@@ -23,13 +23,19 @@ def result_args(tmp_path, monkeypatch):
     dist.mkdir()
     routes.mkdir()
     (dist / 'payload').write_text('frozen')
+    npm = {'name': packaging.PACKAGE, 'version': '5.0.0-rc.1',
+           'tarball': packaging.tarball_name('5.0.0-rc.1')}
+    (dist / npm['tarball']).write_text('synthetic tarball, not native evidence')
+    npm_sha = evaluation.digest(dist / npm['tarball'])
     (dist / evaluation.MANIFEST).write_text(json.dumps({
         'schema': 1, 'fixture': False, 'source_sha': 'a' * 40, 'version': '5.0.0-rc.1',
-        'builder_revision': 'a' * 40, 'assets': {'payload': evaluation.digest(dist / 'payload')}}))
+        'builder_revision': 'a' * 40, 'npm': npm,
+        'assets': {'payload': evaluation.digest(dist / 'payload'), npm['tarball']: npm_sha}}))
     md = evaluation.digest(dist / evaluation.MANIFEST)
     (routes / 'payload').write_text('route')
     (routes / 'route-manifest.json').write_text(json.dumps({
-        'preview_manifest_sha256': md, 'assets': {'payload': evaluation.digest(routes / 'payload')}}))
+        'preview_manifest_sha256': md, 'npm': {**npm, 'sha256': npm_sha},
+        'assets': {'payload': evaluation.digest(routes / 'payload')}}))
     args = SimpleNamespace(dist=dist, routes=routes, version='5.0.0-rc.1', source_sha='a' * 40,
                            manifest_sha256=md, frozen_run='100', signing_policy='attestation-only',
                            result=tmp_path / 'result.json', evidence=tmp_path / 'evidence.json',
@@ -130,7 +136,7 @@ def test_packaging_refuses_missing_result_before_collision_or_write(result_args,
     import scripts.preview_collisions as collisions
     monkeypatch.setattr(gate, 'authorize', lambda *a: pytest.fail('must not authorize'))
     monkeypatch.setattr(collisions, 'check', lambda *a: pytest.fail('must refuse before collision'))
-    monkeypatch.setattr(packaging, 'git', lambda *a, **kw: pytest.fail('must not write'))
+    monkeypatch.setattr(packaging.subprocess, 'run', lambda *a, **kw: pytest.fail('must not write'))
     result_args.result.unlink()
     with pytest.raises((ValueError, OSError)):
         packaging.publish(result_args)
@@ -162,14 +168,13 @@ def test_packaging_uses_verified_result_not_authorize(result_args, monkeypatch):
     checked = []
     monkeypatch.setattr(evaluation, 'verify_result', lambda args: checked.append(args))
     monkeypatch.setattr(collisions, 'check', lambda *a: None)
-    (result_args.routes / 'packaging.json').write_text(json.dumps({
-        'source_sha': result_args.source_sha, 'tag': 'v5.0.0-rc.1-npm', 'fixture': False,
-        'commit': 'c' * 40}))
     calls = []
-    monkeypatch.setattr(packaging, 'git', lambda *a, **kw: calls.append(a) or 'c' * 40)
+    monkeypatch.setattr(packaging, 'executable', lambda name: name)
+    monkeypatch.setattr(packaging.subprocess, 'run', lambda *a, **kw: calls.append(a))
     packaging.publish(result_args)
     assert checked == [result_args]
-    assert any('push' in call for call in calls)
+    assert calls[0][0][1:3] == ['release', 'create']
+    assert '--latest=false' in calls[0][0]
 
 
 def assert_separation(workflow):
@@ -191,8 +196,14 @@ def assert_separation(workflow):
     assert 'scripts.preview_evaluation verify' in text
     assert 'needs.evaluate.outputs.result_sha256' in text
     assert 'needs.evaluate.outputs.artifact_id' in text
-    assert 'secrets.PREVIEW_PACKAGING_TOKEN' in text
+    assert 'PREVIEW_PACKAGING_TOKEN' not in json.dumps(workflow)
     assert 'secrets.PREVIEW_TAP_TOKEN' in text
+    steps = publish['steps']
+    preflight = next(i for i, step in enumerate(steps) if 'preview_tap import preflight' in step.get('run', ''))
+    release = next(i for i, step in enumerate(steps) if 'scripts.preview_packaging publish' in step.get('run', ''))
+    tap = next(i for i, step in enumerate(steps) if 'scripts.preview_tap frozen' in step.get('run', ''))
+    assert preflight < release < tap
+    assert steps[preflight]['env']['GH_TOKEN'] == '${{ secrets.PREVIEW_TAP_TOKEN }}'
     # Check the write-credential helper too, not just the shell command's spelling.
     import ast
     tree = ast.parse((ROOT / 'scripts/preview_packaging.py').read_text())

@@ -246,7 +246,8 @@ publication guard is infeasible with E on main; an independent approvals ref is
 not chosen because it adds custody/protection and changes the required topology.
 Arbitrary independent builder revisions and rebuilding at publication are rejected.
 Unequal frozen builder/source identities require complete local Git history for
-verification; offline npm routes carry a sealed provenance bundle for that case.
+publisher verification; npm authenticates the entire frozen tarball before execution
+rather than carrying a Git provenance bundle.
 Older manifests without `builder_revision` are rejected, not migrated; they
 exist only as unpublished fixtures so far.
 This design keeps administrator privileges out of ordinary builds and leaves stable Bash
@@ -255,7 +256,7 @@ publication blockers, even when local fixture tests pass.
 
 ## Implementation, activation and rollback
 
-**Phase 1 implementation: in progress on this PR.** The workflow already separates
+**Phase 1 implementation: offline implementation and tests on this PR.** The workflow separates
 read-only `evaluate` from protected `publish`; `scripts/preview_evaluation.py`
 binds source/version, manifest/routes/evidence/ledger/signing-policy hashes, frozen
 run and evaluator repository/revision/run/attempt, then verifies same-run Actions
@@ -267,9 +268,19 @@ of the unchanged frozen-builder ledger-only guard. The evaluator result binds th
 pins and the original builder. Local real-Git tests exercise authorization of the
 unchanged candidate after E/L/D, negative history/type/digest/delta cases and guard
 mutations; native qualification is explicitly synthetic in that regression.
-The existing packaging Git route still needs replacement with frozen tarballs and
-pre-install verification. No tarball implementation, live Actions publication,
-native acceptance, independent verifier custody or administrator activation is claimed.
+The npm tarball is generated once during freeze, before route sealing, with its
+identity/hash in the outer manifest and route seal and the existing attestation
+subjects. Its embedded payload-only manifest avoids recursive hashing. Git packaging
+commits/tags/bundles and the packaging credential are removed. The guard verifies
+independently approved manifest bytes, tarball digest and package identity before
+npm can run lifecycle scripts, requires a new separate prefix and records ownership.
+Default verification requires GitHub attestations; explicit offline digest-only
+mode warns and records its weaker assurance, never silently falls back. Release
+publication verifies the read-only handoff and refuses existing identities before
+writes; tap inspection checks formula identity/current SHA before Release creation.
+Offline refusal and mutation tests and a tiny real-npm lifecycle fixture cover these
+boundaries. No live Actions publication, native acceptance, independent verifier/root
+custody or administrator activation is claimed.
 
 **Required regression before activation:** use real local Git trees and the publisher
 path to freeze C once, record E then L, and publish the ORIGINAL candidate from D

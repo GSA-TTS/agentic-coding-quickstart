@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 
@@ -14,7 +15,8 @@ def github_absent(endpoint: str) -> None:
                             check=False, timeout=60)
     if result.returncode == 0:
         raise ValueError('preview tag/release already exists')
-    if 'HTTP/2.0 404' not in result.stdout and 'HTTP/1.1 404' not in result.stdout:
+    statuses = re.findall(r'^HTTP/\S+ (\d{3})\b', result.stdout, re.MULTILINE)
+    if statuses != ['404']:
         raise ValueError('cannot establish absence of preview tag/release')
 
 
@@ -24,7 +26,6 @@ def check(version: str, repo: str) -> None:
         raise ValueError('publisher repository identity mismatch')
     github_absent(f'repos/{repo}/git/ref/tags/v{version}')
     github_absent(f'repos/{repo}/releases/tags/v{version}')
-    github_absent(f'repos/{repo}/git/ref/tags/v{version}-npm')
 
 
 def main() -> int:
@@ -32,7 +33,7 @@ def main() -> int:
     try:
         check(sys.argv[1], os.environ.get('GITHUB_REPOSITORY', ''))
         return 0
-    except (ValueError, OSError, IndexError) as exc:
+    except (ValueError, OSError, IndexError, subprocess.SubprocessError) as exc:
         print(f'preview collision preflight: {exc}', file=sys.stderr)
         return 1
 

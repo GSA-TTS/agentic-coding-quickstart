@@ -67,6 +67,7 @@ def test_freeze_qualify_merge_then_authorize_source(history, tmp_path, monkeypat
     assert candidate['source_sha'] == candidate['builder_revision'] == source
     assert candidate['ledger_only_delta'] is False
     (dist / publisher.MANIFEST).unlink()
+    (dist / candidate['npm']['tarball']).unlink()  # Explicit new synthetic fixture freeze.
     publisher.freeze(dist, '5.0.0-rc.0', source, True)
     candidate = publisher.verify(dist, '5.0.0-rc.0', source, True)
     assert candidate['builder_revision'] == dispatch
@@ -167,29 +168,6 @@ def test_workflow_plain_git_matches_python(history, tmp_path, monkeypatch, extra
             publisher.source_guard(source, 'refs/heads/main')
     else:
         publisher.source_guard(source, 'refs/heads/main')
-
-
-@pytest.mark.parametrize('extra', [False, True, 'submodule'])
-def test_offline_npm_validates_real_bundle(history, tmp_path, extra):
-    from scripts.preview_routes import provenance_bundle
-    repo, git, source = history
-    if extra == 'submodule':
-        git('update-index', '--add', '--cacheinfo', f'160000,{source},vendor')
-        git('config', 'diff.ignoreSubmodules', 'all')
-    elif extra:
-        (repo / 'extra').write_text('must reject')
-        git('add', 'extra')
-    dispatch = ledger_commit(history)
-    package = tmp_path / 'package'
-    package.mkdir()
-    provenance_bundle(repo, package / 'provenance.bundle', dispatch)
-    manifest = {'source_sha': source, 'builder_revision': dispatch,
-                'harness_revision': source, 'ledger_only_delta': True}
-    script = ROOT / 'scripts/preview-npm/provenance.cjs'
-    result = subprocess.run(['node', '-e',
-        'require(process.argv[1])(JSON.parse(process.argv[2]), process.argv[3])',
-        str(script), json.dumps(manifest), str(package)], capture_output=True, text=True)
-    assert (result.returncode == 0) is (not extra), result.stderr
 
 
 @pytest.mark.parametrize('mutation', ['missing_builder', 'wrong_builder', 'missing_delta', 'wrong_delta'])

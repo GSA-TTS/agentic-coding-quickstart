@@ -325,19 +325,20 @@ jobs:
           python3 -m scripts.preview_evaluation verify frozen/dist --source-sha "$SOURCE" --version "$VERSION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence evaluated/preview-evidence.json --ledger evaluated/current-ledger.json --frozen-run "$RUN" --signing-policy "$POLICY" --result evaluated/evaluation/result.json --result-sha256 "$RESULT_SHA256" --artifact-id "$ARTIFACT_ID"
       - name: Preflight all administrator write credentials
         env:
-          PACKAGING: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
           TAP: ${{ secrets.PREVIEW_TAP_TOKEN }}
+          GH_TOKEN: ${{ secrets.PREVIEW_TAP_TOKEN }}
         run: |
-          test -n "$PACKAGING"
           test -n "$TAP"
+          python3 -c 'from pathlib import Path; from scripts.preview_tap import preflight; preflight(Path("frozen/routes/acq-python.rb"))'
+        # Tap read preflight must precede Release writes too.
       - name: Refuse GitHub identity collisions before writes
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: python3 -m scripts.preview_collisions "$VERSION"
-      - name: Publish dedicated npm packaging tag
+      - name: Create GitHub prerelease from frozen assets without changing latest
         env:
-          GH_TOKEN: ${{ secrets.PREVIEW_PACKAGING_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           SOURCE: ${{ inputs.source_sha }}
           VERSION: ${{ inputs.version }}
           MANIFEST: ${{ inputs.manifest_sha256 }}
@@ -352,13 +353,6 @@ jobs:
         run: |
           test -n "$GH_TOKEN"
           python3 -m scripts.preview_packaging publish frozen/dist --source-sha "$SOURCE" --version "$VERSION" --manifest-sha256 "$MANIFEST" --routes frozen/routes --evidence evaluated/preview-evidence.json --ledger evaluated/current-ledger.json --frozen-run "$RUN" --signing-policy "$POLICY" --result evaluated/evaluation/result.json --result-sha256 "$RESULT_SHA256" --artifact-id "$ARTIFACT_ID"
-      - name: Create GitHub prerelease without changing latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
-          SOURCE: ${{ inputs.source_sha }}
-        run: |
-          gh release create "v$VERSION" frozen/dist/* frozen/routes/acq-python.rb frozen/routes/route-manifest.json frozen/routes/packaging.json frozen/routes/preview-npm.bundle frozen/routes/preview-npm-install.cjs --target "$SOURCE" --prerelease --latest=false --title "Python preview $VERSION" --notes "Explicit opt-in Python preview. Bash stable routes remain unchanged. Use preview-npm-install.cjs with a new separate prefix and the full commit in packaging.json."
       - name: Activate separate Homebrew formula
         env:
           GH_TOKEN: ${{ secrets.PREVIEW_TAP_TOKEN }}

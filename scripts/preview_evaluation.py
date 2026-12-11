@@ -120,6 +120,14 @@ def verify_result(args) -> dict:
     seal = json.loads((args.routes / 'route-manifest.json').read_text())
     if seal['preview_manifest_sha256'] != data['manifest_sha256']:
         raise ValueError('evaluation routes manifest binding mismatch')
+    from .preview_packaging import PACKAGE, tarball_name
+    if manifest.get('npm') != {'name': PACKAGE, 'version': args.version,
+                               'tarball': tarball_name(args.version)}:
+        raise ValueError('evaluation frozen npm identity mismatch')
+    if seal.get('npm') != {
+        **manifest['npm'], 'sha256': manifest['assets'][manifest['npm']['tarball']],
+    }:
+        raise ValueError('evaluation npm route binding mismatch')
     integrity(args.dist, manifest, MANIFEST)
     integrity(args.routes, seal, 'route-manifest.json')
     return data

@@ -13,27 +13,28 @@ The workflow is manual-only and defaults to **no publication**. Stable Bash's
 workflow, root npm package, Homebrew formula and installer defaults are unchanged.
 Merging this implementation does not enable publication.
 
-**Phase 1 implementation: in progress on this PR.** ADR-0075 selects frozen
+**Phase 1 implementation: offline implementation and tests on this PR.** ADR-0075 selects frozen
 Release archives and a conventional npm `.tgz`, not a Git packaging commit/tag.
 The evaluation/publication job split and pinned-file evidence retrieval/dispatch
-guards are implemented. Tarball generation and pre-install verification still need
-replacement; do not activate the remaining Git packaging route as Phase 1.
-This guide distinguishes the implemented evidence boundary from the target npm
-contract, not completed activation.
+guards, once-frozen tarball generation, pre-install verification and Release/tap
+refusal paths are implemented. This is not live publication, native acceptance,
+independent verifier/root custody or administrator activation.
 
 ## Freeze and inspect
 
 Dispatch `Python preview` from `main` with the full current main tip SHA and
 `5.0.0-rc.N` (`N > 0`). Leave `publish=false`. The reusable builder embeds this
 identity, checks installed runtime identity, and constructs the offline asset
-set. Phase 1 will generate `preview-manifest.json`, route artifacts and a
+set. Phase 1 generates `preview-manifest.json`, route artifacts and a
 conventional npm `.tgz` once before sealing; it attests manifest/payload without publishing
 a tag, release or tap update. Ordinary builder runs retain their fixture identity.
 
 Download `frozen-preview` and inspect `dist/preview-manifest.json`,
 `routes/route-manifest.json` and the sealed npm tarball. Test those exact bytes
-without remote ref creation. Current Git bundle/packaging metadata will be
-replaced; there will be no dedicated package repository or npm packaging tag.
+without remote ref creation. There is no dedicated package repository, Git bundle
+or npm packaging tag. The tarball embeds a payload-only manifest before its own
+hash is added to the outer frozen manifest, avoiding a recursive hash dependency.
+The outer `npm` identity and tarball SHA-256 are also bound into the route manifest.
 
 Freeze/test source **C**, commit reviewed version-specific evidence as **E**, then
 merge reviewed ledger entries as **L**; dispatch publication from **D** on protected
@@ -69,9 +70,10 @@ which case applies. The publication-only evidence exception never applies here.
 Harness revision remains C because its code is unchanged. The manifest is not
 rewritten when later publication advances to D. Verification does not need a
 dispatch environment, but unequal revisions require complete local Git history.
-Route generation, packaging and installed-candidate verification use that binding;
-npm's offline installer verifies unequal identities using a local provenance Git
-bundle sealed into the approved route artifacts, never a network fetch.
+Route generation and installed-candidate verification use that binding. npm's
+pre-install guard authenticates the outer manifest and complete tarball before
+lifecycle execution; the payload installer performs identity/hash checks as defense
+in depth, not independent Git-history or supplier verification.
 Older manifests without `builder_revision` are rejected. These have only been
 unpublished fixtures so far, so no published-manifest migration is needed.
 
@@ -82,18 +84,34 @@ completeness. The publisher verifies GitHub attestations before writing.
 ## npm tarball installation and back-out
 
 There is **no npm registry publication, dist-tag or npm publishing credential**.
-Phase 1 will install a verified local `.tgz`, not an npm Git-SHA URL. Verify the
+Phase 1 installs a verified local `.tgz`, not an npm Git-SHA URL. Verify the
 guard itself against independently trusted metadata before running it. The guard
-must verify approved tarball hash, manifest binding and attestation/workflow/source
-policy **before npm executes lifecycle scripts**, then require a **new separate
-npm prefix**. Missing tools/evidence fail closed. The current guard's Git-SHA
-interface is not the tarball interface; do not use it as a Phase 1 command yet.
+verifies the independently approved outer manifest digest, tarball hash and package
+name/version/private/preview-command identity without invoking npm. It creates a
+**new separate npm prefix**, copies the verified bytes there, then verifies the
+manifest and tarball with `gh attestation verify` against this repository's preview
+workflow, main source ref and hosted-runner policy. Missing gh or failed verification
+refuses installation. Lifecycle scripts are enabled only after these checks.
+
+```sh
+node preview-npm-install.cjs NEW_PREFIX acq-python-preview-5.0.0-rc.N.tgz \
+  preview-manifest.json INDEPENDENTLY_APPROVED_MANIFEST_SHA256
+```
+
+An explicit `--digest-only` option supports offline inspection/installation with an
+independently trusted manifest digest. It prints an **OFFLINE DIGEST-ONLY** warning
+and records that weaker mode; it does not establish supplier provenance or native
+acceptance. It is not an automatic fallback when gh fails. Independently verify
+the guard itself; the neighboring Release asset is not its own trust anchor.
 
 The guard refuses existing directories before invoking npm, so it cannot replace
 the stable same-name package. Never use bare npm install in the stable prefix.
 The package installs only preview commands from bundled offline assets; installation
 does not fetch runtimes or validators. Phase 1 removes packaging Git transport;
-any sealed source-provenance bundle remains distinct. The managed runtime contains source and notices.
+no source-provenance Git bundle is generated. The managed runtime contains source and notices.
+The prefix retains `.acq-preview-owner.json`, the verified tarball and manifest for
+inspection/back-out, including failed installations. npm runs offline with no audit
+or funding requests and never touches a registry dist-tag or the stable prefix.
 
 For an upgrade, install the new recorded verified tarball into another new prefix,
 verify `acq-python version --json`, then explicitly select that prefix's command.
@@ -190,9 +208,10 @@ checks the frozen assets' hashes/enumeration. The digest alone is not a signatur
 the trusted workflow job output and Actions artifact provenance establish origin.
 Publication never reruns authorization or qualification with write credentials.
 After these integrity checks and credential preflight, the workflow
-will refuse existing RC tags/releases/assets, create a GitHub prerelease with
+refuses existing RC tags/releases/assets, creates a GitHub prerelease with
 `latest=false`, upload frozen Release assets without overwrite, then update only
-`acq-python`. The current packaging-tag write still needs removal.
+`acq-python`. Tap identity/current-SHA inspection also runs before Release writes;
+the Contents API uses that existing SHA as an optimistic update guard.
 
 Before activation, the required real-local-Git publisher regression must freeze C
 once, record E/L, and publish the original candidate from D without rebuilding,
@@ -202,7 +221,10 @@ wrong type/mode and extra C..D paths; frozen-builder checks must still refuse
 evidence additions. Also test tampered tarball/guard, wrong workflow/source,
 missing verifier, occupied prefix and partial release/tap writes. The local real-Git
 evidence/dispatch authorization regression and its negative/mutation cases pass with
-synthetic native qualification; native acceptance and actual attestations remain unverified.
+synthetic native qualification. Offline refusal tests and guard mutations cover
+remote ambiguity, write ordering, package identity, digest, prefix and attestation
+checks; a tiny real-npm fixture exercises lifecycle execution after verification.
+Native acceptance and actual attestations remain unverified.
 
 ## Partial failure and deferred activation
 

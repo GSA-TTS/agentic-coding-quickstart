@@ -16,6 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from .preview_packaging import freeze_tarball, tarball_name
 from .preview_provenance import (
     approval_tuple,
     ledger_delta,
@@ -122,6 +123,10 @@ def freeze(dist: Path, version: str, source: str, fixture: bool) -> None:
     manifest = {'schema': 1, 'fixture': fixture, 'version': version, 'source_sha': source,
                 'builder_revision': builder, 'ledger_only_delta': delta,
                 'assets': assets, 'runtimes': provenance['runtimes'], **revisions()}
+    name = freeze_tarball(dist, manifest)
+    manifest['assets'][name] = digest(dist / name)
+    manifest['npm'] = {'name': '@gsa-tts/agentic-coding-quickstart', 'version': version,
+                       'tarball': name}
     with (dist / MANIFEST).open('x', encoding='utf-8') as stream:
         json.dump(manifest, stream, indent=2, sort_keys=True)
         stream.write('\n')
@@ -139,7 +144,10 @@ def verify(dist: Path, version: str, source: str, fixture: bool, expected: str =
     ):
         raise ValueError('frozen manifest identity mismatch')
     manifest_binding(data, source, git)
-    expected_names = asset_names() | {'SHA256SUMS'}
+    expected_names = asset_names() | {'SHA256SUMS', tarball_name(version)}
+    if data.get('npm') != {'name': '@gsa-tts/agentic-coding-quickstart', 'version': version,
+                           'tarball': tarball_name(version)}:
+        raise ValueError('frozen npm identity mismatch')
     if set(data['assets']) != expected_names or {p.name for p in dist.iterdir()} != expected_names | {MANIFEST}:
         raise ValueError('frozen assets are incomplete or contain unexpected files')
     for name, sha in data['assets'].items():

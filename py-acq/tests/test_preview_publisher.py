@@ -136,14 +136,16 @@ def test_routes_generate_separate_formula_and_nondefault_npm_package(tmp_path):
     result = cli('routes', dist, output, '--version', '5.0.0-rc.0',
                  '--source-sha', 'a' * 40, '--fixture')
     assert result.returncode == 0, result.stderr
-    package = json.loads((output / 'npm/package.json').read_text())
+    import tarfile
+    with tarfile.open(dist / manifest_tarball(dist)) as packed:
+        package = json.load(packed.extractfile('package/package.json'))
     assert package['name'] == '@gsa-tts/agentic-coding-quickstart'
     assert package['private'] is True
     assert 'publishConfig' not in package
     assert package['version'] == '5.0.0-rc.0'
     assert package['bin'] == {'acq-python': 'launch.cjs'}
     assert 'dependencies' not in package
-    assert set(p.name for p in (output / 'npm/assets').iterdir()) == set(p.name for p in dist.iterdir())
+    assert json.loads((output / 'route-manifest.json').read_text())['npm']['tarball'] == manifest_tarball(dist)
     formula = (output / 'acq-python.rb').read_text()
     assert 'class AcqPython < Formula' in formula
     assert 'bin.install_symlink libexec/"acq-python"' in formula
@@ -179,37 +181,36 @@ def test_workflow_only_manual_and_frozen_publish_has_explicit_protected_gate():
     assert publish['environment'] == 'python-preview-publish'
     assert "inputs.publish == true" in publish['if']
     assert "vars.ENABLE_PYTHON_PREVIEW_PUBLISH == 'true'" in publish['if']
-    assert '--prerelease --latest=false' in text
+    assert '--prerelease' in (ROOT / 'scripts/preview_packaging.py').read_text()
     assert '--clobber' not in text
     assert 'npm publish' not in text
     assert 'PREVIEW_NPM_TOKEN' not in text
     assert 'publish-gate' in text
     assert text.index('publish-gate') < text.index('scripts.preview_packaging publish')
+    assert 'PREVIEW_PACKAGING_TOKEN' not in text
+    assert 'Publish dedicated npm packaging tag' not in text
     assert 'inputs.frozen_run' in text
     assert 'PREVIEW_AUTHORIZED_MANIFEST_SHA256' in text
 
 
-def test_packaging_bundle_installs_exact_preview_root_without_main_changes(tmp_path):
+def manifest_tarball(dist):
+    return json.loads((dist / 'preview-manifest.json').read_text())['npm']['tarball']
+
+
+def test_frozen_tarball_contains_exact_preview_root_without_main_changes(tmp_path):
     dist = fixture_dist(tmp_path)
     assert cli('freeze', dist, '--version', '5.0.0-rc.0', '--source-sha', 'a' * 40,
                '--fixture').returncode == 0
     routes = tmp_path / 'routes'
     assert cli('routes', dist, routes, '--version', '5.0.0-rc.0', '--source-sha', 'a' * 40,
                '--fixture').returncode == 0
-    binding = json.loads((routes / 'packaging.json').read_text())
-    assert binding['source_sha'] == 'a' * 40
-    assert binding['tag'] == 'v5.0.0-rc.0-npm'
-    clone = tmp_path / 'clone'
-    subprocess.run(['git', 'clone', str(routes / 'preview-npm.bundle'), str(clone)], check=True)
-    assert subprocess.check_output(['git', '-C', str(clone), 'rev-parse', 'HEAD'], text=True).strip() == binding['commit']
-    assert json.loads((clone / 'package.json').read_text())['bin'] == {'acq-python': 'launch.cjs'}
-    assert 'acq' not in json.loads((clone / 'package.json').read_text())['bin']
-    result = subprocess.run(['npm', 'pack', '--ignore-scripts', '--json'], cwd=clone,
-                            capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    files = {f['path'] for f in json.loads(result.stdout)[0]['files']}
-    assert 'assets/preview-manifest.json' in files
-    assert 'launch.cjs' in files
+    import tarfile
+    with tarfile.open(dist / manifest_tarball(dist)) as packed:
+        package = json.load(packed.extractfile('package/package.json'))
+        assert package['bin'] == {'acq-python': 'launch.cjs'}
+        assert 'package/assets/preview-manifest.json' in packed.getnames()
+    assert not (routes / 'packaging.json').exists()
+    assert not (routes / 'preview-npm.bundle').exists()
     assert json.loads((ROOT / 'package.json').read_text())['bin'] == {'acq': 'acq'}
 
 
@@ -222,26 +223,6 @@ def test_npm_guard_refuses_existing_stable_prefix_before_invoking_npm(tmp_path):
     assert result.returncode != 0
     assert (prefix / 'acq').read_text() == 'stable unchanged'
     assert {p.name for p in prefix.iterdir()} == {'acq'}
-
-
-def test_npm_guard_copies_git_preparation_package_instead_of_linking_cache(tmp_path):
-    tools = tmp_path / 'tools'
-    tools.mkdir()
-    npm = tools / 'npm'
-    npm.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-    npm.chmod(0o755)
-    prefix = tmp_path / 'preview'
-    sha = 'a' * 40
-    result = subprocess.run([
-        shutil.which('node'), str(ROOT / 'scripts/preview-npm-install.cjs'), str(prefix), sha,
-    ], env={'PATH': str(tools)}, capture_output=True, text=True)
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == [
-        'install', '--global', '--ignore-scripts=false', '--prefix', str(prefix),
-        '--install-links=true',
-        f'git+https://github.com/GSA-TTS/agentic-coding-quickstart.git#{sha}',
-    ]
-    assert prefix.is_dir()
 
 
 def test_workflow_embedded_python_compiles_and_explicit_version_reaches_builder():
@@ -425,7 +406,7 @@ def test_candidate_symlink_mutation_rejected_before_execution(tmp_path):
         installed_matches(archive, root)
 
 
-def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
+def test_npm_tarball_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     from test_install import _make_release
     release = _make_release(tmp_path / 'build')
     import tarfile
@@ -453,9 +434,6 @@ def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     routes = tmp_path / 'routes'
     assert cli('routes', release, routes, '--version', '5.0.0-rc.0', '--source-sha', 'a' * 40,
                '--fixture').returncode == 0
-    repo = tmp_path / 'package-repo'
-    subprocess.run(['git', 'clone', str(routes / 'preview-npm.bundle'), str(repo)], check=True)
-    sha = json.loads((routes / 'packaging.json').read_text())['commit']
     stable = tmp_path / 'stable'
     stable.mkdir()
     (stable / 'acq').write_text('Bash preserved')
@@ -467,12 +445,12 @@ def test_npm_git_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
     without_sh.mkdir()
     for name in ('node', 'npm'):
         (without_sh / name).symlink_to(tools[name])
-    failed = npm_install(tmp_path / 'without-sh', f'file:{repo}',
+    failed = npm_install(tmp_path / 'without-sh', str(release / manifest_tarball(release)),
                          {**env, 'PATH': str(without_sh)})
     assert failed.returncode != 0
     assert 'spawn sh ENOENT' in failed.stderr
     for prefix in (tmp_path / 'preview-one', tmp_path / 'preview-two'):
-        result = npm_install(prefix, f'git+file://{repo}#{sha}', env)
+        result = npm_install(prefix, str(release / manifest_tarball(release)), env)
         assert result.returncode == 0, result.stderr + npm_debug_tail(tmp_path, prefix, env)
         package_dir = prefix / 'lib/node_modules/@gsa-tts/agentic-coding-quickstart'
         assert package_dir.is_dir()
