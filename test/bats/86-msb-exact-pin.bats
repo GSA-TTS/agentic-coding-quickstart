@@ -191,18 +191,39 @@ SH
   refute_output --partial 'known-defective'
 }
 
-@test "msb exact pin: POSIX installer selector matches catalog policy" {
-  local body
-  body=$(sed -n '/^msb_version_supported() {/,/^}/p' "$REPO_ROOT/install.sh")
+_installer_selector_body() {
+  # Select the enclosing stable subshell first, not both identically named functions.
+  awk -v channel="$1" '
+    /^stable_bash_install\(\) \(/ { stable = 1 }
+    stable && /^\)$/ { stable = 0; preview = 1; next }
+    (channel == "stable" && stable) || (channel == "preview" && preview) { print }
+  ' "$REPO_ROOT/install.sh" | sed -n \
+    -e '/^msb_version_supported() {/,/^}/p' \
+    -e '/^msb_version_final() {/,/^}/p' \
+    -e '/^msb_version_blocked() {/,/^}/p' \
+    -e '/^version_ge() {/,/^}/p'
+}
+
+_assert_installer_selector() {
+  local body; body=$(_installer_selector_body "$1")
   [ -n "$body" ]
+  [ "$(printf '%s\n' "$body" | grep -c '^msb_version_supported() {')" -eq 1 ]
   for version in 0.7.7 0.8.4; do
-    run bash -c 'eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
+    run bash -c 'MSB_MIN_VERSION=0.6.9 MSB_BLOCKED_VERSION_MIN=0.7.0 MSB_BLOCKED_VERSION_MAX=0.7.2 MSB_PINNED_VERSION=0.8.4; eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
     assert_success
   done
   for version in 0.7.2 0.7.8 0.8.3 0.8.5 1.0.0 0.8.4-rc1; do
-    run bash -c 'eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
+    run bash -c 'MSB_MIN_VERSION=0.6.9 MSB_BLOCKED_VERSION_MIN=0.7.0 MSB_BLOCKED_VERSION_MAX=0.7.2 MSB_PINNED_VERSION=0.8.4; eval "$1"; msb_version_supported "$2"' _ "$body" "$version"
     assert_failure
   done
+}
+
+@test "msb exact pin: stable POSIX installer selector matches catalog policy" {
+  _assert_installer_selector stable
+}
+
+@test "msb exact pin: preview POSIX installer selector matches catalog policy" {
+  _assert_installer_selector preview
 }
 
 @test "msb exact pin: direct Bash catalog call is refused" {
@@ -237,6 +258,43 @@ SH
     $MsbMinVersion="0.6.9"; $MsbBlockedVersionMin="0.7.0"; $MsbBlockedVersionMax="0.7.2"; $MsbPinnedVersion="0.8.4"
     if (-not (Test-MsbVersion "0.8.4") -or (Test-MsbVersion "0.8.5")) { exit 1 }'
   assert_success
+}
+
+@test "installer pin: successful WinGet install must supply exactly the pinned version" {
+  command -v pwsh >/dev/null 2>&1 || skip 'PowerShell unavailable; WinGet post-install execution unverified'
+  run env ACQ_TEST_INSTALLER_PATH="$REPO_ROOT/install.ps1" pwsh -NoProfile -Command '
+    $text = Get-Content -Raw -LiteralPath $env:ACQ_TEST_INSTALLER_PATH
+    $stable = $text.Substring(0, $text.IndexOf("if (`$Channel -cne"))
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($stable, [ref]$null, [ref]$null)
+    foreach ($f in $ast.FindAll({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst]}, $true)) {
+      Invoke-Expression $f.Extent.Text
+    }
+    $MsbMinVersion="0.6.9"; $MsbBlockedVersionMin="0.7.0"; $MsbBlockedVersionMax="0.7.2"; $MsbPinnedVersion="0.8.4"
+    $MsbPackageId="fixture.msb"; $DryRun=$false; $NoMsb=$false
+    function Get-Command { if ($script:installed) { [pscustomobject]@{ Source="fixture-msb" } } }
+    function Get-MsbVersion { $script:found }
+    function Confirm-Action { return $true }
+    function Install-WinGetPackage { $script:installed=$true; $script:installs++ }
+    foreach ($version in "0.7.7", "0.8.4") {
+      $script:found=$version; $script:installed=$false; $script:installs=0
+      $failure=$null
+      try { Ensure-Msb } catch { $failure=$_.Exception.Message }
+      if ($script:installs -ne 1) { throw "WinGet installation was not attempted exactly once" }
+      if ($version -eq "0.7.7") {
+        if (-not $failure -or $failure -notlike "*active msb is 0.7.7*requires exact msb 0.8.4*") {
+          throw "WinGet supplied 0.7.7 but exact-version failure was missing: $failure"
+        }
+        Write-Output $failure
+      } elseif ($failure) { throw $failure }
+    }
+    # Admission of an existing older binary remains intentional and never installs.
+    $script:found="0.7.7"; $script:installed=$true; $script:installs=0
+    Ensure-Msb
+    if ($script:installs -ne 0) { throw "Existing admitted msb triggered installation" }
+    exit 0'
+  assert_success
+  assert_output --partial 'active msb is 0.7.7'
+  assert_output --partial 'requires exact msb 0.8.4'
 }
 
 @test "msb exact pin: verifier admits blocked forward without invoking its catalog" {
