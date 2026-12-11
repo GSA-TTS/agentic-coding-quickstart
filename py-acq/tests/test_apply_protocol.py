@@ -169,24 +169,27 @@ def test_a_run_resume_promotes_what_it_delivered_after_readiness(monkeypatch, tm
     assert _status() == "applied"
 
 
-@pytest.mark.parametrize("verb", ["start", "run"])
+@pytest.mark.parametrize("verb", ["start", "run", "typed-run"])
 def test_legacy_dotted_name_resumes_with_a_global_credential(monkeypatch, tmp_path, capsys, verb):
     _env(monkeypatch, tmp_path)
+    name = "legacy_box" if verb == "typed-run" else "legacy.box"
     catalog = tmp_path / "msb-home" / ".microsandbox" / "catalog.json"
     catalog.parent.mkdir(parents=True, exist_ok=True)
-    catalog.write_text(json.dumps({"legacy.box": "stopped"}), encoding="utf-8")
-    state.record_write("msb", "legacy.box", workspace=str(tmp_path / "ws"), agent="shell")
-    path = msb.held_path("legacy.box")
+    catalog.write_text(json.dumps({name: "stopped"}), encoding="utf-8")
+    state.record_write("msb", name, workspace=str(tmp_path / "ws"), agent="shell")
+    path = msb.held_path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     binding = {"service": "usai", "host": "api.gsa.usai.gov", "scope": "global"}
-    path.write_text(json.dumps({"schema": 1, "sandbox": "legacy.box", "complete": True,
+    path.write_text(json.dumps({"schema": 1, "sandbox": name, "complete": True,
                                 "services": [], "bindings": {"USAI_API_KEY": binding}}), encoding="utf-8")
-    assert msb.held_read("legacy.box").instance is None
-    assert secretstore.resolve("usai", "legacy.box") is not None
-    rc, doc, _out, err = _acq(capsys, verb, "legacy.box", "--json")
+    assert msb.held_read(name).instance is None
+    assert secretstore.resolve("usai", name) is not None
+    argv = (["run", "shell", str(tmp_path / "ws"), "--name", name]
+            if verb == "typed-run" else [verb, name])
+    rc, doc, _out, err = _acq(capsys, *argv, "--json")
     assert rc == 0, (doc, err)
-    assert _status("legacy.box") == "applied"
-    assert _apply("legacy.box")["source"] == "global"
+    assert _status(name) == "applied"
+    assert _apply(name)["source"] == "global"
 
 
 def test_starting_an_already_running_sandbox_promotes_nothing(monkeypatch, tmp_path, capsys):

@@ -13,6 +13,9 @@ import json
 import pytest
 
 from acq_py import cli, state
+from fresh_fixture import fresh_fixture, qualified_session_fixture
+
+pytestmark = pytest.mark.provider_key
 
 
 def _env(monkeypatch, tmp_path, *, catalog=None):
@@ -37,6 +40,7 @@ def _env(monkeypatch, tmp_path, *, catalog=None):
         monkeypatch.delenv(name, raising=False)
     if catalog is not None:
         monkeypatch.setenv("ACQ_MSB_STUB_CATALOG", json.dumps(catalog))
+        qualified_session_fixture(monkeypatch)
 
 
 def _invoke(capsys, *argv):
@@ -125,11 +129,18 @@ def test_workspace_from_record_and_default(monkeypatch, tmp_path):
 
 def test_attach_reads_agent_from_record_and_propagates_status(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
-    state.record_write("msb", "box", agent="opencode", workspace="/w")
+    fresh_fixture(monkeypatch, tmp_path)
+    workspace = tmp_path / "workspace"
+    workspace.mkdir()
+    monkeypatch.delenv("ACQ_MSB_STUB_CATALOG")
+    rc, created = _invoke(capsys, "--backend", "msb", "--json", "create", "opencode",
+                          str(workspace), "--name", "box")
+    assert rc == 0, created
+    monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"box": "ok"}))
     monkeypatch.setenv("ACQ_MSB_STUB_EXEC_EXIT", "9")
 
     rc, doc = _invoke(capsys, "--backend", "msb", "--json", "attach", "box")
-    assert rc == 9
+    assert rc == 9, doc
     assert doc["command"] == "attach"
     assert doc["data"]["agent"] == "opencode"
     assert doc["data"]["exit_code"] == 9

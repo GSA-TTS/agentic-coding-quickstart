@@ -19,9 +19,9 @@ from __future__ import annotations
 
 import json
 import os
-import stat
 import shutil
 import socket
+import stat
 import subprocess
 from pathlib import Path
 
@@ -780,6 +780,21 @@ def _kit_agent_execs(seen):
     return [a for a in seen if a[0] == "exec" and a[1:3] == ["-u", "agent"] and "HOME=/home/agent" in a]
 
 
+def _session_spy(monkeypatch):
+    """Observe the owned foreground handoff without bypassing acknowledgment."""
+    from acq_py import fresh_launch
+
+    seen = []
+    original = fresh_launch.admit_legacy_locked
+
+    def admit(name, record, workspace, env, **kwargs):
+        seen.append(list(env))
+        return original(name, record, workspace, env, **kwargs)
+
+    monkeypatch.setattr(fresh_launch, "admit_legacy_locked", admit)
+    return seen
+
+
 @needs_unix_sockets
 def test_create_routes_the_agent_wires_the_bridge_and_sessions_get_the_socket(tmp_path, monkeypatch, capsys, roomy):
     ws = _env(monkeypatch, tmp_path)
@@ -803,9 +818,9 @@ def test_create_routes_the_agent_wires_the_bridge_and_sessions_get_the_socket(tm
     assert len(bridge_at) == 1 and bridge_at[0] > seen.index(execs[-1])
     assert _recorded("box") == GUEST_SOCK
     # Sessions get the guest socket, never the host's.
-    monkeypatch.setattr(msb, "_run_stream", lambda argv, **k: seen.append(list(argv)) or 0)
+    sessions = _session_spy(monkeypatch)
     assert cli.main(["--backend", "msb", "exec", "box", "--", "true"]) == 0
-    assert f"SSH_AUTH_SOCK={GUEST_SOCK}" in seen[-1] and f"SSH_AUTH_SOCK={agent}" not in seen[-1]
+    assert f"SSH_AUTH_SOCK={GUEST_SOCK}" in sessions[-1] and f"SSH_AUTH_SOCK={agent}" not in sessions[-1]
 
 
 def test_create_without_an_agent_has_no_route_bridge_or_session_socket(tmp_path, monkeypatch, capsys):
@@ -895,8 +910,7 @@ def test_a_start_with_an_agent_after_the_opt_out_reconnects(tmp_path, monkeypatc
 def test_run_re_attach_without_an_agent_disconnects_the_forward(tmp_path, monkeypatch, capsys, roomy):
     _created(tmp_path, monkeypatch, capsys)
     monkeypatch.delenv("SSH_AUTH_SOCK")
-    launched = []
-    monkeypatch.setattr(msb, "launch", lambda name, ws, agent, **k: launched.append(k.get("env")) or 0)
+    launched = _session_spy(monkeypatch)
     seen = _spy(monkeypatch)
     assert cli.main(["--backend", "msb", "run", "box"]) == 0
     assert _bridges(seen) == [] and not os.path.lexists(_link(tmp_path, "box"))
@@ -975,8 +989,7 @@ def test_start_of_a_running_sandbox_does_not_restart_from_the_record(tmp_path, m
 def test_run_re_attach_to_a_running_sandbox_re_drives_the_forward(tmp_path, monkeypatch, capsys, roomy):
     _created(tmp_path, monkeypatch, capsys)
     kit_msb.hc_clear("box", "ssh-auth-sock")  # e.g. created before forwarding was configured
-    launched = []
-    monkeypatch.setattr(msb, "launch", lambda name, ws, agent, **k: launched.append(k.get("env")) or 0)
+    launched = _session_spy(monkeypatch)
     seen = _spy(monkeypatch)
     assert cli.main(["--backend", "msb", "run", "box"]) == 0
     assert len(_bridges(seen)) == 1 and not any(a[0] == "start" for a in seen)

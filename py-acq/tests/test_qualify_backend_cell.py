@@ -532,7 +532,7 @@ def test_sbx_without_a_usai_key_in_its_table_is_blocked_before_create(tmp_path):
 
 @pytest.mark.skipif(os.name == "nt", reason="the stub shims are POSIX shell scripts")
 @pytest.mark.skipif(sys.version_info < (3, 11), reason="the oracle runs the CLI under python -P")
-@pytest.mark.parametrize("backend,version", [pytest.param("msb", "0.7.7", marks=_needs_free_tmp()), ("sbx", "0.51.0")])
+@pytest.mark.parametrize("backend,version", [pytest.param("msb", "0.8.4", marks=_needs_free_tmp()), ("sbx", "0.51.0")])
 def test_the_script_leaves_the_callers_acq_state_alone_and_a_stub_cannot_pass(tmp_path, backend, version):
     caller = tmp_path / "caller"
     dirs = {v: caller / v.lower() for v in ("HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_DATA_HOME",

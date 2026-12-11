@@ -83,3 +83,4 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0070](0070-msb-base-image-is-acq-owned.md) | msb's shell agent and the ro-mount canary use acq's base image | accepted |
 | [0053](0053-opt-in-python-prerelease-channel.md) | Use an isolated Python prerelease channel while Bash remains the default | approved |
 | [0076](0076-credential-revisions-and-applied-bindings.md) | Use opaque credential revisions and per-instance applied-binding records | proposed |
+| [0078](0078-fresh-only-terminal-preparation.md) | Fresh-only terminal preparation and MSB session admission | proposed |

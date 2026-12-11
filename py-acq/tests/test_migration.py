@@ -296,7 +296,8 @@ def test_attach_fails_closed_on_missing_mount(monkeypatch, tmp_path, capsys):
 
 def test_attach_ok_when_mount_present(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
-    _write_record("msb", "sec", _SEC_RECORD)
+    # Exercise the mount gate independently of OpenCode's fresh-profile gate.
+    _write_record("msb", "sec", {**_SEC_RECORD, "agent": "shell"})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "ok"}))
 
     rc, _doc = _invoke(capsys, "--backend", "msb", "attach", "sec", "--json")
@@ -305,7 +306,7 @@ def test_attach_ok_when_mount_present(monkeypatch, tmp_path, capsys):
 
 def test_attach_not_gated_without_record_requirement(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, catalog={"plain": "running"})
-    _write_record("msb", "plain", {"schema": 1, "name": "plain", "backend": "msb", "agent": "opencode", "workspace": "/w"})
+    _write_record("msb", "plain", {"schema": 1, "name": "plain", "backend": "msb", "agent": "shell", "workspace": "/w"})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"plain": "missing"}))
 
     # No ro_host_config -> the security gate does not apply (legacy path).
@@ -350,13 +351,17 @@ def test_recreate_refused_when_not_security_exception(monkeypatch, tmp_path, cap
 
 def test_recreate_preserves_host_record(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
+    from fresh_fixture import fresh_fixture
+
+    fresh_fixture(monkeypatch, tmp_path)
     _write_catalog(tmp_path, {"sec": "running"})  # on-disk catalog: remove+create persist
     # Recreate canonicalizes the recorded msb workspace with realpath, which on
     # Windows turns a POSIX "/w" into "<current drive>:\w". Record a workspace
     # that is already canonical on this host, so preserved means unchanged.
     (tmp_path / "w").mkdir()
     workspace = os.path.realpath(tmp_path / "w")
-    _write_record("msb", "sec", {**_SEC_RECORD, "workspace": workspace})
+    _write_record("msb", "sec", {**_SEC_RECORD, "workspace": workspace,
+                                "image": cli.OPENCODE_DEVENV_IMAGE})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "missing"}))
 
     rc, doc = _invoke(capsys, "--backend", "msb", "create", "--recreate", "sec", "--yes", "--json")

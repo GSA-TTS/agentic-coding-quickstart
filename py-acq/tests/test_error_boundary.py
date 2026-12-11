@@ -374,6 +374,9 @@ def test_kit_record_write_failure_gives_envelope_and_discards(monkeypatch, tmp_p
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)
+    from fresh_fixture import fresh_fixture
+
+    fresh_fixture(monkeypatch, tmp_path)
     monkeypatch.setattr(lifecycle.kits, "kit_applied_write", _fail_write)
     rc, doc, _err = _invoke(capsys, "--backend", "msb", "create", "opencode", str(ws), "--name", "oc", "--json")
     assert rc == errors.EXIT_FAILURE
@@ -433,20 +436,28 @@ def test_boundary_keeps_secret_has_silent(monkeypatch, tmp_path, capsys):
 # stdout carries exactly one document even when run's launch fails late.
 # ---------------------------------------------------------------------------
 
-def _launch_cannot_start(*_args, **_kwargs):
-    raise msb.cli_unavailable()
+def _fail_foreground_spawn(monkeypatch):
+    original = subprocess.Popen
+
+    def spawn(argv, *args, **kwargs):
+        if any(arg.startswith("acq-launch-") for arg in argv):
+            raise FileNotFoundError(errno.ENOENT, "missing foreground backend")
+        return original(argv, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess, "Popen", spawn)
 
 
 def test_run_create_then_launch_failure_keeps_one_document(monkeypatch, tmp_path, capsys):
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)
-    monkeypatch.setattr(msb, "launch", _launch_cannot_start)
+    _fail_foreground_spawn(monkeypatch)
     rc, doc, err = _invoke(capsys, "--backend", "msb", "--json", "run", "shell", str(ws), "--name", "box")
     assert rc == errors.EXIT_FAILURE
-    # The one document is run's success envelope; the launch failure is stderr.
-    assert doc["command"] == "run" and doc["data"]["action"] == "created"
-    assert "could not be run" in err
+    # ADR-0078 emits success only after owned foreground acknowledgment.
+    assert doc["command"] == "run" and "data" not in doc
+    assert doc["error"]["code"] == errors.VALIDATION_FAILED
+    assert "Traceback" not in err
 
 
 def test_run_reattach_by_name_launch_failure_keeps_one_document(monkeypatch, tmp_path, capsys):
@@ -454,11 +465,12 @@ def test_run_reattach_by_name_launch_failure_keeps_one_document(monkeypatch, tmp
     ws.mkdir()
     _env(monkeypatch, tmp_path)
     assert _invoke(capsys, "--backend", "msb", "--json", "create", "shell", str(ws), "--name", "box")[0] == 0
-    monkeypatch.setattr(msb, "launch", _launch_cannot_start)
+    _fail_foreground_spawn(monkeypatch)
     rc, doc, err = _invoke(capsys, "--backend", "msb", "--json", "run", "box")
     assert rc == errors.EXIT_FAILURE
-    assert doc["command"] == "run" and doc["data"]["action"] == "reattached"
-    assert "could not be run" in err
+    assert doc["command"] == "run" and "data" not in doc
+    assert doc["error"]["code"] == errors.VALIDATION_FAILED
+    assert "Traceback" not in err
 
 
 def test_secret_has_user_dirs_refusal_stays_off_stdout(monkeypatch, tmp_path, capsys):

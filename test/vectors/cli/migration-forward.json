@@ -13,7 +13,7 @@
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
       "ACQ_MSB_STUB_CATALOG": "{\"legacy\":\"running\"}",
-      "ACQ_STATE_SEED": "{\"msb/legacy\":{\"name\":\"legacy\",\"backend\":\"msb\",\"agent\":\"opencode\",\"workspace\":\"/w\"}}"
+      "ACQ_STATE_SEED": "{\"msb/legacy\":{\"name\":\"legacy\",\"backend\":\"msb\",\"agent\":\"shell\",\"workspace\":\"/w\"}}"
     },
     "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "MSB_HOME", "ACQ_IMAGE", "ACQ_MSB_IMAGE", "ACQ_MSB_READY_TIMEOUT", "ACQ_MSB_STUB_FAIL", "ACQ_MSB_STUB_EXEC_EXIT", "ACQ_MSB_STUB_COPY_EXIT", "ACQ_MSB_STUB_EXIT_CODE", "ACQ_MSB_STUB_PORTS", "ACQ_SECURITY_MOUNT_STATE", "ACQ_MIGRATION_LOCK_TIMEOUT"],
     "stdin": "",
@@ -26,7 +26,7 @@
       "value": {
         "schema_version": 1,
         "command": "run",
-        "data": {"name": "legacy", "backend": "msb", "agent": "opencode", "state": "running", "action": "reattached"}
+        "data": {"name": "legacy", "backend": "msb", "agent": "shell", "state": "running", "action": "reattached"}
       },
       "normalize": []
     },
