@@ -35,6 +35,7 @@ def test_real_import_and_repeated_candidate_operations_leave_no_bytecode(tmp_pat
                     ignore=shutil.ignore_patterns('site-packages', '__pycache__', '*.pyc'))
     shutil.copyfile(ROOT / 'acq-python', root / 'acq-python')
     (root / 'acq-python').chmod(0o755)
+    (root / '.acq-python-preview-receipt').write_text('channel=python\n')
     archive = tmp_path / 'acq-linux-aarch64.tar.gz'
     with tarfile.open(archive, 'w:gz') as packed:
         packed.add(root / 'py-acq', arcname='py-acq')

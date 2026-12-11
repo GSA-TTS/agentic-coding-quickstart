@@ -96,8 +96,21 @@ def test_valid_absolute_override_wins_and_forwards_arguments(launch):
     assert proc.stdout == "selected:explicit\n"
     lines = log.read_text().splitlines()
     assert lines == [
-        "explicit", "-I", "-B", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)",
-        "explicit", "-B", "-P", "-m", "acq_py", "argument with spaces", "", "--json",
+        "explicit", "-I", "-c", "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)",
+        "explicit", "-P", "-m", "acq_py", "argument with spaces", "", "--json",
+    ]
+
+
+def test_preview_isolated_version_probe_disables_bytecode(launch):
+    run, root, log = launch
+    (root / '.acq-python-preview-receipt').write_text('channel=python\n')
+    override = root / 'explicit python'
+    _runtime(override, 'explicit')
+    proc = run(str(override), 'version', '--json')
+    assert proc.returncode == 23, proc.stderr
+    assert log.read_text().splitlines() == [
+        'explicit', '-I', '-B', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)',
+        'explicit', '-P', '-m', 'acq_py', 'version', '--json',
     ]
 
 
