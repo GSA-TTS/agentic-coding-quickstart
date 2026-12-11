@@ -23,7 +23,7 @@ on:
         description: 'Also run the Homebrew stage (installs the real GSA-TTS/tap formulae)'
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions: {}
 
@@ -102,7 +102,7 @@ jobs:
           if [[ "$SUBJECT_REF" =~ ^[0-9a-f]{40}$ ]]; then
             expect=(--expect-sha "$SUBJECT_REF")
           fi
-          extra=()
+          extra=(--no-homebrew)
           if [ "$RUN_HOMEBREW" = true ]; then
             extra=(--homebrew)
           fi

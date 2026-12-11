@@ -18,13 +18,17 @@
       Print one line per entry at or under each PATH (symlinks are never
       followed): absolute path, type, permission bits, size and a content digest or link
       target; a missing PATH prints "PATH MISSING". Timestamps are excluded so
-      unchanged trees compare equal.
+      unchanged trees compare equal. Unreadable entries or subtrees fail the
+      capture with a path-only diagnostic on stderr and no partial manifest.
   make-shims DIR LOGFILE
       Write refusing stand-ins for privilege-escalation commands into DIR. Each
       one appends its name and arguments to LOGFILE and exits 1.
   trace-privilege FILE...
       Exit 1 and print the lines if a shell command trace (PS4 "+TRACE ") shows
       a privilege-escalation command in command position; otherwise exit 0.
+  preview-release SUBJECT DIR
+      Create checksum-valid synthetic POSIX preview assets in a new DIR, using
+      SUBJECT's installer/assets.json archive names. No network or runtime execution.
   report --tsv FILE --json FILE --md FILE --not-exercised FILE [--require A,B,...] [--meta KEY=VALUE]...
       Turn the stage<TAB>status<TAB>detail results into results.json and a
       Markdown summary. The overall verdict is FAIL when any stage is FAIL or
@@ -42,6 +46,8 @@ import stat
 import subprocess
 import sys
 import time
+import tarfile
+from pathlib import Path
 
 try:
     import pty
@@ -252,7 +258,15 @@ def digest(path):
     return h.hexdigest()
 
 
-def entry(path):
+def entry(path, errors):
+    try:
+        return readable_entry(path)
+    except OSError as exc:
+        errors.append((path, exc.errno))
+        return None
+
+
+def readable_entry(path):
     info = os.lstat(path)
     rel = path
     mode = stat.S_IMODE(info.st_mode)
@@ -265,24 +279,36 @@ def entry(path):
     return "%s other %04o" % (rel, mode)
 
 
-def manifest_lines(path):
+def manifest_lines(path, errors):
     path = os.path.abspath(path)
-    if not os.path.lexists(path):
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
         return ["%s MISSING" % path]
-    lines = [entry(path)]
-    if os.path.isdir(path) and not os.path.islink(path):
-        for base, dirs, files in os.walk(path, followlinks=False):
+    except OSError as exc:
+        errors.append((path, exc.errno))
+        return []
+    lines = [entry(path, errors)]
+    if stat.S_ISDIR(info.st_mode):
+        def onerror(exc):
+            errors.append((exc.filename or path, exc.errno))
+
+        for base, dirs, files in os.walk(path, followlinks=False, onerror=onerror):
             for name in dirs + files:
-                lines.append(entry(os.path.join(base, name)))
-    return lines
+                lines.append(entry(os.path.join(base, name), errors))
+    return [line for line in lines if line is not None]
 
 
 def cmd_manifest(args):
     if not args:
         usage()
-    lines = []
+    lines, errors = [], []
     for path in args:
-        lines.extend(manifest_lines(path))
+        lines.extend(manifest_lines(path, errors))
+    if errors:
+        for path, code in errors:
+            sys.stderr.write(f"cannot read manifest path {path!r} (errno {code})\n")
+        return 1
     print("\n".join(sorted(lines)))
     return 0
 
@@ -315,6 +341,48 @@ def cmd_trace_privilege(args):
     if hits:
         print("\n".join(hits))
         return 1
+    return 0
+
+
+def cmd_preview_release(args):
+    """Checksum-valid synthetic POSIX payload; the subject installer owns publication."""
+    if len(args) != 2:
+        usage()
+    subject, directory = map(Path, args)
+    assets = json.loads((subject / "installer/assets.json").read_text(encoding="utf-8"))
+    directory.mkdir()
+    payload = {
+        "acq": "#!/bin/sh\necho synthetic acceptance launcher\n",
+        "acq-python": "#!/bin/sh\necho synthetic acceptance preview\n",
+        "acq.backends/common.sh": "# synthetic acceptance backend\n",
+        "py-acq/runtime/bin/python3.14": "#!/bin/sh\necho synthetic runtime; exit 99\n",
+        "py-acq/src/acq_py/__init__.py": "# synthetic acceptance source\n",
+        "wheelhouse/placeholder.whl": "synthetic wheel; not executable\n",
+    }
+    stage = directory / "payload"
+    for relative, body in payload.items():
+        path = stage / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body, encoding="utf-8")
+        path.chmod(0o755 if body.startswith("#!/bin/sh") else 0o644)
+    (stage / "py-acq/runtime/bin/python3").symlink_to("python3.14")
+    sums = []
+    for platform, spec in assets["platforms"].items():
+        if not platform.startswith(("macos-", "linux-")):
+            continue
+        name = spec["archive"]
+        if Path(name).name != name or not name.endswith(".tar.gz"):
+            raise ValueError("unsupported POSIX fixture archive name")
+        archive = directory / name
+        with tarfile.open(archive, "w:gz", dereference=False) as handle:
+            for path in sorted(stage.rglob("*")):
+                handle.add(path, arcname=path.relative_to(stage).as_posix(), recursive=False)
+        sums.append(f"{digest(archive)}  {name}\n")
+    provenance = directory / "provenance.json"
+    provenance.write_text('{"schema":1,"note":"synthetic acceptance payload; not a release build"}\n',
+                          encoding="utf-8")
+    sums.append(f"{digest(provenance)}  provenance.json\n")
+    (directory / "SHA256SUMS").write_text("".join(sums), encoding="ascii")
     return 0
 
 
@@ -360,11 +428,12 @@ def cmd_report(args):
     rows = read_rows(opts["tsv"])
     with open(opts["notex"], encoding="utf-8") as handle:
         notex = [line.strip() for line in handle if line.strip()]
-    bad = [r for r in rows if r["status"] in ("FAIL", "ABORTED")]
+    bad = [r for r in rows if r["status"] not in ("PASS", "NOT-EXERCISED")]
     status_of = {r["stage"]: r["status"] for r in rows}
     unmet = [n for n in opts["require"] if status_of.get(n) != "PASS"]
-    verdict = "FAIL" if bad or unmet or not rows else "PASS"
+    verdict = "FAIL" if bad or unmet or not rows or len(status_of) != len(rows) else "PASS"
     meta = dict(opts["meta"])
+    notex += ["%s: %s" % (r["stage"], r["detail"]) for r in rows if r["status"] == "NOT-EXERCISED"]
     with open(opts["json"], "w", encoding="utf-8") as handle:
         json.dump({"verdict": verdict, "meta": meta, "unmet_required": unmet, "stages": rows, "not_exercised": notex}, handle, indent=2)
         handle.write("\n")
@@ -390,6 +459,7 @@ def main(argv):
         "report": cmd_report,
         "make-shims": cmd_make_shims,
         "trace-privilege": cmd_trace_privilege,
+        "preview-release": cmd_preview_release,
     }
     if argv[1] not in handlers:
         usage()

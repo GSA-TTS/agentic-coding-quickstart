@@ -4,7 +4,7 @@ description: "A dispatch-only workflow that exercises the guided uninstaller aga
 status: proposed
 tier: 2
 date: 2026-11-19
-last_updated: "2026-11-25"
+last_updated: "2026-12-11"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "SA-15", "CM-3", "CM-5", "AC-6", "SI-7"]
@@ -53,7 +53,7 @@ Chosen: **option 2**.
 
 - `.github/workflows/macos-uninstall-acceptance.yml` is `workflow_dispatch` only, with
   `permissions: {}` at the top and `contents: read` on its single job. It runs on
-  `macos-15` (Apple Silicon) and `macos-15-intel`, `fail-fast: false`, 30-minute limit.
+  `macos-15` (Apple Silicon) only, `fail-fast: false`, 30-minute limit.
 - Two checkouts, both without persisted credentials and with actions pinned by SHA:
   `harness` (the ref the workflow was dispatched on, supplying
   `scripts/test-uninstall-macos`) and `subject` (the required `ref` input). The
@@ -104,14 +104,14 @@ Chosen: **option 2**.
 ### What it cannot prove
 
 Real MSB sandboxes (GitHub documents nested virtualization as unsupported on
-arm64 macOS runners and is silent for Intel, so none is created); Keychain denial and retry (needs an interactive
-prompt); a forwarding process surviving until a reboot; temporary clone remote cleanup;
-npm removal; refusal when SBX is installed; and opening a browser-downloaded
+arm64 macOS runners, so none is created); a human Keychain Deny/Allow permission
+prompt); a forwarding process surviving until a reboot; and opening a browser-downloaded
 `uninstall.command` (Gatekeeper, quarantine). Those remain manual acceptance, which
-this workflow supplements and does not replace. The Homebrew stage is skipped, and
-reported as NOT-EXERCISED, whenever Homebrew or the tap formulae cannot be installed
-on the runner. The temporary keychain is not the login keychain, so its unlock and
-partition-list behavior can differ from a user's.
+this workflow supplements and does not replace. If requested Homebrew or its tap
+formulae cannot be installed on the runner, the stage is NOT-EXERCISED and fails
+required-stage acceptance; this is not a benign skip. Only an explicit Homebrew
+opt-out makes that stage optional. The temporary keychain is not the login keychain,
+so its unlock and partition-list behavior can differ from a user's.
 
 ## Consequences
 
@@ -146,19 +146,78 @@ Compliance:
 
 **Status of this amendment:** proposed (2026-11-25), by Bret Mogilefsky.
 
-The matrix above described two legs, `macos-15` (Apple Silicon) and
-`macos-15-intel`. Intel Macs are not a supported acq host: the local sandbox
-runtime needs Apple Silicon virtualization and Rosetta does not change that
-(`docs/howto/acq.md`), the qualification matrix never claimed a macOS x86_64
-cell, and the Python rewrite no longer builds a `macos-x86_64` release archive —
-its installer refuses that host before fetching anything. Acceptance on a host
-no release can be installed on proves nothing, so the workflow now runs the
-`macos-15` leg only. Everything else in this decision — dispatch-only, the two
-checkouts, the validated `ref`, the report's verdict rules, and what it cannot
-prove — is unchanged. The note about nested virtualization being "silent for
-Intel" is therefore moot.
+Intel Macs are not supported acq hosts: the local sandbox runtime requires
+Apple Silicon virtualization (`docs/howto/acq.md`). Acceptance on an unsupported
+host would not qualify a supported installation, so only the Apple Silicon leg
+remains. Dispatch-only execution, separate checkouts and verdict rules are unchanged.
 
-## Links
+## Amendment (2026-12-04): isolated additional acceptance stages
+
+**Status:** maintainer-approved scope; macOS execution remains unvalidated.
+
+The harness now requires real Git temporary-remote cleanup (original repository
+and linked worktree, dotted-name lookalike, changed-URL refusal and repeat), npm
+package removal in a throwaway global prefix, installed-SBX refusal using an
+obvious shim, and OS-enforced Keychain write denial followed by retry. Keeping
+these as manual-only checks was rejected because their portable assertions can
+be rehearsed offline and their macOS behavior can be measured on the hosted runner.
+
+The npm fixture is a subject-checkout packed tarball installed with
+`--ignore-scripts`, not qualification of published-package install/postinstall.
+The SBX fixture is not a real installation or sandbox inventory. The denial
+fixture applies immutable flags only to the synthetic temporary keychain and
+its side files, clears them before retry and cleanup, and is not a human
+Keychain Deny/Allow prompt. Cleanup failures remain required-stage failures.
+Unavailable Node/npm is NOT-EXERCISED and cannot satisfy the required stage.
+
+### Amendment (2026-12-04): request Homebrew by default
+
+**Status:** maintainer-approved scope; first hosted validation still required.
+
+Dispatch and direct hosted-harness invocation now request Homebrew by default,
+with explicit false/`--no-homebrew` overrides. Opt-in-only coverage was rejected
+because ordinary dispatches otherwise omit package-manager acceptance. The
+stage is required only when requested; unavailable Homebrew or formulae remain
+NOT-EXERCISED, never PASS, and cannot satisfy a requested-stage verdict. It
+installs real tap formulae only on the disposable hosted runner; npm stays off
+the wizard PATH outside its isolated stage, including the Homebrew stage.
+
+## Amendment (2026-12-10): install the Python preview before recovery
+
+**Status:** maintainer-approved scope; native execution required for evidence.
+
+Require a subject-aware `python-preview` stage after the original destructive
+and repeat stages, before reseeding. Subjects without preview-uninstall support
+report NOT-EXERCISED with a reason and cannot satisfy required-stage acceptance.
+The stage uses the subject's real `install.sh`, explicit Python channel and RC
+pin, and local checksum-valid fixture assets. The installer, not the harness,
+creates ownership inventory, receipt, private runtime tree and preview command.
+The stage also requires installer-owned `provenance.json` to exist in
+`~/.local/share/acq-python-preview` after installation.
+
+A complete real payload build was considered: the asset workflow downloads a
+pinned standalone runtime and hash-pinned validator wheels. Those downloads and
+the extra build environment are unnecessary for this filesystem contract and
+are not added to the acceptance workflow's network/permission scope. Instead,
+the fixture follows the POSIX asset names in the subject's `installer/assets.json`
+and archive component layout, including a relative runtime alias; its provenance
+plainly labels synthetic content. This is not a published release asset set.
+
+Dry-run must preserve the installation. Modified-file refusal must restore the
+file and retain pending/inventory retry evidence. A successful retry and repeat must
+remove unchanged owned files, including `provenance.json`, runtime payload/alias and command (including dangling links),
+preserve nested unowned and modified owned files, an unrelated sibling and
+protected projects, and retain receipt/inventory evidence for retries without
+pending payloads. Empty runtime directories are permitted by per-file ownership.
+Snapshots are checked immediately, before later reseeding can
+hide damage. Offline fault controls test these assertions but do not establish
+native macOS behavior. A hosted PASS establishes real installer/uninstaller
+filesystem behavior on arm64 macOS with synthetic payloads, not execution of the
+shipped Python runtime, dependency wheels, default-channel promotion, release
+publication/signing, or browser/Gatekeeper behavior. No workflow change is needed:
+the existing summary publishes the harness-generated stage table.
+
+## Links and tracking
 
 - [ADR-0039](0039-bash32-ci-shard-matrix-and-interpreter-handoff.md): CI conventions
   this workflow follows, and the bash 3.2 gate that lists these files as inputs.
