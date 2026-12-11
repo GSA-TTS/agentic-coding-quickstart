@@ -4,23 +4,32 @@
 
 ACQ_LOCAL_KITS=()
 
+_acq_warn_obsolete_local_kit_dirs() {
+  [ -n "$(_acq_config_read_field local_kit_dirs)" ] || return 0
+  echo 'acq: local_kit_dirs is obsolete and ignored; re-register each collection with acq kit source add PATH. Existing sandbox records are preserved.' >&2
+}
+
+# shellcheck disable=SC2120 # proposed paths supplied by local-kit-sources.sh before registration
 _acq_local_kit_dirs() {
-  local raw root collection seen="|"
-  raw=$(_acq_config_read_field local_kit_dirs)
-  [ -n "$raw" ] || raw="${XDG_CONFIG_HOME:-${HOME}/.config}/acq/kits"
+  local raw root collection previous duplicate seen="|"
+  if [ "$#" -gt 0 ]; then raw="$1"; else raw=$(_acq_source_registry_locals) || return 1; fi
   ACQ_LOCAL_KIT_DIRS=()
-  case "$raw" in
-    :*|*:|*::*|*[[:cntrl:]]*)
-      echo 'acq: local_kit_dirs contains an empty entry or control characters.' >&2; return 1 ;;
-  esac
-  while [ -n "$raw" ]; do
-    root="${raw%%:*}"
-    case "$raw" in *:*) raw="${raw#*:}" ;; *) raw="" ;; esac
+  # Custom collections extend the default; neither source replaces the other.
+  root="${XDG_CONFIG_HOME:-${HOME}/.config}/acq/kits"
+  raw="$root${raw:+
+$raw}"
+  while IFS= read -r root; do
+    case "$root" in ''|*:*|*[[:cntrl:]]*) echo 'acq: invalid local collection path.' >&2; return 1 ;; esac
     while [ "${root%/}" != "$root" ]; do root="${root%/}"; done
     case "$root" in
       /*) ;;
-      *) echo 'acq: local_kit_dirs entries must be absolute directory paths.' >&2; return 1 ;;
+      *) echo 'acq: registered local collections must be absolute directory paths.' >&2; return 1 ;;
     esac
+    duplicate=""
+    for previous in ${ACQ_LOCAL_KIT_DIRS[@]+"${ACQ_LOCAL_KIT_DIRS[@]}"}; do
+      [ "$previous" != "$root" ] || duplicate=1
+    done
+    [ -z "$duplicate" ] || continue
     collection="${root##*/}"
     _acq_local_kit_name_ok "$collection" || {
       echo 'acq: local kit collection names must use letters, digits, dots, underscores or hyphens.' >&2
@@ -31,7 +40,9 @@ _acq_local_kit_dirs() {
     esac
     seen="$seen$collection|"
     ACQ_LOCAL_KIT_DIRS+=("$root")
-  done
+  done <<EOF
+$raw
+EOF
 }
 
 _acq_local_kit_name_ok() {
@@ -59,17 +70,21 @@ _acq_extra_kit_catalog() {
       ACQ_PICKER_KIT_DESCS+=("Local kit: $path")
     done
   done
+  _acq_source_catalog || return 1
   local saved=()
   split_noglob saved "$(_acq_config_read_field extra_kits)"
   for token in ${saved[@]+"${saved[@]}"}; do
-    case "$token" in local/*) ;; *) continue ;; esac
+    case "$token" in local/*|source/*) ;; *) continue ;; esac
     found=""
     for k in "${ACQ_PICKER_KIT_NAMES[@]}"; do
       [ "$k" != "$token" ] || found=1
     done
     [ -z "$found" ] || continue
     ACQ_PICKER_KIT_NAMES+=("$token")
-    ACQ_PICKER_KIT_DESCS+=("Unavailable local kit; deselect or restore its collection")
+    case "$token" in
+      source/*) ACQ_PICKER_KIT_DESCS+=("Unavailable remote kit; deselect or restore source trust") ;;
+      *) ACQ_PICKER_KIT_DESCS+=("Unavailable local kit; deselect or restore its collection") ;;
+    esac
   done
 }
 
@@ -98,16 +113,21 @@ _acq_local_kit_ref() {
     fi
   done
   echo "acq: selected local kit '$1' is unavailable." >&2
-  echo "     Restore it, correct local_kit_dirs, or deselect it with 'acq configure'." >&2
+  echo "     Restore it, register its collection with 'acq kit source add PATH', or deselect it with 'acq configure'." >&2
   return 1
 }
 
 # Resolve atomically: a bad selection must not leave partially applied extras.
 _acq_set_extra_kit_selection() {
-  local names=() locals=() token ref known k out=""
+  local names=() locals=() sources=() token ref known k out=""
   split_noglob names "$1"
   for token in ${names[@]+"${names[@]}"}; do
     case "$token" in
+      source/*)
+        _acq_source_select "$token" || return 1
+        sources+=("$_ACQ_SOURCE_RECORD")
+        out="${out:+$out }$_ACQ_SOURCE_REF"
+        ;;
       local/*)
         ref=$(_acq_local_kit_ref "$token") || return 1
         locals+=("$ref")
@@ -130,4 +150,6 @@ _acq_set_extra_kit_selection() {
   ACQ_EXTRA_KITS="$out"
   # shellcheck disable=SC2034  # consumed by common.sh kit assembly and persistence
   ACQ_LOCAL_KITS=(${locals[@]+"${locals[@]}"})
+  # shellcheck disable=SC2034 # consumed by source snapshot persistence
+  ACQ_SOURCE_KITS=(${sources[@]+"${sources[@]}"})
 }

@@ -4,7 +4,7 @@ description: "Discover personal kits in place and persist explicit opt-in select
 status: proposed
 tier: 2
 date: 2026-11-30
-last_updated: "2026-12-01"
+last_updated: "2026-12-07"
 decision_makers: ["Repository maintainers"]
 category: development-process
 nist_controls: ["CM-6", "SA-11", "SR-3"]
@@ -39,9 +39,14 @@ session.
 
 ## Decision Outcome
 
-Choose option 3. The flat `local_kit_dirs` configuration field holds colon-separated
-absolute directory paths; absent that field, use
-`${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`. Spaces in paths are supported;
+Choose option 3, amended by [ADR-0078](0078-floating-kit-sources-and-picker.md):
+`acq kit source add PATH` registers local collections in the shared typed source
+registry. The former `local_kit_dirs` field is removed without migration.
+Registered paths are added to the always-discovered default collection at
+`${XDG_CONFIG_HOME:-$HOME/.config}/acq/kits`. Neither default nor configured
+collections replace the other. Repeated paths (after removing trailing slashes)
+are discovered once; different directories with the same collection name are
+rejected. Spaces in paths are supported;
 colons and control characters are not. Each directory basename is its collection
 name and must be unique across the list; ambiguous collections fail explicitly.
 Immediate child directories containing a readable `spec.yaml` appear as
@@ -63,6 +68,10 @@ automatic agent-kit selection. Existing `kit=` records remain explicit CLI
 overrides; they cannot be unambiguously reclassified. Sandboxes created with the
 initial POC's `kit=` local records should be recreated. Records capture paths,
 not snapshots of mutable kit content.
+
+The additive discovery amendment preserves selected paths across stops and
+resumes/restarts. Discovery of a new kit does not select it automatically, and
+changing collection settings does not rewrite an existing sandbox's paths.
 
 The configure and create-time picker uses a terminal-height-bounded viewport.
 The header shows the visible row range; arrow-key movement scrolls the window

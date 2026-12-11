@@ -878,8 +878,8 @@ EOF
     # happened before it.
     _acq_sbx_ensure_rc_bridge "$name"
     # Persist the CLI (`--kit`) / extra kit refs alongside provenance so a later
-    # resume heal can reload them (see acq_cli_kits_write). Best-effort.
-    acq_cli_kits_write sbx "$name" || true
+    # resume heal can reload them. Source-managed snapshots are mandatory.
+    acq_cli_kits_write_created sbx "$name" || return 1
   elif [ -n "$_neutral_image" ] && command -v acq_registry_auth_hint >/dev/null 2>&1; then
     # A custom --image/--template create failed. sbx already printed its raw
     # error (e.g. "unauthorized"); add the acq remediation for THIS image's

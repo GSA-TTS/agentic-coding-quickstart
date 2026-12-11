@@ -16,8 +16,8 @@ _local_fixture() {
   for collection in personal org team; do
     mkdir -p "$root/$collection/aliases"
     printf 'schemaVersion: "hybrid/v1"\nname: aliases\n' > "$root/$collection/aliases/spec.yaml"
+    acq_kit_source_set "$root/$collection"
   done
-  _acq_config_write_field local_kit_dirs "$root/personal:$root/org:$root/team"
 }
 
 @test "local kits: discover multiple collections without collisions or executing content" {
@@ -48,6 +48,36 @@ _local_fixture() {
   assert_output "$STUBDIR/source"
 }
 
+@test "local kits: default and configured collections are additive with duplicate paths ignored" {
+  _local_fixture
+  local default="$XDG_CONFIG_HOME/acq/kits"
+  mkdir -p "$default/default-tool"
+  touch "$default/default-tool/spec.yaml"
+  _acq_config_write_field extra_kits 'local/kits/default-tool local/team/aliases'
+  acq_kit_source_set "$default/"
+  acq_kit_source_set "$default"
+  _acq_extra_kit_catalog
+  run printf '%s\n' "${ACQ_PICKER_KIT_NAMES[@]}"
+  assert_line 'local/kits/default-tool'
+  assert_line 'local/team/aliases'
+  assert_equal "$(printf '%s\n' "${ACQ_PICKER_KIT_NAMES[@]}" | grep -Fxc local/kits/default-tool)" 1
+  mkdir -p "$default/new-tool"
+  touch "$default/new-tool/spec.yaml"
+  _acq_extra_kit_catalog
+  run printf '%s\n' "${ACQ_PICKER_KIT_NAMES[@]}"
+  assert_line 'local/kits/new-tool'
+  assert_line 'local/personal/aliases'
+  assert_line 'local/org/aliases'
+  assert_line 'local/team/aliases'
+  _acq_apply_configured_extra_kits
+  assert_equal "${#ACQ_LOCAL_KITS[@]}" 2
+  assert_equal "$(_acq_config_read_field extra_kits)" 'local/kits/default-tool local/team/aliases'
+  _acq_source_registry_save "$(_acq_source_local_encode "$STUBDIR/another/kits")"
+  run _acq_extra_kit_catalog
+  assert_failure
+  assert_output --partial "duplicate local kit collection name 'kits'"
+}
+
 @test "local kits: configure enables prechecks and disables individual collections" {
   _local_fixture
   run env ACQ_BACKEND=sbx ACQ_PROMPT_TEST_INPUT='DOWN DOWN DOWN SPACE DOWN SPACE ENTER n ENTER' "$ACQ" configure
@@ -60,7 +90,7 @@ _local_fixture() {
   run env ACQ_BACKEND=sbx ACQ_PROMPT_TEST_INPUT='DOWN DOWN DOWN SPACE ENTER n ENTER' "$ACQ" configure
   assert_success
   assert_equal "$(_acq_config_read_field extra_kits)" 'local/org/aliases'
-  assert_equal "$(_acq_config_read_field local_kit_dirs)" "$STUBDIR/kit collections/personal:$STUBDIR/kit collections/org:$STUBDIR/kit collections/team"
+  assert_equal "$(_acq_source_registry_locals)" "$(printf '%s\n' "$STUBDIR/kit collections/personal" "$STUBDIR/kit collections/org" "$STUBDIR/kit collections/team")"
 }
 
 @test "local kits: paths with spaces reach kit list and survive sandbox reload" {
@@ -78,7 +108,7 @@ _local_fixture() {
   ACQ_CLI_KITS=()
   ACQ_EXTRA_KITS=''
   # Resume uses recorded absolute paths, independent of changed global directories.
-  _acq_config_write_field local_kit_dirs /now/elsewhere
+  _acq_source_registry_save local:/now/elsewhere
   acq_cli_kits_load sbx example
   _build_kit_list
   run printf '<%s>\n' "${KITS[@]}"
@@ -105,7 +135,7 @@ _local_fixture() {
 }
 
 @test "local kits: env extras override local defaults and skip create picker" {
-  _acq_config_write_field local_kit_dirs relative/invalid
+  _acq_source_registry_save local:relative/invalid
   _acq_config_write_field extra_kits 'local/personal/missing'
   ACQ_EXTRA_KITS=./env-kit
   # shellcheck disable=SC2034  # consumed by sourced selection helpers
@@ -148,11 +178,12 @@ _local_fixture() {
 
 @test "local kits: reject ambiguous collections relative roots empty entries and traversal" {
   local dirs
-  for dirs in '/a/kits:/b/kits' 'relative/kits' '/a/kits:' '/a/kits::/b/team'; do
-    _acq_config_write_field local_kit_dirs "$dirs"
+  for dirs in 'local:/a/kits local:/b/kits' 'local:relative/kits' 'local:/a/kits:' 'local:/a/kits%ZZ'; do
+    _acq_source_registry_save "$dirs"
     run _acq_extra_kit_catalog
     assert_failure
   done
+  _acq_source_registry_save none
   _local_fixture
   run _acq_local_kit_ref 'local/personal/../aliases'
   assert_failure
@@ -161,7 +192,7 @@ _local_fixture() {
 }
 
 @test "local kits: empty and absent directories offer only community kits" {
-  _acq_config_write_field local_kit_dirs "$STUBDIR/absent"
+  _acq_source_registry_save "local:$STUBDIR/absent"
   _acq_extra_kit_catalog
   assert_equal "${#ACQ_PICKER_KIT_NAMES[@]}" "${#ACQ_OPTIN_KIT_NAMES[@]}"
   mkdir -p "$STUBDIR/absent"
@@ -183,23 +214,38 @@ files:
     source: files/marker
 SPEC
   printf 'PERSONAL_KIT_MARKER\n' > "$kit/files/marker"
-  _acq_config_write_field extra_kits local/personal/aliases
+  local default="$XDG_CONFIG_HOME/acq/kits/default-tool"
+  mkdir -p "$default/files"
+  sed 's/local-kit-marker/default-kit-marker/g' "$kit/spec.yaml" > "$default/spec.yaml"
+  printf 'DEFAULT_KIT_MARKER\n' > "$default/files/marker"
+  _acq_config_write_field extra_kits 'local/personal/aliases local/kits/default-tool'
   mkdir -p "$STUBDIR/project"
   run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" create shell --name localbox "$STUBDIR/project"
   assert_success
   run cat "$CALLS"
   assert_output --partial 'localbox:/home/agent/local-kit-marker'
+  assert_output --partial 'localbox:/home/agent/default-kit-marker'
   run cat "$(_acq_cli_kits_file msb localbox)"
   assert_line "local=$kit"
+  assert_line "local=$default"
   printf 'localbox\n' > "$STUBDIR/.msb_sandbox_list"
   printf 'localbox\n' > "$STUBDIR/.msb_running_list"
-  _acq_config_write_field local_kit_dirs /other/collection
+  _acq_source_registry_save local:/other/collection
   _acq_config_write_field extra_kits ''
+  run env ACQ_BACKEND=msb "$ACQ" stop localbox
+  assert_success
   : > "$CALLS"
   run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" start localbox
   assert_success
   run cat "$CALLS"
   assert_output --partial 'localbox:/home/agent/local-kit-marker'
+  assert_output --partial 'localbox:/home/agent/default-kit-marker'
+  : > "$CALLS"
+  run env ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" restart localbox
+  assert_success
+  run cat "$CALLS"
+  assert_output --partial 'localbox:/home/agent/local-kit-marker'
+  assert_output --partial 'localbox:/home/agent/default-kit-marker'
 }
 
 @test "local kits: invalid selection blocks MSB create before provisioning" {
@@ -276,7 +322,7 @@ SPEC
 @test "local kits: reject symlink targets with embedded or trailing control characters" {
   local suffix target root="$STUBDIR/personal" i=0
   mkdir -p "$root"
-  _acq_config_write_field local_kit_dirs "$root"
+  acq_kit_source_set "$root"
   for suffix in $'embedded\nnewline' $'trailing\n' $'embedded\ttab'; do
     i=$((i + 1))
     target="$STUBDIR/$suffix"

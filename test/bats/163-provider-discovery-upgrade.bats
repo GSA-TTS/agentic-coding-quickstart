@@ -4,6 +4,7 @@
 load 'helper'
 
 setup() {
+  bats_require_minimum_version 1.5.0
   acq_setup_stubs
   unset FAIL_FETCH ACQ_DEBUG
   export XDG_CACHE_HOME="$STUBDIR/custom cache" FETCH_LOG="$STUBDIR/fetch.log"
@@ -45,6 +46,8 @@ _commit_source() {
 
 _discovery_paths() {
   REF="$1"
+  CONSENT_REF="$REF"
+  [ "$REF" != HEAD ] || CONSENT_REF='~HEAD'
   local seed
   # Reproduce the historical repo@ref checksum layout independently of the caller.
   seed=$(printf '%s@%s' "$REPO" "$REF" | cksum | cut -d' ' -f1)
@@ -92,7 +95,7 @@ _assert_legacy_unchanged() {
 }
 
 _assert_discovery() {
-  run acq_kit_source_provider_kits "$REPO" "$REF" kits
+  run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
   assert_success
   assert_output "$(printf '%s\t%s\t%s\tkits' "$1" "$REPO" "$REF")"
   assert [ -f "$PAYLOAD/kits/$1/provider-input.json" ]
@@ -117,7 +120,7 @@ _assert_discovery() {
   _seed_legacy_cache
   _snapshot_legacy
   export FAIL_FETCH=1
-  run acq_kit_source_provider_kits "$REPO" "$REF" kits
+  run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
   assert_success
   assert_output ''
   assert [ ! -e "$PAYLOAD/kits" ]
@@ -134,7 +137,7 @@ _assert_discovery() {
   _assert_discovery alpha-provider
   cp -pR "$PAYLOAD" "$STUBDIR/payload-before"
   export FAIL_FETCH=1
-  run acq_kit_source_provider_kits "$REPO" "$REF" kits
+  run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
   assert_success
   assert_output ''
   diff -r "$STUBDIR/payload-before" "$PAYLOAD"
@@ -181,7 +184,7 @@ _assert_discovery() {
   local target
   for target in "$STUBDIR/target" "$STUBDIR/missing" "$LEGACY"; do
     ln -s "$target" "$NAMESPACE"
-    run acq_kit_source_provider_kits "$REPO" "$REF" kits
+    run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
     assert_success
     assert_output ''
     assert [ ! -s "$FETCH_LOG" ]
@@ -200,7 +203,7 @@ _assert_discovery() {
   mkdir -p "$NAMESPACE"
   "$ACQ_TEST_REAL_GIT" -C "$NAMESPACE" init -q --template=
   cp -pR "$NAMESPACE" "$STUBDIR/namespace-before"
-  run acq_kit_source_provider_kits "$REPO" "$REF" kits
+  run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
   assert_success
   assert_output ''
   assert [ ! -s "$FETCH_LOG" ]
@@ -214,7 +217,7 @@ _assert_discovery() {
   mkdir -p "$PAYLOAD"
   "$ACQ_TEST_REAL_GIT" -C "$PAYLOAD" init -q --bare --template=
   cp -pR "$PAYLOAD" "$STUBDIR/payload-before"
-  run acq_kit_source_provider_kits "$REPO" "$REF" kits
+  run --separate-stderr acq_kit_source_provider_kits "$REPO" "$CONSENT_REF" kits
   assert_success
   assert_output ''
   assert [ ! -s "$FETCH_LOG" ]
