@@ -1033,6 +1033,10 @@ roots and bounds each fetch/scan to 60 seconds and a 128 MiB cache budget;
 `ACQ_DISCOVERY_TIMEOUT` accepts 1–300 seconds. Skill scans allow at most 4096
 files. Exceeding these limits reports unavailable or incomplete discovery.
 
+Discovery cache transfers omit Git's live `fsmonitor--daemon.ipc` sockets while
+preserving repository data. They do not stop the host daemon or change global
+Git settings; other special files are refused rather than silently skipped.
+
 **Breaking configuration change:** `local_kit_dirs` has been removed. There is no
 migration; register each custom local collection again with `kit source add PATH`.
 Python's importer rejects the typed Bash registry explicitly; register supported

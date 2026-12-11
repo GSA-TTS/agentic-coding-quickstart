@@ -105,8 +105,10 @@ _spawn_stubborn_child() {
   touch "$STUBDIR/source-key/.git/acq-verified"
   printf 'complete\n' > "$STUBDIR/source-key/.git/objects/marker"
   cp() {
-    mkdir -p "$3/.git"
-    touch "$3/.git/acq-verified"
+    local target
+    for target in "$@"; do :; done
+    mkdir -p "${target%/*}"
+    touch "$target"
     return 1
   }
   run _kit_discovery_reuse_publish "$STUBDIR/source-key" "$STUBDIR/reuse"
@@ -116,4 +118,54 @@ _spawn_stubborn_child() {
   run _kit_discovery_reuse_publish "$STUBDIR/source-key" "$STUBDIR/reuse"
   assert_success
   assert_equal "$(cat "$STUBDIR/reuse/source-key/.git/objects/marker")" complete
+}
+
+@test "discovery reuse: real fsmonitor socket is skipped while verified Git objects survive" {
+  local source="$STUBDIR/source-key" destination="$STUBDIR/copied"
+  mkdir -p "$source/.git/objects"
+  printf 'verified\n' > "$source/.git/acq-verified"
+  printf 'object bytes\n' > "$source/.git/objects/marker"
+  python3 - "$source/.git/fsmonitor--daemon.ipc" <<'PY'
+import socket
+import sys
+with socket.socket(socket.AF_UNIX) as endpoint:
+    endpoint.bind(sys.argv[1])
+PY
+  assert [ -S "$source/.git/fsmonitor--daemon.ipc" ]
+  run _kit_discovery_cache_copy "$source" "$destination"
+  assert_success
+  assert_equal "$(cat "$destination/.git/objects/marker")" 'object bytes'
+  refute [ -e "$destination/.git/fsmonitor--daemon.ipc" ]
+  assert [ -S "$source/.git/fsmonitor--daemon.ipc" ]
+  mkdir -p "$STUBDIR/reuse"
+  run _kit_discovery_reuse_publish "$source" "$STUBDIR/reuse"
+  assert_success
+  assert_equal "$(cat "$STUBDIR/reuse/source-key/.git/acq-verified")" verified
+  refute [ -e "$STUBDIR/reuse/source-key/.git/fsmonitor--daemon.ipc" ]
+}
+
+@test "discovery reuse: non-Git special files fail closed and links are not followed" {
+  mkdir -p "$STUBDIR/source"
+  ln -s "$STUBDIR/outside" "$STUBDIR/source/link"
+  run _kit_discovery_cache_copy "$STUBDIR/source" "$STUBDIR/copy"
+  assert_success
+  assert [ -L "$STUBDIR/copy/link" ]
+  mkfifo "$STUBDIR/source/pipe"
+  run _kit_discovery_cache_copy "$STUBDIR/source" "$STUBDIR/other"
+  assert_failure
+  assert_output --partial 'unsupported special file'
+}
+
+@test "discovery reuse: unrelated Unix socket is rejected without removing source" {
+  mkdir -p "$STUBDIR/source"
+  python3 - "$STUBDIR/source/unrelated.ipc" <<'PY'
+import socket
+import sys
+with socket.socket(socket.AF_UNIX) as endpoint:
+    endpoint.bind(sys.argv[1])
+PY
+  run _kit_discovery_cache_copy "$STUBDIR/source" "$STUBDIR/copy"
+  assert_failure
+  assert_output --partial 'unsupported socket'
+  assert [ -S "$STUBDIR/source/unrelated.ipc" ]
 }
