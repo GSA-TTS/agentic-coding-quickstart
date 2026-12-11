@@ -135,7 +135,7 @@ _kit_discovery_run() (
     ulimit -f 65536 || exit 1
     if [ -n "$reuse" ]; then
       [ -d "$reuse" ] && [ ! -L "$reuse" ] || exit 1
-      cp -R "$reuse/." "$stage/reuse/" || exit 1
+      _kit_discovery_cache_copy "$reuse" "$stage/reuse" || exit 1
     fi
     "$@"
     rc=$?
@@ -179,8 +179,35 @@ _kit_discovery_reuse_publish() (
   local source="$1" reuse="$2" temporary
   temporary=$(mktemp -d "$reuse/.acq-discovery-copy.XXXXXX") || return 1
   trap 'rm -rf -- "$temporary"' EXIT
-  cp -R "$source" "$temporary/source" || return 1
+  _kit_discovery_cache_copy "$source" "$temporary/source" || return 1
   [ -e "$reuse/${source##*/}" ] || mv -- "$temporary/source" "$reuse/${source##*/}"
+)
+
+# Copy cache data without following links or trying to copy Git's live fsmonitor
+# endpoint. Preserve the source socket; other special files fail closed. Capture
+# traversal status before copying so an incomplete scan cannot publish a cache.
+_kit_discovery_cache_copy() (
+  local source="$1" destination="$2" listing entry relative
+  listing=$(mktemp "$(_kit_tmp_dir)/acq-cache-copy.XXXXXX") || return 1
+  trap 'rm -f -- "$listing"' EXIT
+  find -P "$source" -print0 > "$listing" || return 1
+  mkdir -p -- "$destination" || return 1
+  while IFS= read -r -d '' entry; do
+    [ "$entry" != "$source" ] || continue
+    relative="${entry#"$source"/}"
+    if [ -L "$entry" ]; then
+      cp -P -- "$entry" "$destination/$relative" || return 1
+    elif [ -d "$entry" ]; then
+      mkdir -p -- "$destination/$relative" || return 1
+    elif [ -f "$entry" ]; then
+      cp -P -- "$entry" "$destination/$relative" || return 1
+    elif [ -S "$entry" ]; then
+      case "$relative" in .git/fsmonitor--daemon.ipc|*/.git/fsmonitor--daemon.ipc) continue ;; esac
+      echo 'acq: unsupported socket in discovery cache.' >&2; return 1
+    else
+      echo 'acq: unsupported special file in discovery cache.' >&2; return 1
+    fi
+  done < "$listing"
 )
 
 _kit_discovery_size_ok() {

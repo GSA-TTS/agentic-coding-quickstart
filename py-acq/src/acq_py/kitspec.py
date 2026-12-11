@@ -579,18 +579,24 @@ class _FileParser:
         path, mode, source, phase = c["path"], c["mode"], c["source"], c["phase"]
         if path == "":
             return
+
+        # Match Bash's safe() diagnostic encoding without changing validation or
+        # accepted file bytes. Rejected fields must not control the terminal.
+        def diagnostic(value: str) -> str:
+            return re.sub(r"[\x00-\x1f\x7f]", "?", value)
+
         if mode != "" and not _OCTAL_MODE.fullmatch(mode):
-            self.warn.append(f"kit-translate: skipping file with invalid mode: {mode}")
+            self.warn.append(f"kit-translate: skipping file with invalid mode: {diagnostic(mode)}")
         elif phase != "" and phase not in _PHASES:
             # The phase is one of the lifecycle phases a command may name, as
             # for commands; anything else (a tab, a typo) would also shift the
             # columns of the tab-separated record.
-            self.warn.append(f"kit-translate: skipping file with unknown phase: {phase}")
+            self.warn.append(f"kit-translate: skipping file with unknown phase: {diagnostic(phase)}")
         elif not _SAFE_PATH.fullmatch(path):
-            self.warn.append(f"kit-translate: skipping file with unsafe path: {path}")
+            self.warn.append(f"kit-translate: skipping file with unsafe path: {diagnostic(path)}")
         elif source != "" and (not _SAFE_PATH.fullmatch(source) or source.startswith("/")
                                or _DOTDOT_SEGMENT.search(source)):
-            self.warn.append(f"kit-translate: skipping file with unsafe source: {source}")
+            self.warn.append(f"kit-translate: skipping file with unsafe source: {diagnostic(source)}")
         else:
             self.out.append(FileEntry(path, mode, phase, source, c["readonly"] == "true"))
 

@@ -3,12 +3,25 @@ title: "Known Failure Modes"
 description: "Real-world failure patterns when using Docker SBX + USAi + agent frameworks"
 status: canonical
 tier: 2
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 audience: "developers"
 keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 ---
 
 # Known Failure Modes
+
+## Tracked investigation: concurrent source writer exit status differs from operation status
+
+The source-feedback concurrency regression has recorded one background writer
+exiting 1 while its saved operation status is 0 and all eight writer logs report
+successful additions. This is not yet evidence of lost registrations or a lock
+timeout. The focused test has passed repeated local executions; the CI-only
+failure remains unresolved. Investigate shell/test-harness exit handling and
+capture writer exit traps and final registry contents on the next reproduction.
+Do not weaken the wait-status assertion or change production locking without
+establishing the cause. Pickup trigger: the next failing CI concurrency run or a
+local reproduction under the same sharded execution conditions. Regression:
+`test/bats/154-source-feedback.bats`, concurrent additions preserve every source.
 
 This document captures real-world failure patterns when using Docker SBX + USAi + agent frameworks. If you're hitting something weird, it's probably in here.
 

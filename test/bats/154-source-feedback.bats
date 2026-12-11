@@ -54,6 +54,9 @@ teardown() { acq_teardown_stubs; }
       local writer_status=0
       acq_kit_source_set "$STUBDIR/collection$i" || writer_status=$?
       printf '%s\n' "$writer_status" > "$STUBDIR/writer$i.status"
+      # Keep operation and shell-exit evidence distinct; inherited test traps
+      # can affect the latter after the registry operation has returned.
+      trap -p EXIT ERR DEBUG > "$STUBDIR/writer$i.traps"
       exit "$writer_status"
     ) > "$STUBDIR/writer$i.log" 2>&1 &
     pids+=("$!")
@@ -65,12 +68,38 @@ teardown() { acq_teardown_stubs; }
     printf 'wait %s: %s\n' "$pid" "$wait_status" >&3
     [ "$wait_status" -eq 0 ] || failed=1
   done
-  if [ "$failed" -ne 0 ]; then cat "$STUBDIR"/writer*.status >&3; fi
+  if [ "$failed" -ne 0 ]; then
+    for i in 1 2 3 4 5 6 7 8; do
+      printf 'writer %s operation status: ' "$i" >&3
+      cat "$STUBDIR/writer$i.status" >&3
+      printf 'writer %s exit/tracing traps:\n' "$i" >&3
+      cat "$STUBDIR/writer$i.traps" >&3
+    done
+    printf 'final registered collections:\n' >&3
+    _acq_source_registry_locals >&3
+  fi
   if [ "$failed" -ne 0 ]; then cat "$STUBDIR"/writer*.log; return 1; fi
   for i in 1 2 3 4 5 6 7 8; do
     run _acq_source_registry_locals
     assert_success
     assert_line "$STUBDIR/collection$i"
+  done
+}
+
+@test "source feedback: independent CLI writers preserve every source" {
+  local i pid pids=() failed=0
+  for i in 1 2 3 4; do
+    mkdir -p "$STUBDIR/cli-collection$i"
+    env ACQ_MIGRATION_LOCK_TIMEOUT=30 "$ACQ" kit source add "$STUBDIR/cli-collection$i" \
+      > "$STUBDIR/cli-writer$i.log" 2>&1 &
+    pids+=("$!")
+  done
+  for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+  if [ "$failed" -ne 0 ]; then cat "$STUBDIR"/cli-writer*.log; return 1; fi
+  for i in 1 2 3 4; do
+    run _acq_source_registry_locals
+    assert_success
+    assert_line "$STUBDIR/cli-collection$i"
   done
 }
 
