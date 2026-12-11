@@ -1959,8 +1959,8 @@ running on the host (or no key is loaded), there is nothing to forward.
 
 ### Fix
 
-- **Use a supported msb**: acq's default install pin is 0.7.7; existing
-  0.6.9-0.6.18 and 0.7.3+ installs remain accepted. msb 0.7.0-0.7.2 are
+- **Use an admitted msb**: the default pin is exact 0.8.4 (native behavior unverified);
+  final 0.6.9–0.7.7 remain accepted except 0.7.0–0.7.2. msb 0.7.0-0.7.2 are
   refused — see §43.
 - **Ensure `socat` is in `ACQ_MSB_IMAGE`** — the default
   `docker/sandbox-templates:shell-docker` ships it; a custom override must too.
@@ -2619,14 +2619,17 @@ state.
 ### Fix
 
 **If a 0.7.0-0.7.2 msb has already touched your sandbox state, move FORWARD.**
-This is upstream's recommendation and `acq`'s default offer, and it rewrites
-nothing — the migration sets are additive, so 0.7.3 or newer reads the already-migrated
-catalog as-is, with no rollback, no data-affecting step, and none of the refusals
-a downgrade can hit:
+The historical defect was fixed in 0.7.3. The current target is exact 0.8.4,
+which crosses later catalog migrations. Stop all writers and take a consistent
+MSB-home backup before first catalog access. Do not assume that forward
+migration rewrites nothing. On macOS an existing sandbox then needs an
+interactive `msb self repair --sandbox NAME` (two confirmations, all VMs stopped
+in every home, about 4 GiB estimated for one small sandbox) before `msb start`
+works; observed on one macOS arm64 host, other layouts unverified:
 
 ```bash
-msb self update          # targets the newest release; acq re-checks the result
-msb --version            # confirm; acq accepts 0.7.3 or newer
+./scripts/verify-msb-pin --install # exact target; stop writers and back up first
+msb --version            # confirm exact 0.8.4
 ```
 
 **To roll back to 0.6.18 instead,** run the downgrade **with the msb that did
@@ -2670,14 +2673,12 @@ brew install GSA-TTS/tap/microsandbox-acq   # version-pinned formula
 command -v msb && msb --version             # confirm which binary acq will use
 ```
 
-Do **not** use `curl -fsSL https://install.microsandbox.dev | sh` to get a
-specific version. It takes no version argument and reads `releases/latest`, and
-every release publishes a **byte-identical** copy of that script as a release
-asset — so `.../releases/download/v0.7.7/install.sh` looks like a pin and
-installs whatever is newest.
+Upstream installers support explicit version selection since 0.7.15. A release
+script URL alone is not a selector; acq retains checksum-verified bundles rather
+than executing downloaded scripts.
 
-`acq` accepts `msb 0.6.9` through `0.6.18`, refuses `0.7.0` through `0.7.2`, and
-accepts `0.7.3` or newer. Fresh installs use pinned `0.7.7`. Remove stale copies
+`acq` admits final `msb 0.6.9` through `0.7.7`, refuses `0.7.0` through `0.7.2`, and
+adds exact `0.8.4`, not all `0.8.x`. Fresh installs select pinned `0.8.4`. Remove stale copies
 or adjust `PATH` so the intended `msb` appears first.
 
 ### Prevention / Status
@@ -2686,15 +2687,21 @@ or adjust `PATH` so the intended `msb` appears first.
   command that opens the catalog — including state-touching verbs like `acq ls`,
   which previously reached `msb` unguarded and surfaced the raw upstream error.
 - After installing `acq`, the v1 `install.sh` and `install.ps1` probe any
-  existing `msb` on `PATH` against the policy (`0.6.9` through `0.6.18` or
-  `>= 0.7.3`) and report out-of-policy versions with remediation commands without
+  existing `msb` on `PATH` against the bounded policy above
+  and report out-of-policy versions with remediation commands without
   replacing an active binary. When `msb` is not on `PATH` and the session is
   interactive without `--yes`/`-Yes`, both installers offer to install the
-  pinned `0.7.7` from a checksum-verified release bundle (or Homebrew's pinned
+  pinned `0.8.4` from a checksum-verified release bundle (or Homebrew's pinned
   formula on POSIX).
-- `scripts/verify-msb-pin` verifies the 0.7.7 install pin plus recovery behavior
+- `scripts/verify-msb-pin` targets the 0.8.4 install pin plus historical recovery behavior
   against real 0.6.18 / 0.7.2 / 0.7.3 binaries in a throwaway `MSB_HOME`. It
-  boots no VM, so it needs no virtualization and runs inside a sandbox.
+  boots no VM, so it needs no virtualization. This revised target has not been run on native hosts.
+- Untested versions fail before catalog access in Bash and Python. `msb --version`
+  is a non-catalog diagnostic. Never auto-downgrade a migrated home: stop writers
+  and back up consistently before upgrading. The boundary starts at 0.7.11;
+  0.7.12 adds protected-state downgrade refusals. Restore a consistent pre-upgrade
+  backup with its matching binary, or use the migrating binary's upstream-supported
+  recovery. See [ADR-0079](adr/0079-exact-msb-admission-before-catalog-access.md).
 
 ---
 

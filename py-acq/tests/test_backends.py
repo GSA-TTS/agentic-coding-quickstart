@@ -176,11 +176,11 @@ def test_sbx_bin_override_is_version_checked(tmp_path, monkeypatch):
 
 
 def test_supported_bin_override_passes_and_reports_its_own_version(tmp_path, monkeypatch):
-    # 0.7.8 is deliberately not a version any real msb on PATH is likely to be.
-    _fake_backend(tmp_path, monkeypatch, "msb", "msb 0.7.8")
+    # The exact candidate remains admitted when selected through the binary override.
+    _fake_backend(tmp_path, monkeypatch, "msb", "msb 0.8.4")
     assert backends.check_version(backends.BACKENDS["msb"]) is None
     status = backends.detect(backends.BACKENDS["msb"])
-    assert (status.installed, status.version) == (True, "0.7.8")
+    assert (status.installed, status.version) == (True, "0.8.4")
 
 
 @pytest.mark.parametrize("name,adapter_command", [("msb", msb.msb_command), ("sbx", sbx.sbx_command)])

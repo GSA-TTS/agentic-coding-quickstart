@@ -59,6 +59,8 @@ SBX_MIN_VERSION = (0, 39, 0)
 MSB_MIN_VERSION = (0, 6, 9)
 MSB_BLOCKED_MIN = (0, 7, 0)
 MSB_BLOCKED_MAX = (0, 7, 2)
+MSB_PINNED_VERSION = (0, 8, 4)
+MSB_LEGACY_TESTED_MAX = (0, 7, 7)
 
 # A version token: optional leading `v`, X.Y (patch optional), and an optional
 # `-prerelease` / `+build` suffix. The suffix is captured so `final` can be
@@ -364,7 +366,7 @@ def check_version(spec: BackendSpec) -> VersionProblem | None:
         if version_ge(parsed, spec.blocked_min) and version_ge(spec.blocked_max, parsed):
             return VersionProblem(
                 errors.BACKEND_VERSION_UNSUPPORTED,
-                f"acq refuses {spec.name} {parsed.string} (blocked range "
+                f"acq refuses {spec.name} {parsed.string} (known-defective migration release; blocked range "
                 f"{spec.blocked_min.string}-{spec.blocked_max.string})",
                 "move forward to the fixed release or roll back per the "
                 "backend guide",
@@ -375,6 +377,15 @@ def check_version(spec: BackendSpec) -> VersionProblem | None:
             f"acq requires a final {spec.name} release, but found a prerelease "
             f"or build ({parsed.string})",
             f"install a final {spec.name} release and retry",
+        )
+    if spec.name == "msb" and _core(parsed) > MSB_LEGACY_TESTED_MAX and _core(parsed) != MSB_PINNED_VERSION:
+        return VersionProblem(
+            errors.BACKEND_VERSION_UNSUPPORTED,
+            f"untested msb {parsed.string}; catalog was not opened (approved target: exact 0.8.4)",
+            "read-only diagnostic: msb --version. Do not auto-downgrade an already-migrated home. "
+            "Stop all writers and back up MSB_HOME consistently before upgrading. For a newer migrated home, "
+            "restore a consistent pre-upgrade backup with its matching binary, or use the migrating binary "
+            "for upstream-supported recovery; see ADR-0079",
         )
     return None
 
