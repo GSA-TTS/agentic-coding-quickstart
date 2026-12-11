@@ -1,61 +1,26 @@
 """Qualify THIS host in one command, on any OS (ADR-0062).
-
-    python -m qualification.host                 # run, record, open a ledger PR
-    python -m qualification.host --dry-run       # show the plan and any refusal; run nothing
-    python -m qualification.host --only-stale    # skip cells that are already current
-    python -m qualification.host --no-publish    # record in this checkout only
-
-It detects the host (OS, build, architecture, hypervisor), runs the committed cell
-oracle (``scripts/qualify-backend-cell``) through the harness for every backend
-claimed on this platform, and records the green runs in the committed ledger
-(``docs/qualification-ledger.json``), retiring that cell's waiver if it has one.
-Unless ``--no-publish`` is given it then commits the ledger change in a throwaway
-worktree, pushes a new ``chore/ledger-*`` branch to the upstream remote (or a personal
-fork given with ``--remote``), and opens a PR into that repository's ``main``.
-See :mod:`qualification.publish` for the safety rules (one new branch, never ``main``,
-your checkout is never touched).
-
-It works from any ledger state: a cell with no entry, a stale entry, an expired or
-missing waiver, or an already-current entry all just get a new entry (re-running is
-safe; ``--only-stale`` skips cells that are already current). It refuses to run
-unless the tree is clean and HEAD is on the publish remote's ``main``, because the entry binds
-to HEAD and the gate can only find a commit that is on ``main``.
-
-If the installed backend's ``major.minor`` is not the one the ledger accepts, it
-stops before the (long) run and names ``--accept-backend-version``, which moves the
-accepted version in the same PR; that expires every cell recorded at the old minor,
-so it is never automatic.
-
-Only green runs are recorded by default. A missing backend CLI is not evidence (the
-cell is reported SKIPPED); a real FAIL/FLAKY is recorded only with
-``--record-failures`` (the latest entry decides a cell, so a mistaken failure would
-shadow a good run).
-
-This module launches runs and edits the ledger; it is not what the runs exercise,
-so it is deliberately not part of the Tier-3 surface.
-
-Python >= 3.12, standard library only.
+See the qualification guide for guards. Outside Tier-3. Python >= 3.12, stdlib only.
 """
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 import platform
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import hostexec
 from . import publish as pub
-from dataclasses import replace
-
 from .gate import evaluate, git_changed_paths
+from .host_detection import Host, detect_host
+from .host_detection import normalize_arch as normalize_arch
+from .host_evidence import transcript_evidence as transcript_evidence
 from .ledger import (
     DEFAULT_LEDGER,
     LedgerError,
@@ -63,13 +28,12 @@ from .ledger import (
     entry_from_transcript,
     git_oracle_digest,
     load_ledger,
-    platform_token,
-    publication_problem,
     set_accepted_version,
 )
 from .matrix import CELL_ORACLE, MSB, SBX, is_claimed, same_minor, version_problem
 from .model import TRANSCRIPT_DIR_TOKEN
 from .publish import HostError
+from .scope import pr_scope_lines
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 # The image the cell oracle creates sandboxes from: acq's own default base image
@@ -87,15 +51,6 @@ _STATUS = {0: "PASS", 1: "FAIL", 2: "BLOCKED", 3: "FLAKY"}
 _OK = ("PASS", "CURRENT")
 
 
-@dataclass(frozen=True)
-class Host:
-    system: str
-    arch: str
-    os_build: str
-    hypervisor: str
-    platform: str
-
-
 @dataclass
 class Result:
     backend: str
@@ -105,61 +60,15 @@ class Result:
     transcript: Path | None = None
 
 
-def normalize_arch(machine: str) -> str:
-    """The harness's raw arch value (Windows reports AMD64; the ADR uses x86_64)."""
-    return {"amd64": "x86_64", "x64": "x86_64"}.get(machine.lower(), machine)
-
-
-def _translated_x86_on_arm_mac() -> bool:
-    if sys.platform != "darwin":
-        return False
-    proc = subprocess.run([*hostexec.command("sysctl"), "-n", "sysctl.proc_translated"], capture_output=True, text=True)
-    return proc.returncode == 0 and proc.stdout.strip() == "1"
-
-
-def _os_build(system: str) -> str:
-    if system == "Darwin":
-        version = platform.mac_ver()[0]
-        if version.startswith("10.16"):  # a Python built against an old SDK lies on macOS 11+
-            proc = subprocess.run([*hostexec.command("sw_vers"), "-productVersion"], capture_output=True, text=True)
-            version = proc.stdout.strip() or version
-        return version
-    return platform.version() if system == "Windows" else platform.release()
-
-
-def _is_musl() -> bool:
-    return any(Path("/lib").glob("ld-musl-*"))
-
-
-def detect_host(
-    *, system: str | None = None, machine: str | None = None, build: str | None = None,
-    kvm_usable: bool | None = None, translated: bool | None = None, musl: bool | None = None,
-) -> Host:
-    """Identify this host, failing closed on anything that would mislabel the cell."""
-    system = system or platform.system()
-    arch = normalize_arch(machine or platform.machine())
-    if system == "Darwin" and arch == "x86_64" and (
-        _translated_x86_on_arm_mac() if translated is None else translated
-    ):
-        raise HostError("this Python runs under Rosetta; use a native arm64 Python so the cell is labelled correctly")
-    if system == "Darwin":
-        hypervisor = "hvf"
-    elif system == "Windows":
-        hypervisor = "wsl2"
-    elif system == "Linux":
-        if _is_musl() if musl is None else musl:
-            raise HostError("this host uses musl libc (linux-musl), which is not a claimed platform")
-        usable = os.access("/dev/kvm", os.R_OK | os.W_OK) if kvm_usable is None else kvm_usable
-        if not usable:
-            raise HostError("/dev/kvm is missing or not accessible; msb and sbx need KVM on Linux")
-        hypervisor = "kvm"
-    else:
-        raise HostError(f"unsupported OS {system!r}")
-    try:
-        token = platform_token(system, arch)
-    except LedgerError as exc:
-        raise HostError(str(exc)) from None
-    return Host(system, arch, build or _os_build(system), hypervisor, token)
+@dataclass(frozen=True, kw_only=True)
+class RunPlan:
+    root: Path
+    host: Host
+    to_run: list[str]
+    rev: str
+    sha: str
+    remote: str | None
+    slug: str | None
 
 
 def backend_version(backend: str, *, which=hostexec.which, run=subprocess.run) -> str | None:
@@ -271,48 +180,6 @@ def _scrub(line: str) -> str:
     return re.sub(r"\bdir=.*$", f"dir={SCRUBBED_DIR}", line)
 
 
-def transcript_evidence(recorded: list[Result]) -> list[str]:
-    """The transcripts themselves, for the PR body, as collapsed blocks.
-
-    A transcript is ~1 KB of metadata and hashes — verdict, the oracle's argv,
-    backend version, OS build, arch, hypervisor, commit and artifact SHA, and a
-    SHA-256 *digest* of the observed output. The harness never records raw output,
-    the environment or a host-local path, so it can be published as it is.
-
-    Each block is the file's exact bytes: the lines between the fences, each
-    followed by a newline, hash to the ``transcript_sha256`` the ledger records,
-    which is the digest shown beside it. That is what lets anyone audit the entry
-    from the PR alone (``python -m qualification.gate verify-evidence``), and why the
-    copies left on the host that ran them are disposable once the PR is open. A
-    transcript that cannot be shown verbatim (:func:`publication_problem`) is not
-    shown at all; ``record`` refuses such a transcript in the first place.
-    """
-    blocks: list[str] = []
-    for r in recorded:
-        if r.transcript is None:
-            continue
-        try:
-            raw = r.transcript.read_bytes()
-            doc = json.loads(raw)
-        except (OSError, ValueError) as exc:
-            # Never the exception text itself: an OSError's carries the absolute path.
-            reason = (exc.strerror if isinstance(exc, OSError) else None) or type(exc).__name__
-            blocks += [f"<!-- {r.backend}: transcript unreadable ({reason}) -->", ""]
-            continue
-        problem = publication_problem(doc, raw)
-        if problem:
-            blocks += [f"<!-- {r.backend}: transcript not inlined: {problem} -->", ""]
-            continue
-        digest = hashlib.sha256(raw).hexdigest()
-        blocks += [
-            f"<details><summary><code>transcript.json</code> — {r.backend} "
-            f"(sha256 <code>{digest}</code>)</summary>",
-            "", "```json", raw.decode("ascii").removesuffix("\n"), "```", "",
-            "</details>", "",
-        ]
-    return blocks
-
-
 def pr_text(
     host: Host, recorded: list[Result], rev: str, accept: dict[str, str] | None = None, expired: list[str] | None = None,
     remote: str = "origin",
@@ -325,6 +192,7 @@ def pr_text(
         "", "```text",
         *[_scrub(r.result_line or f"{r.backend} {r.status}") for r in recorded],
         "```", "",
+        *pr_scope_lines(recorded),
     ]
     if accept:
         moved = ", ".join(f"{b} {v}" for b, v in sorted(accept.items()))
@@ -472,8 +340,17 @@ def _run(args: argparse.Namespace) -> int:
             return 2
         return 0
 
+    context = RunPlan(root=root, host=host, to_run=to_run, rev=rev, sha=sha, remote=remote, slug=slug)
+    return _execute_plan(args, context, results=results, versions=versions, proposed=proposed)
+
+
+def _execute_plan(args, context: RunPlan, *, results: list[Result], versions: dict, proposed: dict):
+    """Execute the approved run plan and record/publish its settled results."""
+    root, host, rev, sha, remote, slug = (
+        context.root, context.host, context.rev, context.sha, context.remote, context.slug,
+    )
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    for b in to_run:
+    for b in context.to_run:
         out = root / "tmp" / f"qualify-out-{stamp}" / f"transcript-{b}"
         print(f"\n== {b} {versions[b]} ==", flush=True)
         r = run_backend(harness_command(host, b, versions[b], rev, sha, out, args.timeout), out, b)

@@ -244,8 +244,8 @@ class FakeRaw:
         raise AssertionError(f"unexpected raw call {argv}")
 
 
-CANARY_LINES = {0: "RESULT: PASS\nRESULT PASS msb=0.7.7 image=i host=h rev=r dir=d\n",
-                1: "RESULT: FAIL\nRESULT FAIL msb=0.7.7 image=i host=h rev=r dir=d\n"}
+CANARY_LINES = {0: "RESULT: PASS\nRESULT PASS msb=0.7.7 image=i host=Linux x86_64 rev=r dir=d\n",
+                1: "RESULT: FAIL\nRESULT FAIL msb=0.7.7 image=i host=Linux x86_64 rev=r dir=d\n"}
 
 
 def cell(tmp_path, backend="msb", canary=0, deadline=None, windows=False, **knobs):
@@ -374,6 +374,45 @@ def test_only_canary_exit_1_with_its_result_fail_line_is_a_failure(tmp_path, sta
     assert c.failures == [] and c.blocked == ["ro-mount canary"]
 
 
+@pytest.mark.parametrize("windows", [False, True])
+@pytest.mark.parametrize("status,out,exit_code", [
+    (0, CANARY_LINES[0] + CANARY_LINES[1], 2),
+    (0, CANARY_LINES[1] + CANARY_LINES[0], 2),
+    (0, CANARY_LINES[0] + CANARY_LINES[0], 2),
+    (0, "RESULT PASS extra\n", 2),
+    (0, CANARY_LINES[0] + "RESULT PASS extra\n", 2),
+    (0, "RESULT PASS msb=x image=i host=Linux x86_64 rev=r\n", 2),
+    (0, "RESULT PASS msb= image=i host=Linux x86_64 rev=r dir=d\n", 2),
+    (0, "RESULT MAYBE msb=x image=i host=Linux x86_64 rev=r dir=d\n", 2),
+    (1, "RESULT FAIL extra\n", 2),
+    (1, CANARY_LINES[0] + CANARY_LINES[1], 1),
+    (1, CANARY_LINES[1] + CANARY_LINES[0], 1),
+    (1, "RESULT PASS extra\n" + CANARY_LINES[1], 1),
+    (1, CANARY_LINES[1], 1),
+    (0, CANARY_LINES[0].replace("host=Linux x86_64", "host=MINGW64_NT-10.0 x86_64")
+        .replace("dir=d", "dir=C:/Users/Test User/evidence"), 0),
+    (0, CANARY_LINES[0].replace("host=Linux x86_64", "host=unknown"), 0),
+    (0, CANARY_LINES[0].replace("msb=0.7.7", "msb=version not parsed"), 0),
+    (0, CANARY_LINES[0].replace("msb=0.7.7", "msb=0.9.0-rc.1"), 0),
+])
+def test_canary_requires_one_well_formed_result_unless_exit_1_confirms_a_failure(
+        tmp_path, windows, status, out, exit_code):
+    c, _fake, _raw = cell(tmp_path, canary=(status, out), windows=windows)
+    assert c.run() == exit_code
+    assert c.failures == (["ro-mount canary"] if exit_code == 1 else [])
+    assert c.blocked == (["ro-mount canary"] if exit_code == 2 else [])
+
+
+def test_windows_qualification_docs_carry_scope_in_transcript_and_pr():
+    for name in ("docs/howto/qualification.md",
+                 "docs/adr/0066-windows-defaults-to-the-python-implementation.md"):
+        text = (REPO_ROOT / name).read_text()
+        assert "transcript" in text and "PR text" in text
+        assert "ro_host_config" in text and "ro_effect" in text
+    assert "ledger PR text" in qbc.__doc__
+    assert "QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary" in qbc.__doc__
+
+
 def test_an_unreadable_pid1_environment_is_a_reported_gap(tmp_path, capsys):
     c, _fake, _raw = cell(tmp_path, "sbx", pid1=False)
     assert c.run() == 2
@@ -381,13 +420,74 @@ def test_an_unreadable_pid1_environment_is_a_reported_gap(tmp_path, capsys):
     assert "/proc/1/environ is unreadable" in capsys.readouterr().err
 
 
-def test_windows_msb_reports_the_ro_mount_platform_exception_as_blocked(tmp_path, capsys):
-    # acq never asks for the mount on Windows, so the guest has none; that is a
-    # documented platform exception (BLOCKED), not a failure this run found.
-    c, _fake, _raw = cell(tmp_path, "msb", 0, windows=True, ro=False, mount_opts="", host_dir=False)
+@pytest.mark.parametrize("canary,exit_code,report", [
+    (0, 0, "PASS"),
+    (1, 1, "FAIL"),
+    (None, 2, "BLOCKED"),
+    (2, 2, "BLOCKED"),
+    ((0, ""), 2, "BLOCKED"),
+    ((1, ""), 2, "BLOCKED"),
+    ((0, CANARY_LINES[1]), 2, "BLOCKED"),
+    ((1, CANARY_LINES[0]), 2, "BLOCKED"),
+    ((2, "detail      : sandbox never became exec-ready\nRESULT BLOCKED msb=x\n"), 2, "BLOCKED"),
+])
+def test_windows_msb_reports_the_ro_mount_canary_result(tmp_path, capsys, canary, exit_code, report):
+    # Windows has no acq-requested mount: qualify msb's :ro enforcement only.
+    c, fake, raw = cell(tmp_path, "msb", canary, windows=True, ro=False, mount_opts="", host_dir=False)
+    calls = []
+    run_canary = c.canary
+    c.canary = lambda timeout: calls.append(timeout) or run_canary(timeout)
+    assert c.run() == exit_code
+    assert calls == [qbc.CANARY_TIMEOUT]
+    assert c.failures == (["ro-mount canary"] if report == "FAIL" else [])
+    assert c.blocked == (["ro-mount canary"] if report == "BLOCKED" else [])
+    assert not any(call[2] == "exec" and "ro=" in call[-1] for call in fake.calls)
+    assert raw.msb_removed == [c.names.canary_sandbox]
+    err = capsys.readouterr().err
+    assert err.splitlines().count("QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary") == 1
+    assert f"{report}: ro-mount canary:" in err
+    assert "scripts/qualify-msb-ro-mount" in err
+    assert "msb's :ro host enforcement, not acq's mount request" in err
+    assert "skipped ro_host_config record check and ro_effect guest/host-directory check" in err
+    assert "acq does not request the read-only trusted-config mount on Windows" in err
+    assert c.names.value not in err
+    if report == "PASS":
+        assert "proves msb's :ro host enforcement" in err
+    if isinstance(canary, tuple) and "sandbox never" in canary[1]:
+        assert "sandbox never became exec-ready" in err
+    if canary is None:
+        assert "no usable bash, or it timed out" in err
+
+
+def test_windows_canary_blocked_reason_masks_the_secret(tmp_path, capsys):
+    c, _fake, _raw = cell(tmp_path, windows=True)
+    c.canary = lambda timeout: (2, f"detail      : cannot run {c.names.value}\nRESULT BLOCKED msb=x\n")
     assert c.run() == 2
-    assert c.failures == [] and c.blocked == ["ro mount"]
-    assert "not reviewed for read-only enforcement" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "cannot run <masked>" in err
+    assert c.names.value not in err
+
+
+def test_canary_runner_uses_resolved_bash_and_the_isolated_pinned_environment(tmp_path, monkeypatch):
+    names = qbc.make_names("msb", NONCE)
+    env = {"PATH": "/absolute/bin", "ACQ_SECRET_NO_LIVE_REFEED": "1", "QUALIFY_IMAGE": "ignored"}
+    calls = []
+    monkeypatch.setattr(qbc, "find_bash", lambda path: "/git/bin/bash.exe")
+
+    def run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return FakeBackend.done(0, CANARY_LINES[0])
+
+    monkeypatch.setattr(qbc, "run_process", run)
+    _acq, _raw, canary = qbc._step_runners(env, tmp_path, names)
+    assert canary(42) == (0, CANARY_LINES[0])
+    assert calls == [(["/git/bin/bash.exe", str(REPO_ROOT / "scripts/qualify-msb-ro-mount")], {
+        "env": qbc.canary_env(env, names), "timeout": 42,
+        "cwd": str(REPO_ROOT), "grace": qbc.CANARY_GRACE,
+    })]
+    monkeypatch.setattr(qbc, "find_bash", lambda path: None)
+    assert canary(42) == (None, "")
+    assert len(calls) == 1
 
 
 def test_provenance_root_matches_where_the_isolated_acq_keeps_it(tmp_path):

@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-12-08"
+last_updated: "2026-12-10"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", ".github/workflows/qualification-currency.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -94,6 +94,20 @@ refused, since they would mislabel the cell, and so is a backend below the ADR-0
 floors (msb below 0.7.7 or in 0.7.0–0.7.2, sbx below 0.39.0), since a run on it is not
 evidence.
 
+Windows/MSB runs carry their bounded read-only scope in the transcript, ledger
+entry and visible PR text: `ro_host_config` and `ro_effect` were skipped, with
+standalone canary enforcement as the basis. No companion console output is needed.
+New Windows/MSB PASS recordings require transcript v2 and this exact scope; v1
+decoding is not permission to record new scope-less evidence. The three immutable
+Windows/MSB PASS entries recorded on 2026-11-07/08 (MSB 0.7.11, revisions
+`ad4f66bd6c92`, `548ad9540f41`, `a05f74d4bdaf`) are the only scope-less exceptions.
+They were **recorded before the scope field existed; `ro_host_config` and
+`ro_effect` were skipped or not exercised**. Their PASS is bounded, not proof of
+those two controls. The evaluator preserves their exact identities, subject to
+the existing currency/binding rules; dates or schema v1 alone grant no exemption.
+Existing transcript bytes and hashes are unchanged; historical verification does
+not authorize appending an old entry as new evidence.
+
 The ledger PR carries each `transcript.json` inline, byte for byte, in a collapsed
 block with its SHA-256: the lines inside the block, each ending in a newline, are the
 file, and hash to the `transcript_sha256` its ledger entry records. Anyone can check
@@ -168,7 +182,7 @@ musl libc, macOS x86_64 (Intel Mac, every backend), and sbx on Linux aarch64.
 
 | # | Oracle | What it proves | Host(s) it needs |
 |---|--------|----------------|------------------|
-| 1 | read-only trusted-config mount | in the cell's own guest the mount is `ro`, a write fails with EROFS and the host directory is unchanged; acq records the mount; the canary (run by the cell oracle) shows this msb keeps `:ro` against remounts | msb on KVM/HVF |
+| 1 | read-only trusted-config mount | outside Windows, the cell's own guest mount is `ro`, a write fails with EROFS, the host is unchanged and acq records the mount; on every msb host the canary shows msb keeps `:ro` against remounts (Windows qualifies only this host enforcement) | msb on Linux/macOS/Windows x64 |
 | 2 | secret binding and non-exposure | a credential bound before create shows up in the guest as a non-empty placeholder, the value is in neither the guest's environment nor PID 1's, and secret / provider-credential set/ls/rm never print it; swap-on-the-wire is not checked (see below) | msb and sbx |
 | 3 | real backend behaviour | create/ls/exec/rm boot contract and built-in kit apply (the committed cell oracle); attach and version fail-closed asserted elsewhere | msb and sbx |
 | 4 | offline completeness | network-blocked install + smoke | **blocked** (release automation) |
@@ -177,8 +191,8 @@ musl libc, macOS x86_64 (Intel Mac, every backend), and sbx on Linux aarch64.
 
 ### Oracle 1 — read-only trusted-config mount
 
-On msb cells the cell oracle checks, in the cell's **own** guest, the effect of the
-read-only trusted-config mount (ADR-0035/ADR-0059):
+On non-Windows msb cells the cell oracle checks, in the cell's **own** guest, the
+effect of the read-only trusted-config mount (ADR-0035/ADR-0059):
 
 - `/proc/mounts` lists `/var/lib/acq/host` (where acq mounts the sandbox's host-config
   directory) with the `ro` option;
@@ -188,17 +202,32 @@ read-only trusted-config mount (ADR-0035/ADR-0059):
   (`$XDG_STATE_HOME/acq/provenance/msb/<sandbox>.<checksum>.config`, the layout both
   implementations use) is byte-identical after the attempt.
 
-On Windows acq never requests this mount, because msb's Windows filesystem backend
-has not been reviewed for read-only enforcement (ADR-0066). The oracle reports that
-as `BLOCKED` with the reason, not `FAIL`: the windows-x64 msb cell cannot qualify until
-that review is done or the cell is waived.
+On Windows acq still does not request this mount (ADR-0066). The cell skips only
+the `ro_host_config` record check and `ro_effect` guest/host-directory check because
+there is no acq-requested mount to inspect. Instead it runs the same committed
+canary and reports its real result: PASS qualifies **msb's `:ro` host enforcement**,
+not acq's mount request; FAIL fails the cell; no conclusion or inability to run
+blocks it with the reason. The oracle emits exactly one fixed stderr line:
+`QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary`.
+The harness accepts only that exact ASCII statement (LF or CRLF), retaining the
+structured `scope` in each Windows/MSB attempt and the ledger entry; the generated
+PR text visibly names both skipped checks and the standalone canary basis.
+A missing line on exit 0, or a malformed/duplicate marker, gives BLOCKED instead
+of PASS. Other output is hashed, never persisted. Windows/MSB transcripts use
+schema v2; other cells still use v1. The decoder accepts historical v1 evidence
+unchanged, and the ledger's v1 schema gains only an optional, fixed `scope` field.
+Canonical transcript bytes and `transcript_sha256` rules are unchanged.
+This does not change acq's Windows platform gate or waive other controls.
 
-It also checks that acq's sandbox record declares the mount (`ro_host_config`, what
-acq's own fail-closed gate keys on), and runs the committed canary. The canary shows,
+Outside Windows it also checks that acq's sandbox record declares the mount
+(`ro_host_config`, what acq's own fail-closed gate keys on). All msb cells run the
+committed canary. The canary shows,
 in a sandbox of its own, that this msb keeps a `:ro` volume read-only even when the
 guest tries to remount it read-write; the cell oracle does not attempt a remount in its
-own guest. Canary exit `1` together with its `RESULT FAIL` line fails the cell; exit
-`0` counts only with its `RESULT PASS` line; anything else, a timeout, or no usable
+own guest. Canary exit `1` together with a valid `RESULT FAIL` line fails the cell;
+exit `0` counts only with exactly one syntactically valid `RESULT PASS` line.
+Extra or malformed result lines block the cell, except that exit `1` with a valid
+FAIL line retains FAIL even with conflicting lines. Anything else, a timeout, or no usable
 `bash` makes it `BLOCKED`. The canary's sandbox is given this run's nonce name
 (`acq-qual-ro-<nonce>`, via `QUALIFY_SANDBOX_NAME`), and teardown removes it too, in
 case the canary was stopped before its own cleanup ran. On Windows the WSL launcher (`System32\bash.exe`,
@@ -409,8 +438,8 @@ Record the sequence and its observed refusal/recovery in the transcript.
 Ordinary-user (`principal_elevation: "ordinary_user"`) installation and
 hypervisor operation were demonstrated in the initial Windows x64 cell runs.
 Both Windows x64 cells still require a current `scripts/qualify-backend-cell`
-run under the explicit Python preview launcher (ADR-0053) and, for `msb`, the Windows
-sandbox-control review noted under Oracle 1 above.
+run under the explicit Python preview launcher (ADR-0053), including the canary
+result and bounded Windows MSB evidence described under Oracle 1 above.
 
 ---
 

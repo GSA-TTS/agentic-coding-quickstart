@@ -52,8 +52,17 @@ backend). The oracle checks ``sbx secret ls --json`` first and reports BLOCKED
                             in a sandbox of its own, that this msb keeps a ``:ro``
                             volume read-only even against remount attempts. Canary
                             exit 1 with its ``RESULT FAIL`` line is FAIL; exit 0
-                            needs its ``RESULT PASS`` line; anything else, a
-                            timeout, or no usable ``bash`` is BLOCKED.
+                            needs exactly one well-formed ``RESULT PASS`` line;
+                            conflicting lines retain FAIL only with exit 1 and a
+                            valid ``RESULT FAIL`` line. Anything else, a
+                            timeout, or no usable ``bash`` is BLOCKED. Windows
+                            runs only the canary: acq does not request that mount
+                            there, so its record and cell-guest checks do not apply.
+                             One fixed stderr line declares the bounded scope:
+                             QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary
+                             The harness allowlists it into transcript scope and
+                             ledger PR text; missing/malformed/duplicate scope
+                             cannot become a Windows msb PASS. No raw output is stored.
 
 Not covered here, because they need something an unattended run on one host
 cannot provide: swap-on-the-wire substitution (an endpoint that reports the
@@ -133,6 +142,7 @@ import importlib.util
 import json
 import math
 import os
+import re
 import secrets
 import shutil
 import signal
@@ -155,13 +165,11 @@ CRED_HOST = "qualify.invalid"
 # acq.backends/common.sh, ``state.provenance_dir`` in py-acq). The provenance
 # root is ``$XDG_STATE_HOME/acq/provenance``; it does not follow ACQ_STATE_DIR.
 HOST_CONFIG_GUEST_DIR = "/var/lib/acq/host"
-# acq never requests the read-only trusted-config mount on Windows: msb's Windows
-# filesystem backend has not been reviewed for read-only enforcement (ADR-0066,
-# py-acq ``security.ro_mount_platform_problem``). Oracle 1 cannot pass there, and
-# that is a known platform exception, not a defect this run found.
-WINDOWS_RO_MOUNT = ("acq does not request the read-only trusted-config mount on Windows "
-                    "(msb's Windows filesystem backend is not reviewed for read-only enforcement, "
-                    "ADR-0066); this cell needs that review, or a waiver")
+# The Windows canary qualifies msb's enforcement, not acq's mount request
+# (ADR-0066); py-acq's security.ro_mount_platform_problem remains unchanged.
+WINDOWS_RO_MOUNT = ("skipped ro_host_config record check and ro_effect guest/host-directory check: "
+                    "acq does not request the read-only trusted-config mount on Windows "
+                    "(ADR-0066); the canary checks msb's :ro host enforcement, not acq's mount request")
 HOST_CONFIG_GLOB = "{backend}/{sandbox}.*.config"
 
 # A file the pinned usai-provider kit places in the guest (its ``files`` list).
@@ -574,6 +582,20 @@ def snapshot(root: Path | None) -> dict[str, bytes] | None:
         return None
 
 
+def canary_verdict(status: int | None, out: str) -> str:
+    """Accept exactly the canary's final RESULT shape, including its identity fields."""
+    lines = [x for x in out.splitlines() if x.startswith("RESULT ")]
+    pattern = r"RESULT (PASS|FAIL|BLOCKED) msb=.+? image=\S+ host=.+? rev=\S+ dir=.+"
+    matches = [re.fullmatch(pattern, line) for line in lines]
+    if len(matches) == 1 and matches[0] is not None:
+        return matches[0][1]
+    # Conflicting/extra lines are BLOCKED, except exit 1 with a valid FAIL line:
+    # retain that observed failure rather than soften it to an inconclusive result.
+    if status == 1 and any(match is not None and match[1] == "FAIL" for match in matches):
+        return "FAIL"
+    return "invalid or multiple" if lines else ""
+
+
 class DeadlineReached(Exception):
     """The run's time budget ran out before a step could start."""
 
@@ -763,8 +785,27 @@ class Cell:
     def ro_mount(self) -> None:
         """oracle 1 (msb): the trusted-config mount is read-only in this guest; acq records it; msb enforces ``:ro``."""
         if self.windows:
-            self.block("ro mount", WINDOWS_RO_MOUNT)
-            return
+            print("QUALIFY-SCOPE skipped=ro_host_config,ro_effect basis=canary", file=sys.stderr)
+            print(f"ro mount: {WINDOWS_RO_MOUNT}", file=sys.stderr)
+        else:
+            self.ro_mount_record_and_effect()
+        status, out = self.canary(self.budget(CANARY_TIMEOUT))
+        self._deadline_check(status)
+        verdict = canary_verdict(status, out)
+        if status == 1 and verdict == "FAIL":
+            self.fail("ro-mount canary", "scripts/qualify-msb-ro-mount reported a write through the :ro volume")
+        elif not (status == 0 and verdict == "PASS"):
+            reason = "no usable bash, or it timed out" if status is None else f"exit {status}, RESULT {verdict or 'missing'}"
+            detail = next((x.split(":", 1)[1].strip() for x in out.splitlines() if x.startswith("detail ") and ":" in x), "")
+            if detail:
+                reason += "; " + detail.replace(self.names.value, "<masked>")
+            self.block("ro-mount canary", f"scripts/qualify-msb-ro-mount: no conclusion ({reason})")
+        elif self.windows:
+            print("PASS: ro-mount canary: scripts/qualify-msb-ro-mount proves msb's :ro host enforcement",
+                  file=sys.stderr)
+
+    def ro_mount_record_and_effect(self) -> None:
+        """Check acq's requested mount; Windows has no such request."""
         n = self.names
         records = sorted((self.state_dir / self.backend).glob(f"{n.sandbox}.*.json"))
         try:
@@ -774,15 +815,6 @@ class Cell:
         if not (isinstance(record, dict) and record.get("ro_host_config") is True):
             self.fail("ro mount record", "acq's sandbox record does not declare the read-only trusted-config mount")
         self.ro_effect()
-        status, out = self.canary(self.budget(CANARY_TIMEOUT))
-        self._deadline_check(status)
-        # The verdict needs the canary's own RESULT line, not just an exit status.
-        verdict = next((x.split()[1] for x in out.splitlines() if x.startswith("RESULT ") and len(x.split()) > 1), "")
-        if status == 1 and verdict == "FAIL":
-            self.fail("ro-mount canary", "scripts/qualify-msb-ro-mount reported a write through the :ro volume")
-        elif not (status == 0 and verdict == "PASS"):
-            reason = "no usable bash, or it timed out" if status is None else f"exit {status}, RESULT {verdict or 'missing'}"
-            self.block("ro-mount canary", f"no conclusion ({reason})")
 
     def ro_effect(self) -> None:
         """In this cell's own guest: ``ro`` in /proc/mounts, a write fails with EROFS, the host is unchanged."""

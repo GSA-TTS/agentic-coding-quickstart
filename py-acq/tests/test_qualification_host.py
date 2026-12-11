@@ -130,7 +130,8 @@ def test_check_checkout_requires_clean_tree_on_main(tmp_path):
 
     run(work, "switch", "-q", "-c", "side")
     (work / "f.txt").write_text("1")
-    run(work, "add", "-A"); run(work, "commit", "-qm", "unpushed")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "unpushed")
     with pytest.raises(pub.HostError, match="not on origin/main"):
         pub.check_checkout(work, "origin")
 
@@ -145,7 +146,9 @@ def test_artifact_sha256_is_stable_and_tracks_content(tmp_path):
     work = make_remote_repo(tmp_path)
     first = pub.artifact_sha256(work)
     assert first == pub.artifact_sha256(work) and len(first) == 64
-    (work / "new.txt").write_text("x"); run(work, "add", "-A"); run(work, "commit", "-qm", "two")
+    (work / "new.txt").write_text("x")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "two")
     assert pub.artifact_sha256(work) != first
 
 
@@ -287,6 +290,28 @@ def test_harness_command_has_no_secrets_and_matches_the_cell():
     assert cmd[cmd.index("--hypervisor") + 1] == "hvf"
     assert cmd[-3:] == ["--backend", "msb"][-3:] or cmd[-2:] == ["--backend", "msb"]
     assert "scripts" in cmd[cmd.index("--") + 2]
+
+
+def test_execute_plan_preserves_named_inputs_and_mutable_results(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    args = host._build_parser().parse_args(["--no-publish", "--timeout", "917"])
+    context = host.RunPlan(root=tmp_path, host=macos(), to_run=["msb"], rev="r" * 40,
+                           sha="s" * 64, remote=None, slug=None)
+    result = host.Result("msb", "PASS", transcript=tmp_path / "transcript.json")
+    run_backend = Mock(return_value=result)
+    apply_results = Mock()
+    monkeypatch.setattr(host, "run_backend", run_backend)
+    monkeypatch.setattr(host, "apply_results", apply_results)
+    results, versions, proposed = [], {"msb": "0.7.7"}, {"msb": "0.7.7"}
+
+    assert host._execute_plan(args, context, results=results, versions=versions, proposed=proposed) == 0
+    command, out, backend = run_backend.call_args.args
+    assert command == host.harness_command(macos(), "msb", "0.7.7", "r" * 40, "s" * 64, out, 917)
+    assert out.parent.parent == tmp_path / "tmp"
+    assert backend == "msb" and results == [result]
+    apply_results.assert_called_once_with(tmp_path / host.DEFAULT_LEDGER, results, macos(), False, proposed)
+    assert versions == proposed == {"msb": "0.7.7"}
 
 
 def test_run_backend_maps_exit_codes_and_reads_the_result_line(tmp_path):
@@ -476,7 +501,8 @@ def test_check_identity_and_reachability(tmp_path, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     with pytest.raises(pub.HostError, match="user.name"):
         pub.check_identity(work)
-    run(work, "config", "user.name", "t"); run(work, "config", "user.email", "t@example.invalid")
+    run(work, "config", "user.name", "t")
+    run(work, "config", "user.email", "t@example.invalid")
     pub.check_identity(work)
     pub.check_remote_reachable(work, "origin")
     run(work, "remote", "add", "dead", str(tmp_path / "nowhere.git"))
@@ -489,7 +515,9 @@ def test_check_identity_and_reachability(tmp_path, monkeypatch):
 def committed_ledger(tmp_path, **kw):
     work = make_remote_repo(tmp_path)
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(kw["doc"]))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "ledger"); run(work, "push", "-q", "origin", "main")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "ledger")
+    run(work, "push", "-q", "origin", "main")
     return work
 
 
@@ -514,7 +542,6 @@ VERSIONS = {"msb": "0.7.11", "sbx": "0.51.2"}
 
 @pytest.mark.parametrize("state", ["empty", "waived", "expired-waiver", "stale", "current"])
 def test_plan_handles_every_starting_ledger_state(tmp_path, state):
-    from datetime import timedelta
     work = make_remote_repo(tmp_path)
     doc = ledger_doc()
     if state == "waived":
@@ -522,11 +549,15 @@ def test_plan_handles_every_starting_ledger_state(tmp_path, state):
     if state == "expired-waiver":
         doc["waivers"] = [{"backend": b, "platform": "macos-arm64", "reason": "r", "expires": "2000-01-01"} for b in VERSIONS]
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(doc))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "l"); run(work, "push", "-q", "origin", "main")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "l")
+    run(work, "push", "-q", "origin", "main")
     if state in ("stale", "current"):
         doc["entries"] = [entry_for(work, b, days_ago=120 if state == "stale" else 1) for b in VERSIONS]
         (work / "docs" / "qualification-ledger.json").write_text(json.dumps(doc))
-        run(work, "add", "-A"); run(work, "commit", "-qm", "l2"); run(work, "push", "-q", "origin", "main")
+        run(work, "add", "-A")
+        run(work, "commit", "-qm", "l2")
+        run(work, "push", "-q", "origin", "main")
     to_run, skipped, accept, notes = host.plan(work, macos(), ["msb", "sbx"], VERSIONS, only_stale=False, accept_flag=False)
     assert to_run == ["msb", "sbx"] and skipped == [] and accept == {}  # always runs unless --only-stale
     to_run, skipped, _, _ = host.plan(work, macos(), ["msb", "sbx"], VERSIONS, only_stale=True, accept_flag=False)
@@ -557,7 +588,9 @@ def test_apply_results_moves_the_accepted_version(tmp_path):
 
 def test_apply_results_works_with_no_waiver_present(tmp_path):
     ledger = make_ledger(tmp_path)
-    doc = json.loads(ledger.read_text()); doc["waivers"] = []; ledger.write_text(json.dumps(doc))
+    doc = json.loads(ledger.read_text())
+    doc["waivers"] = []
+    ledger.write_text(json.dumps(doc))
     assert len(host.apply_results(ledger, [make_transcript(tmp_path, "msb")], macos(), False,
                                   repo=oracle_repo(tmp_path))) == 1
 
@@ -589,8 +622,11 @@ def test_musl_hosts_are_refused():
 def setup_cli(tmp_path, monkeypatch, doc):
     work = make_remote_repo(tmp_path)
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(doc))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "ledger"); run(work, "push", "-q", "origin", "main")
-    run(work, "config", "user.name", "t"); run(work, "config", "user.email", "t@example.invalid")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "ledger")
+    run(work, "push", "-q", "origin", "main")
+    run(work, "config", "user.name", "t")
+    run(work, "config", "user.email", "t@example.invalid")
     fork = tmp_path / "fork.git"
     run(tmp_path, "init", "-q", "--bare", str(fork))
     run(work, "remote", "add", "fork", "https://github.com/me/agentic-coding-quickstart")
@@ -682,14 +718,18 @@ def test_publish_is_idempotent_and_only_stale_skips_current_cells(tmp_path, monk
     monkeypatch.setattr(host, "run_backend", fake_runner(tmp_path, head, {}))
     assert host.main(["--remote", "fork"]) == 0
     # a second run (different second, so a different branch) is allowed and adds fresh entries
-    import time; time.sleep(1.1)
-    (tmp_path / "t-msb").rename(tmp_path / "t-msb-1"); (tmp_path / "t-sbx").rename(tmp_path / "t-sbx-1")
+    import time
+    time.sleep(1.1)
+    (tmp_path / "t-msb").rename(tmp_path / "t-msb-1")
+    (tmp_path / "t-sbx").rename(tmp_path / "t-sbx-1")
     assert host.main(["--remote", "fork"]) == 0
     assert len(run(fork, "branch", "--list").split()) == 2
     # --only-stale, against a ledger where both cells are already current, runs nothing
     current = ledger_doc([entry_for(work, "msb"), entry_for(work, "sbx")])
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(current))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "cur"); run(work, "push", "-q", "origin", "main")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "cur")
+    run(work, "push", "-q", "origin", "main")
     run(work, "update-ref", "refs/remotes/fork/main", "HEAD")
     monkeypatch.setattr(host, "run_backend", lambda *a, **k: pytest.fail("must not run"))
     assert host.main(["--remote", "fork", "--only-stale"]) == 0
@@ -769,7 +809,9 @@ def test_accepted_version_is_not_moved_for_a_backend_skipped_by_only_stale(tmp_p
     work, fork, head = setup_cli(tmp_path, monkeypatch, ledger_doc())
     current = ledger_doc([entry_for_head(head, "msb")])
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(current))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "cur"); run(work, "push", "-q", "origin", "main")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "cur")
+    run(work, "push", "-q", "origin", "main")
     run(work, "update-ref", "refs/remotes/fork/main", "HEAD")
     head = run(work, "rev-parse", "HEAD").strip()
     monkeypatch.setattr(host, "backend_version", lambda b: "0.8.0" if b == "msb" else "0.51.0")
@@ -793,7 +835,8 @@ def test_blast_radius_names_the_cells_a_version_move_expires(tmp_path):
                                                       "arch": "x86_64", "hypervisor": "kvm",
                                                       "transcript_sha256": "f" * 64}])
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(doc))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "l")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "l")
     assert host.blast_radius(work, {"msb": "0.8.0"}) == ["msb/linux-x86_64", "msb/macos-arm64"]
     # the host's own cell is excluded: the run being published re-qualifies it
     assert host.blast_radius(work, {"msb": "0.8.0"}, macos()) == ["msb/linux-x86_64"]
@@ -852,7 +895,8 @@ def test_a_current_cell_that_also_has_a_waiver_keeps_it_when_skipped(tmp_path, m
     doc = ledger_doc([entry_for_head(head, "msb")], waivers=[
         {"backend": "msb", "platform": "macos-arm64", "reason": "r", "expires": "2999-01-01"}])
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(doc))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "l")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "l")
     to_run, skipped, _, _ = host.plan(work, macos(), ["msb"], {"msb": "0.7.7"}, True, False)
     assert to_run == [] and skipped[0].status == "CURRENT"
 
@@ -861,7 +905,8 @@ def test_dry_run_previews_the_plan_even_when_a_real_run_would_refuse(tmp_path, m
     work, fork, head = setup_cli(tmp_path, monkeypatch, ledger_doc())
     run(work, "switch", "-q", "-c", "feature")
     (work / "f.txt").write_text("1")
-    run(work, "add", "-A"); run(work, "commit", "-qm", "only on a feature branch")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "only on a feature branch")
     monkeypatch.setattr(host, "backend_version", lambda b: "0.7.7" if b == "msb" else "0.51.0")
     monkeypatch.setattr(host, "run_backend", lambda *a, **k: pytest.fail("must not run"))
     assert host.main(["--dry-run", "--no-publish"]) == 2
@@ -881,11 +926,13 @@ def test_publish_branches_from_the_remote_tip_and_preserves_the_other_hosts_entr
     work, fork, head = setup_cli(tmp_path, monkeypatch, ledger_doc())
     # Another host records windows-x64 and its PR merges into main while this host runs.
     other = ledger_doc([{**entry_for_head(head, "msb"), "platform": "windows-x64",
+                         "scope": {"skipped": ["ro_host_config", "ro_effect"], "basis": "canary"},
                          "transcript_sha256": "e" * 64}],
                        waivers=[{"backend": "msb", "platform": "linux-x86_64", "reason": "r",
                                  "expires": "2027-02-05"}])
     (work / "docs" / "qualification-ledger.json").write_text(json.dumps(other))
-    run(work, "add", "-A"); run(work, "commit", "-qm", "other host's ledger PR")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "other host's ledger PR")
     run(work, "push", "-q", "origin", "main")
     run(work, "push", "-q", "fork", "main")
     moved = run(work, "rev-parse", "HEAD").strip()
@@ -913,8 +960,10 @@ def test_publish_branches_from_the_remote_tip_and_preserves_the_other_hosts_entr
 def test_publish_still_uses_the_tested_rev_for_the_entries(tmp_path, monkeypatch):
     work, fork, head = setup_cli(tmp_path, monkeypatch, ledger_doc())
     (work / "unrelated.txt").write_text("x")
-    run(work, "add", "-A"); run(work, "commit", "-qm", "unrelated, non-surface")
-    run(work, "push", "-q", "origin", "main"); run(work, "push", "-q", "fork", "main")
+    run(work, "add", "-A")
+    run(work, "commit", "-qm", "unrelated, non-surface")
+    run(work, "push", "-q", "origin", "main")
+    run(work, "push", "-q", "fork", "main")
     run(work, "update-ref", "refs/remotes/fork/main", run(work, "rev-parse", "HEAD").strip())
     run(work, "checkout", "-q", head)
     monkeypatch.setattr(host, "backend_version", lambda b: "0.7.7" if b == "msb" else "0.51.0")

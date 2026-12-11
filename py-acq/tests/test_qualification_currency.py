@@ -6,9 +6,9 @@ import subprocess
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-
 from qualification import currency
 from qualification.ledger import parse_ledger
+from qualification.scope import fixed_scope
 
 NOW = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 ORACLE = "scripts/qualify-backend-cell"
@@ -25,7 +25,7 @@ CLAIMED = (
 
 
 def entry(backend, platform, arch, hypervisor, recorded_at=NOW - timedelta(days=1)):
-    return {
+    result = {
         "backend": backend,
         "platform": platform,
         "verdict": "PASS",
@@ -40,9 +40,13 @@ def entry(backend, platform, arch, hypervisor, recorded_at=NOW - timedelta(days=
         "oracle": ORACLE,
         "oracle_sha256": ORACLE_SHA,
     }
+    if (backend, platform) == ("msb", "windows-x64"):
+        result["scope"] = fixed_scope()
+    return result
 
 
 def ledger(entries=(), waivers=()):
+    # Transcript v2 scope is retained on entries; the ledger itself stays v1.
     return parse_ledger({
         "schema_version": 1,
         "accepted_backend_versions": {"msb": "0.7.7", "sbx": "0.51.0"},

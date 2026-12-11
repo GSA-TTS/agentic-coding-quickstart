@@ -10,31 +10,10 @@ explicitly accepted without a current transcript, each with a reason and a
 mandatory expiry) and ``accepted_backend_versions`` (the backend versions under
 acceptance; moving one past a transcript's ``major.minor`` expires it).
 
-Each entry names the oracle its run executed (``oracle``) and the SHA-256 of that
-file as committed at the entry's ``rev`` (``oracle_sha256``). The checks split in two:
-
-* ``record`` (:func:`entry_from_transcript`) sees the transcript. It refuses one whose
-  attempts did not run exactly ``[<python>] scripts/qualify-backend-cell --backend
-  <backend>``, and a ``--platform`` that is not the transcript's own host. It runs
-  on the recorder's machine, so it stops mistakes and tooling misuse, not someone
-  who writes the entry by hand.
-* The gate (:func:`binding_problem`, :func:`parse_ledger`) sees only the entry. It
-  checks that the oracle named is the committed cell oracle and its hash matches
-  that file at ``rev``, that ``arch``/``hypervisor`` are a host of the cell, that no
-  transcript hash is filed twice, that ``rev`` is a full commit id, and that an
-  unbound entry is exactly one of the legacy entries listed below.
-
-Neither proves the run happened. Against a fabricated transcript or entry the only
-control is an admin's review of the ledger change (CODEOWNERS) together with an
-audit of the transcript the ledger PR inlines against ``transcript_sha256``.
-
-That audit works from the PR alone. ``record`` accepts only a transcript written in
-the harness's canonical byte form with no host-local path in it
-(:func:`publication_problem`). The source integration's ``qualification.host``
-publisher is not included here; future publication must preserve those exact
-bytes so the block's hash remains the recorded ``transcript_sha256``.
-:func:`verify_evidence` (``python -m qualification.gate verify-evidence``) checks a
-PR body's blocks against the ledger.
+Recording checks oracle commands, host, canonical bytes and Windows/MSB scope.
+The gate checks committed oracle bindings and exact historical identities.
+Neither proves the run happened: CODEOWNERS review and byte-for-byte evidence
+audits remain required. See ADR-0040 and ADR-0066.
 
 It lives outside the Tier-3 surface so recording a run never expires the runs it
 records.
@@ -52,14 +31,18 @@ from pathlib import Path
 from typing import Callable
 
 from . import hostexec
-from .evidence import EvidenceBlock, audit_evidence, evidence_blocks, verify_evidence
+from .evidence import (  # Established public re-exports.
+    EvidenceBlock as EvidenceBlock, audit_evidence as audit_evidence,
+    evidence_blocks as evidence_blocks, verify_evidence as verify_evidence,
+)
 from .matrix import CELL_ORACLE, MSB, SBX, host_mismatch, version_problem
 from .ledger_schema import (
-    Entry, Ledger, LedgerError, Waiver, SCHEMA_VERSION, VERDICTS,
+    Entry, Ledger, LedgerError, Waiver as Waiver, SCHEMA_VERSION as SCHEMA_VERSION, VERDICTS as VERDICTS,
     _cell, _parse_entry, parse_ledger,
 )
 from .model import TRANSCRIPT_DIR_TOKEN, canonical_transcript_bytes, publishable_argv
 from .transcript_validation import validated_attempts
+from .scope import validate_scope
 
 DEFAULT_LEDGER = "docs/qualification-ledger.json"
 # ASCII digits only: ``\d`` also matches other scripts' digits, which int() accepts.
@@ -212,8 +195,26 @@ def _legacy_exempt(entry: Entry, now: datetime | None) -> bool:
     """Whether an unbound ``entry`` is exactly a committed legacy entry, before the cutoff."""
     if now is None or now >= LEGACY_UNBOUND_UNTIL:
         return False
+    return historical_identity(entry)
+
+
+def historical_identity(entry: Entry) -> bool:
+    """Exact immutable pre-binding ledger identity, never a caller-supplied date cutoff."""
     legacy = LEGACY_UNBOUND_ENTRIES.get(entry.transcript_sha256)
-    return legacy is not None and tuple(getattr(entry, f) for f in LEGACY_FIELDS) == legacy
+    return (legacy is not None and tuple(getattr(entry, f) for f in LEGACY_FIELDS) == legacy
+            and entry.oracle == entry.oracle_sha256 == "" and entry.scope is None)
+
+
+def scope_problem(entry: Entry, *, historical: bool = False) -> str | None:
+    """New Windows/MSB PASS entries need scope; only exact committed identities are exempt."""
+    try:
+        validate_scope(entry.scope, applicable=(entry.backend, entry.platform) == (MSB, "windows-x64"))
+    except ValueError as exc:
+        return str(exc)
+    if (entry.backend, entry.platform, entry.verdict) == (MSB, "windows-x64", "PASS") and entry.scope is None:
+        if not historical or not historical_identity(entry):
+            return "Windows/MSB PASS requires schema v2 and scope; re-run with the current harness"
+    return None
 
 
 def binding_problem(entry: Entry, oracle_digest: OracleDigest, now: datetime | None = None) -> str | None:
@@ -227,6 +228,8 @@ def binding_problem(entry: Entry, oracle_digest: OracleDigest, now: datetime | N
     against a hand-written entry only by review. ``now`` (timezone-aware) enables the
     legacy exemption for entries recorded before the binding existed.
     """
+    if problem := scope_problem(entry, historical=True):
+        return problem
     mismatch = host_mismatch(entry.platform, entry.arch, entry.hypervisor)
     if mismatch:
         return f"recorded on another host: {mismatch}"
@@ -278,6 +281,11 @@ def publication_problem(doc: object, raw: bytes) -> str | None:
         if not isinstance(attempt, dict):
             continue
         env = attempt.get("environment")
+        try:
+            validate_scope(attempt.get("scope"), applicable=isinstance(env, dict)
+                           and env.get("os") == "Windows" and env.get("backend") == MSB)
+        except ValueError:
+            return "transcript records an invalid scope; re-run the cell with the current harness"
         if isinstance(env, dict) and env.get("transcript_dir", "none") not in ("none", TRANSCRIPT_DIR_TOKEN):
             return f"attempt {number} records a local transcript_dir; re-run the cell with the current harness"
         commands = attempt.get("commands")
@@ -310,15 +318,9 @@ def entry_from_transcript(
     platform: str | None = None,
     recorded_at: str | None = None,
     oracle_digest: OracleDigest | None = None,
+    _historical_entry: Entry | None = None,
 ) -> Entry:
-    """Build a ledger entry from a harness ``transcript.json`` (``raw`` is its bytes).
-
-    Refuses a transcript whose attempts did not run the committed cell oracle for the
-    transcript's own backend, a ``platform`` that is not the transcript's host, and
-    one that cannot be published verbatim (:func:`publication_problem`).
-    ``oracle_digest`` reads the oracle as committed at the transcript's ``rev``
-    (default: git in the current directory).
-    """
+    """Build new evidence; private historical context is used only by verification."""
     try:
         attempts, outcome = validated_attempts(doc)
     except (ValueError, TypeError) as exc:
@@ -340,9 +342,17 @@ def entry_from_transcript(
         "transcript_sha256": hashlib.sha256(raw).hexdigest(),
         "oracle": CELL_ORACLE,
         "oracle_sha256": digest,
+        "scope": attempts[-1].scope,
     })
     _cell(entry, "transcript")
     parsed = _parse_entry(entry, 0)
+    if _historical_entry is not None and historical_identity(_historical_entry):
+        from dataclasses import replace
+        candidate = replace(parsed, oracle="", oracle_sha256="")
+        if candidate == _historical_entry:
+            return candidate  # Verification only; append still refuses scope-less Windows PASS.
+    if problem := scope_problem(parsed):
+        raise LedgerError(problem)
     problem = binding_problem(parsed, lambda rev, path: digest)
     if problem:
         raise LedgerError(f"transcript: {problem}")
@@ -357,17 +367,18 @@ def _rewrite(target: Path, mutate) -> None:
 
 
 def append_entry(path: str | Path, entry: Entry, *, retire_waiver: bool = False) -> None:
-    """Append ``entry`` to the ledger file, preserving everything else.
-
-    ``retire_waiver`` also drops any waiver for the entry's cell (a no-op when
-    there is none), used when the entry is a green run.
-    """
+    """Append new evidence; optionally retire its cell's waiver after a green run."""
     target = Path(path)
+    if problem := scope_problem(entry):
+        raise LedgerError(problem)
     if any(e.transcript_sha256 == entry.transcript_sha256 for e in load_ledger(target).entries):
         raise LedgerError("this transcript is already recorded")
 
     def mutate(doc: dict) -> None:
-        doc.setdefault("entries", []).append(asdict(entry))
+        recorded = asdict(entry)
+        if entry.scope is None:
+            recorded.pop("scope")
+        doc.setdefault("entries", []).append(recorded)
         if retire_waiver:
             doc["waivers"] = [
                 w for w in doc.get("waivers", [])

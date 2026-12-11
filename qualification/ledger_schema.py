@@ -5,6 +5,7 @@ from datetime import date, datetime
 import re
 
 from .matrix import MSB, SBX, PLATFORMS, is_claimed
+from .scope import validate_scope
 
 SCHEMA_VERSION = 1
 VERDICTS = ("PASS", "FAIL", "BLOCKED", "FLAKY")
@@ -33,6 +34,7 @@ class Entry:
     transcript_sha256: str
     oracle: str = ""
     oracle_sha256: str = ""
+    scope: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -80,8 +82,13 @@ def _parse_entry(doc: dict, index: int) -> Entry:
     present = [field for field in _BINDING if field in doc]
     if present and len(present) != len(_BINDING):
         raise LedgerError(f"{where}: oracle and oracle_sha256 must be given together")
-    fields = [f for f in Entry.__dataclass_fields__ if f not in _BINDING or present]
-    entry = Entry(**{field: _text(doc, field, where) for field in fields})
+    fields = [f for f in Entry.__dataclass_fields__ if f != "scope" and (f not in _BINDING or present)]
+    scope = doc.get("scope")
+    try:
+        validate_scope(scope, applicable=doc["backend"] == MSB and doc["platform"] == "windows-x64")
+    except ValueError as exc:
+        raise LedgerError(f"{where}: {exc}") from None
+    entry = Entry(**{field: _text(doc, field, where) for field in fields}, scope=scope)
     if not _REV.fullmatch(entry.rev):
         raise LedgerError(f"{where}: rev must be a full 40- or 64-hex commit id")
     # One spelling per hash keeps the duplicate check unambiguous.
@@ -123,6 +130,10 @@ def parse_ledger(doc: object) -> Ledger:
     ):
         raise LedgerError("accepted_backend_versions must map msb/sbx to final X.Y.Z versions")
     entries = tuple(_parse_entry(e, i) for i, e in enumerate(_list(doc, "entries")))
+    from .ledger import scope_problem
+    for entry in entries:
+        if problem := scope_problem(entry, historical=True):
+            raise LedgerError(problem)
     seen: dict[str, int] = {}
     for i, entry in enumerate(entries):
         if entry.transcript_sha256 in seen:

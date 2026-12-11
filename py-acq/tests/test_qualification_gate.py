@@ -66,6 +66,8 @@ def entry(backend, platform, *, verdict="PASS", days_ago=1, version=None, rev="a
         "transcript_sha256": hashlib.sha256(f"{backend}{platform}{verdict}{days_ago}{rev}".encode()).hexdigest(),
         "oracle": ORACLE,
         "oracle_sha256": ORACLE_SHA,
+        **({"scope": {"skipped": ["ro_host_config", "ro_effect"], "basis": "canary"}}
+           if (backend, platform) == ("msb", "windows-x64") else {}),
     }
 
 
@@ -257,6 +259,7 @@ def test_record_writes_exact_lf_bytes_under_crlf_text_translation(tmp_path, monk
     parsed = entry_from_transcript(json.loads(raw), raw, oracle_digest=committed_oracle)
     append_entry(path, parsed)
     expected = {**original, "entries": [asdict(parsed)]}
+    expected["entries"][0].pop("scope")  # Absent scope keeps legacy entry bytes unchanged.
     written = path.read_bytes()
     assert b"\r" not in written
     assert written == (json.dumps(expected, indent=2) + "\n").encode("utf-8")
@@ -427,7 +430,8 @@ def test_every_harness_module_is_classified_as_surface_or_read_only():
 
     read_only = {"qualification/matrix.py", "qualification/ledger.py", "qualification/gate.py", "qualification/currency.py", "qualification/host.py",
                  "qualification/publish.py", "qualification/hostexec.py", "qualification/evidence.py",
-                 "qualification/ledger_schema.py", "qualification/transcript_validation.py"}
+                 "qualification/ledger_schema.py", "qualification/transcript_validation.py",
+                 "qualification/host_detection.py", "qualification/host_evidence.py"}
     for path in sorted((REPO_ROOT / "qualification").glob("*.py")):
         rel = f"qualification/{path.name}"
         assert rel in TIER3_SURFACE or rel in read_only, f"{rel} is not classified"
