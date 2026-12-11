@@ -45,7 +45,7 @@
 #
 # Usage:
 #   ./scripts/verify-backends [WORKDIR]
-#     WORKDIR  optional workspace path (default: a git repo under the acq cache dir).
+#     WORKDIR  optional workspace path (default: a fixture beside the acq cache dir).
 #
 #   Flags / env:
 #     -v | --verbose | VERIFY_VERBOSE=1   Stream every acq command and its full
@@ -431,7 +431,7 @@ run_acq() {
 # /private/var symlink): `msb create` fails to start with
 # "mount ...: Not a directory (os error 20)" for ANY such path, even mapped to a
 # shallow guest target (verified on msb 0.6.6). A real directory under $HOME
-# mounts fine. So the verify workspace lives under a stable cache dir, and we
+# mounts fine. So the verify workspace lives beside acq's protected cache, and we
 # resolve it to its canonical (symlink-free) path before mounting.
 # _verify_workspace_base — the default workspace parent, under the user's cache
 # directory as acq resolves it (an absolute XDG_CACHE_HOME, else the absolute
@@ -439,7 +439,7 @@ run_acq() {
 _verify_workspace_base() {
   local base
   base=$(acq_xdg_dir XDG_CACHE_HOME .cache) || return 1
-  printf '%s/acq/verify\n' "$base"
+  printf '%s/acq-live-verify\n' "$base"
 }
 
 WORKDIR=""
@@ -451,10 +451,13 @@ if [ "$_VERIFY_BACKENDS_SOURCED" -eq 0 ] && [ -z "$WORKDIR" ]; then
     echo "verify-backends: cannot determine an absolute cache directory; set HOME or XDG_CACHE_HOME to an absolute path, or pass WORKDIR" >&2
     exit 2
   }
-  mkdir -p "$_verify_base"
-  WORKDIR=$(mktemp -d "${_verify_base}/ws.XXXXXX")
+  mkdir -p "$_verify_base" || exit 2
+  WORKDIR=$(mktemp -d "${_verify_base}/ws.XXXXXX") || exit 2
   ( cd "$WORKDIR" && git init -q && git config user.email test@example.com \
-      && git config user.name "acq verify" && echo hi > README.md ) || true
+      && git config user.name "acq verify" && echo hi > README.md ) || {
+    echo "verify-backends: workspace fixture initialization failed" >&2
+    exit 2
+  }
 fi
 
 # Canonicalize (resolve symlinks) so the mounted host path is the real one. acq

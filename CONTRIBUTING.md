@@ -100,6 +100,17 @@ This project operates under professional standards of conduct. All contributors:
 
 Run CI checks locally before pushing to catch issues early.
 
+### Experimental sibling testing
+
+When a sandboxed coding agent cannot create nested guests, the
+[session-scoped MSB sibling worker](docs/howto/msb-live-development.md) lets it
+request supported live reproductions and inspect results through a shared mailbox.
+A user explicitly starts a reviewed host worker once per development session.
+Candidate code runs with that host account's permissions: use trusted development
+candidates only. Prefer offline tests first; required remote CI remains authoritative.
+The runner's repository home is provisional, and feedback on ownership and the
+small interface is welcome. This is not a kit or a general host-command service.
+
 ### Python quality and coverage
 
 With the hash-pinned `py-acq/requirements-quality.txt` tools installed in your
