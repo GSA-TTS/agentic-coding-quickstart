@@ -52,7 +52,12 @@ teardown() { acq_teardown_stubs; }
     mkdir -p "$STUBDIR/collection$i"
     (
       local writer_status=0
+      # Trace fixture-only operations to distinguish mutation return values from
+      # lock cleanup and inherited harness traps in CI-only failures.
+      PS4='+ source-writer: '
+      set -x
       acq_kit_source_set "$STUBDIR/collection$i" || writer_status=$?
+      set +x
       printf '%s\n' "$writer_status" > "$STUBDIR/writer$i.status"
       # Keep operation and shell-exit evidence distinct; inherited test traps
       # can affect the latter after the registry operation has returned.
@@ -78,7 +83,13 @@ teardown() { acq_teardown_stubs; }
     printf 'final registered collections:\n' >&3
     _acq_source_registry_locals >&3
   fi
-  if [ "$failed" -ne 0 ]; then cat "$STUBDIR"/writer*.log; return 1; fi
+  if [ "$failed" -ne 0 ]; then
+    for i in 1 2 3 4 5 6 7 8; do
+      printf 'writer %s bounded return-path trace:\n' "$i"
+      tail -n 80 "$STUBDIR/writer$i.log"
+    done
+    return 1
+  fi
   for i in 1 2 3 4 5 6 7 8; do
     run _acq_source_registry_locals
     assert_success
