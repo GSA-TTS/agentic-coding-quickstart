@@ -763,8 +763,22 @@ SETUP
     XDG_CACHE_HOME=/abs/cache _verify_workspace_base
   ' _ "$REPO_ROOT"
   assert_success
-  assert_line --index 0 "$HOME/.cache/acq/verify"
-  assert_line --index 1 "/abs/cache/acq/verify"
+  assert_line --index 0 "$HOME/.cache/acq-live-verify"
+  assert_line --index 1 "/abs/cache/acq-live-verify"
+  _assert_work_empty
+}
+
+@test "verify-backends: default fixture is outside acq trusted state and cache" {
+  run bash -c '
+    VERIFY_BACKENDS_SOURCE_ONLY=1 . "$1/scripts/verify-backends"
+    ACQ_SOURCE_ONLY=1 ACQ_SCRIPT_DIR="$1" . "$1/acq"
+    workspace=$(_verify_workspace_base)/ws-fixture
+    _acq_workspace_safe "$workspace" || exit 1
+    if _acq_workspace_safe "$HOME/.cache/acq/verify/ws-fixture" 2>/dev/null; then
+      exit 1
+    fi
+  ' _ "$REPO_ROOT"
+  assert_success
   _assert_work_empty
 }
 
