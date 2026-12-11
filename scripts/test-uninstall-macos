@@ -270,7 +270,7 @@ stage_python_preview() {
   preview_install || { fail_note 'real subject Python-preview install failed (see python-install.out)'; return 0; }
   local rel
   for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl \
-    py-acq/src/acq_py/__init__.py .acq-python-preview-files .acq-python-preview-receipt; do
+    py-acq/src/acq_py/__init__.py provenance.json .acq-python-preview-files .acq-python-preview-receipt; do
     check "installed preview file missing: $rel" test -f "$PREVIEW_ROOT/$rel"
   done
   check 'installed runtime alias missing' test -L "$PREVIEW_ROOT/py-acq/runtime/bin/python3"
@@ -316,7 +316,7 @@ preview_exercise() {
   check 'preview repeated removal failed' test "$WZ_RC" = 0
   expect_out 'ACQ and Microsandbox have been removed.' "$WZ_OUT"
   preview_assert_removed
-  STAGE_DETAIL='Real subject install.sh Python preview, offline synthetic checksum-valid payload; dry-run unchanged, modified-file refusal preserved retry evidence, successful retry removed owned runtime/files/command, preserved modified/unowned files, sibling, projects and receipts; repeat succeeded. Not shipped-runtime or release qualification.'
+  STAGE_DETAIL='Real subject install.sh Python preview, offline synthetic checksum-valid payload with installed provenance.json; dry-run unchanged, modified-file refusal preserved retry evidence, successful retry removed owned runtime/files/provenance/command, preserved modified/unowned files, sibling, projects and receipts; repeat succeeded. Not shipped-runtime or release qualification.'
 }
 
 reseed_with_sbx_record() {

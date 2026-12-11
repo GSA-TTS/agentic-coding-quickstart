@@ -4,7 +4,7 @@ description: "A dispatch-only workflow that exercises the guided uninstaller aga
 status: proposed
 tier: 2
 date: 2026-11-19
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "SA-15", "CM-3", "CM-5", "AC-6", "SI-7"]
@@ -192,6 +192,8 @@ report NOT-EXERCISED with a reason and cannot satisfy required-stage acceptance.
 The stage uses the subject's real `install.sh`, explicit Python channel and RC
 pin, and local checksum-valid fixture assets. The installer, not the harness,
 creates ownership inventory, receipt, private runtime tree and preview command.
+The stage also requires installer-owned `provenance.json` to exist in
+`~/.local/share/acq-python-preview` after installation.
 
 A complete real payload build was considered: the asset workflow downloads a
 pinned standalone runtime and hash-pinned validator wheels. Those downloads and
@@ -203,7 +205,7 @@ plainly labels synthetic content. This is not a published release asset set.
 
 Dry-run must preserve the installation. Modified-file refusal must restore the
 file and retain pending/inventory retry evidence. A successful retry and repeat must
-remove unchanged owned files, runtime payload/alias and command (including dangling links),
+remove unchanged owned files, including `provenance.json`, runtime payload/alias and command (including dangling links),
 preserve nested unowned and modified owned files, an unrelated sibling and
 protected projects, and retain receipt/inventory evidence for retries without
 pending payloads. Empty runtime directories are permitted by per-file ownership.

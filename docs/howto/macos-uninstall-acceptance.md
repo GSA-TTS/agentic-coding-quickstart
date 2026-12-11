@@ -3,7 +3,7 @@ title: "Run the macOS uninstall acceptance workflow"
 description: "Dispatch the hosted macOS acceptance run for the guided uninstaller and read its summary"
 status: canonical
 tier: 2
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 audience: "developers"
 keywords: ["macos", "uninstall", "acceptance", "github actions", "keychain"]
 related_files: ["../../.github/workflows/macos-uninstall-acceptance.yml", "../../scripts/test-uninstall-macos", "../adr/0048-macos-uninstall-acceptance-workflow.md"]
@@ -51,11 +51,13 @@ not a complete published release asset set or a real runtime build: building
 those requires pinned runtime and wheel downloads, which this stage avoids.
 
 The real installer creates the ownership manifest, receipt, preview launcher,
-private runtime tree and command symlink. The stage adds an unowned file, modifies
+private runtime tree and command symlink. The stage also requires installer-owned
+`provenance.json` to exist in `~/.local/share/acq-python-preview` after installation.
+The stage adds an unowned file, modifies
 an owned source file, and adds an unrelated sibling. It checks dry-run leaves the
 installation unchanged. The first removal must report the modified-file refusal,
 restore that file and keep pending/inventory retry evidence; a retry then deletes unchanged owned files,
-runtime payload/alias and command (no dangling `acq-python`), while preserving the changed and
+runtime payload/alias, `provenance.json` and command (no dangling `acq-python`), while preserving the changed and
 unowned files, sibling, protected projects and retry receipt/inventory. No pending
 payloads or ownership claims may remain. Empty runtime directories may remain:
 ownership is per-file, not recursive directory ownership. A second removal must succeed unchanged.

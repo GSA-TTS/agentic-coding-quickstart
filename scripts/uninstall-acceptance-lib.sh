@@ -225,7 +225,7 @@ preview_preserved_manifest() {
 
 preview_assert_removed() {
   local rel
-  for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3 py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl .acq-uninstall-pending; do
+  for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3 py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl provenance.json .acq-uninstall-pending; do
     check "preview owned path remains: $rel" path_missing "$PREVIEW_ROOT/$rel"
   done
   local runtime_entries

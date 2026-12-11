@@ -116,7 +116,8 @@ run_preview_case() {
     preview_supported() { [ "$mode" != unavailable ]; }
     preview_install() {
       mkdir -p "$PREVIEW_ROOT/acq.backends" "$PREVIEW_ROOT/py-acq/runtime/bin" "$PREVIEW_ROOT/py-acq/src/acq_py" "$PREVIEW_ROOT/wheelhouse"
-      for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl py-acq/src/acq_py/__init__.py; do
+      for rel in acq acq-python acq.backends/common.sh py-acq/runtime/bin/python3.14 wheelhouse/placeholder.whl py-acq/src/acq_py/__init__.py provenance.json; do
+        [ "$mode:$rel" != install-provenance:provenance.json ] || continue
         echo synthetic > "$PREVIEW_ROOT/$rel"
       done
       printf "channel=python\nversion=5.0.0-rc.1\n" > "$PREVIEW_ROOT/.acq-python-preview-receipt"
@@ -148,7 +149,8 @@ run_preview_case() {
           return
         fi
         rm -rf "$PREVIEW_ROOT/.acq-uninstall-pending"
-        for rel in acq acq-python acq.backends/common.sh py-acq/runtime wheelhouse/placeholder.whl; do
+        for rel in acq acq-python acq.backends/common.sh py-acq/runtime wheelhouse/placeholder.whl provenance.json; do
+          [ "$mode:$rel" != provenance:provenance.json ] || continue
           [ "$mode:$rel" = owned:acq-python ] || rm -rf "$PREVIEW_ROOT/$rel"
         done
         [ "$mode" = command ] || rm -f "$FAKE_HOME/.local/bin/acq-python"
@@ -172,7 +174,7 @@ run_preview_case() {
     run_stage python-preview stage_python_preview
     cat "$OUT/results.tsv"
     [ "$ANY_FAIL" = 0 ]
-  ' _ "$REPO_ROOT" "$SCRATCH" "$1"
+  ' _ "${CONTROL_SUBJECT_ROOT:-$REPO_ROOT}" "$SCRATCH" "$1"
 }
 
 @test "Python preview control: fake install and preserved files pass dry-run removal and repeat" {
@@ -186,6 +188,20 @@ run_preview_case() {
   assert_success
   assert_output --partial "$(printf 'python-preview\tNOT-EXERCISED\t')"
   assert_output --partial 'subject lacks Python-preview'
+}
+
+@test "Python preview control: missing installed provenance fails before removal" {
+  run_preview_case install-provenance
+  assert_failure
+  assert_output --partial "$(printf 'python-preview\tFAIL\t')"
+  assert_output --partial 'installed preview file missing: provenance.json'
+}
+
+@test "Python preview control: leftover provenance fails despite cleared ownership inventory" {
+  run_preview_case provenance
+  assert_failure
+  assert_output --partial "$(printf 'python-preview\tFAIL\t')"
+  assert_output --partial 'preview owned path remains: provenance.json'
 }
 
 @test "Python preview control: each removal preservation retry and exit assertion catches faults" {
