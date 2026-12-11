@@ -86,7 +86,7 @@ def source_guard(source: str, ref: str, version: str = '') -> bytes | None:
 def asset_names() -> set[str]:
     spec = json.loads((ROOT / 'installer/assets.json').read_text())
     return {'install.sh', 'install.ps1', spec['provenance'],
-            *(p['archive'] for p in spec['platforms'].values()), *spec['wheelhouses']}
+            *(p['archive'] for p in spec['platforms'].values()), *spec['wheelhouses'], *spec['recovery']}
 
 
 def revisions() -> dict:

@@ -38,15 +38,14 @@ def fixture_dist(tmp_path):
     dist.mkdir()
     spec = json.loads((ROOT / 'installer/assets.json').read_text())
     names = ['install.sh', 'install.ps1', spec['provenance'],
-             *(p['archive'] for p in spec['platforms'].values()), *spec['wheelhouses']]
+             *(p['archive'] for p in spec['platforms'].values()), *spec['wheelhouses'], *spec['recovery']]
     for name in names:
         (dist / name).write_bytes(b'fixture-only bytes\n')
     provenance = {'acq': {'acq_version': '5.0.0-rc.0', 'source_revision': 'a' * 40},
                   'runtimes': {p: {'version': '3.14.10'} for p in spec['platforms']}}
     (dist / 'provenance.json').write_text(json.dumps(provenance))
-    (dist / 'SHA256SUMS').write_text(''.join(
-        f'{hashlib.sha256((dist / name).read_bytes()).hexdigest()}  {name}\n'
-        for name in sorted(names)))
+    subprocess.run(['sh', str(ROOT / 'scripts/gen-install-assets'), str(dist)],
+                   cwd=ROOT, check=True, capture_output=True, text=True)
     return dist
 
 
@@ -419,7 +418,7 @@ def test_npm_tarball_fixture_lifecycle_install_launch_upgrade_backout(tmp_path):
                 if file.is_file():
                     archive.add(file, arcname=file.relative_to(stage).as_posix())
     spec = json.loads((ROOT / 'installer/assets.json').read_text())
-    for name in ['acq-windows-x64.zip', *spec['wheelhouses']]:
+    for name in ['acq-windows-x64.zip', *spec['wheelhouses'], *spec['recovery']]:
         (release / name).write_bytes(b'fixture-only unused host asset')
     for name in ('install.sh', 'install.ps1'):
         shutil.copyfile(ROOT / name, release / name)

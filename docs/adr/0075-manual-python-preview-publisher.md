@@ -281,6 +281,12 @@ writes; tap inspection checks formula identity/current SHA before Release creati
 Offline refusal and mutation tests and a tiny real-npm lifecycle fixture cover these
 boundaries. No live Actions publication, native acceptance, independent verifier/root
 custody or administrator activation is claimed.
+Freeze and npm payload enumeration include the recovery assets from
+`installer/assets.json`; regression checks run the builder's checksum enumerator
+and retain exact-set rejection. The Homebrew formula writes a formula-owned preview
+receipt at the launcher root, suppressing bytecode without changing ordinary installs.
+An offline formula-style install/launch check uses the real launcher and installed-byte
+recorder, including a no-receipt negative control; it is not native Homebrew acceptance.
 
 **Required regression before activation:** use real local Git trees and the publisher
 path to freeze C once, record E then L, and publish the ORIGINAL candidate from D

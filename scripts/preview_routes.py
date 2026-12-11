@@ -29,6 +29,7 @@ def formula(manifest: dict) -> str:
         text += '  end\n'
     return text + '''  def install
     libexec.install Dir["*", ".[!.]*"]
+    (libexec/".acq-python-preview-receipt").write "channel=python\\n"
     bin.install_symlink libexec/"acq-python"
   end
   test do

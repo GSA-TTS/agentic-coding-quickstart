@@ -35,6 +35,9 @@ without remote ref creation. There is no dedicated package repository, Git bundl
 or npm packaging tag. The tarball embeds a payload-only manifest before its own
 hash is added to the outer frozen manifest, avoiding a recursive hash dependency.
 The outer `npm` identity and tarball SHA-256 are also bound into the route manifest.
+The frozen asset set follows `installer/assets.json`, including its recovery assets
+(currently `uninstall.command`), plus the installers and `SHA256SUMS`. Freeze rejects
+missing enumerated assets and unexpected extras; the npm payload embeds the same set.
 
 Freeze/test source **C**, commit reviewed version-specific evidence as **E**, then
 merge reviewed ledger entries as **L**; dispatch publication from **D** on protected
@@ -128,6 +131,13 @@ Linux architectures. Record the prior formula commit and archive hash before
 upgrade. Back out by restoring the recorded preview formula/asset, or uninstall
 only `acq-python` and use the preserved Bash command. Tap rollback writes remain
 administrator-authorized operations.
+
+The formula creates `.acq-python-preview-receipt` in `libexec` before linking the
+launcher. This formula-owned marker is recorded in the hashed route artifact, not
+the archive payload; like installer receipts at the root, it is outside the
+recorder's source/runtime enumeration. It suppresses bytecode writes during the
+formula test and later launches so installed-byte verification remains valid.
+Normal non-preview installations keep their warm bytecode cache.
 
 ## Required administrator custody
 
