@@ -482,10 +482,9 @@ function Install-MsbPinned {
 }
 
 function Assert-MsbSupported {
-    # Verify the active msb after any install or repair. Fails closed: an msb this
-    # installer cannot vouch for is worse than none, because acq will refuse it
-    # later with a less obvious message.
-    param([Parameter(Mandatory = $true)][string]$Context)
+    # Existing binaries use catalog admission; installation must yield the exact
+    # pin, even when a different historically admitted binary shadows it on PATH.
+    param([Parameter(Mandatory = $true)][string]$Context, [switch]$RequirePinned)
 
     if ($DryRun) { return }
 
@@ -495,6 +494,9 @@ function Assert-MsbSupported {
     }
 
     $found = Get-MsbVersion -MsbPath $msb.Source
+    if ($RequirePinned -and $found -cne $MsbPinnedVersion) {
+        throw "$Context, but the active msb is $found at $($msb.Source); installation requires exact msb $MsbPinnedVersion. Another msb may be earlier on PATH."
+    }
     if ((-not $found) -or (-not (Test-MsbVersionFinal -MsbVersion $found))) {
         throw "$Context, but msb.exe at $($msb.Source) did not report a supported final version."
     }
@@ -569,7 +571,7 @@ function Ensure-Msb {
             }
             Confirm-MsbBackup -Found $found
             Install-MsbPinned -MsbVersion $MsbPinnedVersion
-            Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed"
+            Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed" -RequirePinned
             return
         }
 
@@ -586,7 +588,7 @@ function Ensure-Msb {
             Confirm-MsbBackup -Found $found
 
             Install-MsbPinned -MsbVersion $MsbPinnedVersion
-            Assert-MsbSupported -Context "exact msb $MsbPinnedVersion installation completed"
+            Assert-MsbSupported -Context "exact msb $MsbPinnedVersion installation completed" -RequirePinned
             return
         }
 
@@ -611,9 +613,8 @@ function Ensure-Msb {
             throw "msb is required. Install msb, then re-run this installer."
         }
         Install-WinGetPackage -Id $MsbPackageId -Name "msb"
-        # A WinGet package version is outside our control, so check it like any
-        # other: an unsupported version here fails now, with a clear reason.
-        Assert-MsbSupported -Context "WinGet installed msb"
+        # WinGet success does not prove the active binary matches our exact pin.
+        Assert-MsbSupported -Context "WinGet installed msb" -RequirePinned
         return
     }
 
@@ -622,7 +623,7 @@ function Ensure-Msb {
     }
 
     Install-MsbPinned -MsbVersion $MsbPinnedVersion
-    Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed"
+    Assert-MsbSupported -Context "msb $MsbPinnedVersion was installed" -RequirePinned
 }
 
 function Get-ExpectedPackageHash {
