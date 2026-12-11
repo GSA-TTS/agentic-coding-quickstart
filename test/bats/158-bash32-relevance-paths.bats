@@ -156,6 +156,7 @@ scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
 scripts/preview_candidate.py
 scripts/preview_collisions.py
+scripts/preview_evaluation.py
 scripts/preview_packaging.py
 scripts/preview_publish_gate.py
 scripts/preview_publisher.py
