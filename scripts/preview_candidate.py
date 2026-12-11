@@ -19,6 +19,14 @@ from .preview_publisher import digest, verify
 
 def installed_matches(archive: Path, root: Path) -> None:
     """Compare installed regular payload bytes to the frozen archive before running."""
+    entries, links = _read_frozen_payload(archive)
+    _check_installed_enumeration(root, entries, links)
+    _check_installed_boundaries(root)
+    _check_installed_links(root, links)
+    _check_installed_bytes(root, entries)
+
+
+def _read_frozen_payload(archive: Path) -> tuple[list, list]:
     links = []
     if archive.suffix == '.zip':
         with zipfile.ZipFile(archive) as packed:
@@ -35,6 +43,10 @@ def installed_matches(archive: Path, root: Path) -> None:
                     if stream is None:
                         raise ValueError('unreadable candidate archive member')
                     entries.append((item.name, stream.read()))
+    return entries, links
+
+
+def _check_installed_enumeration(root: Path, entries: list, links: list) -> None:
     allowed = {name for name, _ in entries + links}
     for path in root.rglob('*'):
         relative = path.relative_to(root).as_posix()
@@ -42,13 +54,22 @@ def installed_matches(archive: Path, root: Path) -> None:
             path.is_symlink() or not path.is_dir()
         ) and relative not in allowed:
             raise ValueError('unexpected installed runtime/source entry')
+
+
+def _check_installed_boundaries(root: Path) -> None:
     for directory in ('py-acq', 'py-acq/src', 'py-acq/runtime'):
         if (root / directory).is_symlink():
             raise ValueError('installed source/runtime boundary is a symlink')
+
+
+def _check_installed_links(root: Path, links: list) -> None:
     for name, target in links:
         path = root / name
         if not path.is_symlink() or path.readlink().as_posix() != target or not path.resolve().is_relative_to(root.resolve()):
             raise ValueError('installed runtime/source symlink differs from frozen archive')
+
+
+def _check_installed_bytes(root: Path, entries: list) -> None:
     for name, data in entries:
         path = root / name
         if path.is_symlink() or not path.resolve().is_relative_to(root.resolve()) or not path.is_file() or path.read_bytes() != data:

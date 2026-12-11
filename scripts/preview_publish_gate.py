@@ -16,45 +16,83 @@ from .preview_tools import executable
 def authorize(args) -> None:
     identity(args.version, args.source_sha, False)
     raw = source_guard(args.source_sha, os.environ.get('GITHUB_REF', ''), args.version)
-    if args.evidence.read_bytes() != raw:
-        raise ValueError('evaluation evidence differs from the authorized Git blob')
-    if args.confirmation != f'publish {args.version}':
-        raise ValueError('explicit version-specific publication confirmation required')
-    approved = os.environ.get('PREVIEW_AUTHORIZED_MANIFEST_SHA256', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', approved) or args.manifest_sha256 != approved:
-        raise ValueError('administrator authorization of exact frozen manifest required')
+    _check_evidence_blob(args, raw)
+    _check_confirmation(args)
+    approved = _check_manifest_authorization(args)
     candidate = verify(args.dist, args.version, args.source_sha, False, approved)
     # Freeze dispatch and later publication dispatch are separately validated.
     # Never overwrite the native-tested manifest to record ledger publication.
     seal_path = args.routes / 'route-manifest.json'
     seal = json.loads(seal_path.read_text())
+    _check_route_binding(seal, candidate, approved)
+    _check_route_assets(args.routes, seal)
+    approved_routes = _check_route_authorization(seal_path)
+    _check_evidence_authorization(args.evidence)
+    evidence = json.loads(args.evidence.read_text())
+    _check_evidence_identity(evidence, args.source_sha, approved, approved_routes)
+    validate_routes(evidence)
+    _check_signing_policy(evidence)
+    validate_tier3(evidence, candidate, args.ledger)
+
+
+def _check_evidence_blob(args, raw: bytes) -> None:
+    if args.evidence.read_bytes() != raw:
+        raise ValueError('evaluation evidence differs from the authorized Git blob')
+
+
+def _check_confirmation(args) -> None:
+    if args.confirmation != f'publish {args.version}':
+        raise ValueError('explicit version-specific publication confirmation required')
+
+
+def _check_manifest_authorization(args) -> str:
+    approved = os.environ.get('PREVIEW_AUTHORIZED_MANIFEST_SHA256', '')
+    if not re.fullmatch(r'[0-9a-f]{64}', approved) or args.manifest_sha256 != approved:
+        raise ValueError('administrator authorization of exact frozen manifest required')
+    return approved
+
+
+def _check_route_binding(seal: dict, candidate: dict, approved: str) -> None:
     if seal['preview_manifest_sha256'] != approved:
         raise ValueError('route artifacts not bound to frozen preview')
     if seal.get('npm') != {**candidate['npm'],
                            'sha256': candidate['assets'][candidate['npm']['tarball']]}:
         raise ValueError('npm route is not bound to the frozen tarball')
-    files = {p.relative_to(args.routes).as_posix(): p for p in args.routes.rglob('*') if p.is_file()}
+
+
+def _check_route_assets(routes, seal: dict) -> None:
+    files = {p.relative_to(routes).as_posix(): p for p in routes.rglob('*') if p.is_file()}
     if set(files) != set(seal['assets']) | {'route-manifest.json'}:
         raise ValueError('route file enumeration mismatch')
     for name, sha in seal['assets'].items():
         if name not in files or digest(files[name]) != sha:
             raise ValueError('route asset hash mismatch')
+
+
+def _check_route_authorization(seal_path) -> str:
     approved_routes = os.environ.get('PREVIEW_AUTHORIZED_ROUTES_SHA256', '')
     if digest(seal_path) != approved_routes:
         raise ValueError('administrator authorization of exact route manifest required')
+    return approved_routes
+
+
+def _check_evidence_authorization(path) -> None:
     evidence_sha = os.environ.get('PREVIEW_AUTHORIZED_EVIDENCE_SHA256', '')
-    if not re.fullmatch(r'[0-9a-f]{64}', evidence_sha) or digest(args.evidence) != evidence_sha:
+    if not re.fullmatch(r'[0-9a-f]{64}', evidence_sha) or digest(path) != evidence_sha:
         raise ValueError('administrator-reviewed native evidence digest required')
-    evidence = json.loads(args.evidence.read_text())
+
+
+def _check_evidence_identity(evidence: dict, source: str, approved: str, approved_routes: str) -> None:
     if (evidence.get('source_sha'), evidence.get('manifest_sha256'), evidence.get('routes_sha256')) != (
-        args.source_sha, approved, approved_routes,
+        source, approved, approved_routes,
     ):
         raise ValueError('native evidence source/byte identity mismatch')
-    validate_routes(evidence)
+
+
+def _check_signing_policy(evidence: dict) -> None:
     policy = os.environ.get('PREVIEW_APPROVED_SIGNING_POLICY', '')
     if policy != 'attestation-only' or evidence.get('signing_policy') != policy:
         raise ValueError('this unsigned builder requires explicit administrator attestation-only policy')
-    validate_tier3(evidence, candidate, args.ledger)
 
 
 def validate_routes(evidence: dict) -> None:
@@ -98,55 +136,82 @@ def validate_tier3(evidence: dict, candidate: dict, ledger_path) -> None:
                 'linux-x86_64': 'acq-linux-x86_64.tar.gz', 'linux-aarch64': 'acq-linux-aarch64.tar.gz'}
     for status in statuses:
         cell = cells[f'{status.backend}/{status.platform}']
-        if status.status == 'waived':
-            if cell != {'status': 'waived', 'reason': status.reason}:
-                raise ValueError('waiver does not match current approved ledger')
+        if _check_tier3_status(status, cell):
             continue
-        if status.status != 'qualified':
-            raise ValueError('blocked Tier-3 cells forbid publication')
         entry = latest_entry(ledger, status.backend, status.platform)
-        if entry is None:
-            raise ValueError('qualified cell has no ledger entry')
-        expected = {'status': 'PASS', 'source_sha': candidate['source_sha'],
-                    'backend_version': entry.backend_version,
-                    'transcript_sha256': entry.transcript_sha256,
-                    'patterns_revision': candidate['patterns_revision'],
-                    'harness_revision': candidate['harness_revision'],
-                    'runtimes': candidate['runtimes']}
-        source_archive = subprocess.check_output([executable('git'), 'archive', candidate['source_sha']], timeout=60)
-        if cell != expected or entry.rev != candidate['source_sha'] or entry.artifact_sha256 != hashlib.sha256(source_archive).hexdigest():
-            raise ValueError('Tier-3 transcript is not bound to the frozen candidate bytes/context')
+        _check_tier3_binding(cell, entry, candidate)
         validate_candidate_runs(evidence, status, candidate, archives[status.platform])
+
+
+def _check_tier3_status(status, cell: dict) -> bool:
+    if status.status == 'waived':
+        if cell != {'status': 'waived', 'reason': status.reason}:
+            raise ValueError('waiver does not match current approved ledger')
+        return True
+    if status.status != 'qualified':
+        raise ValueError('blocked Tier-3 cells forbid publication')
+    return False
+
+
+def _check_tier3_binding(cell: dict, entry, candidate: dict) -> None:
+    if entry is None:
+        raise ValueError('qualified cell has no ledger entry')
+    expected = {'status': 'PASS', 'source_sha': candidate['source_sha'],
+                'backend_version': entry.backend_version,
+                'transcript_sha256': entry.transcript_sha256,
+                'patterns_revision': candidate['patterns_revision'],
+                'harness_revision': candidate['harness_revision'],
+                'runtimes': candidate['runtimes']}
+    source_archive = subprocess.check_output([executable('git'), 'archive', candidate['source_sha']], timeout=60)
+    if cell != expected or entry.rev != candidate['source_sha'] or entry.artifact_sha256 != hashlib.sha256(source_archive).hexdigest():
+        raise ValueError('Tier-3 transcript is not bound to the frozen candidate bytes/context')
 
 
 def validate_candidate_runs(evidence: dict, status, candidate: dict, archive: str) -> None:
     runs = evidence.get('candidate_runs', {}).get(f'{status.backend}/{status.platform}', {})
     if set(runs) != {'sandbox', 'inference', 'substitution'}:
         raise ValueError('installed candidate sandbox/inference/substitution transcripts required')
-    from qualification.model import canonical_transcript_bytes
     for operation, record in runs.items():
         doc = record['transcript']
-        if hashlib.sha256(canonical_transcript_bytes(doc)).hexdigest() != record['sha256']:
-            raise ValueError('candidate transcript hash mismatch')
-        if doc.get('outcome') != 'PASS' or len(doc.get('attempts', [])) != 1:
-            raise ValueError('blocked/skipped candidate execution is not a pass')
+        _check_candidate_pass(record, doc)
         attempt = doc['attempts'][0]
         env = attempt['environment']
-        from qualification.matrix import host_mismatch
-        expected_os = 'Windows' if status.platform.startswith('windows-') else (
-            'Darwin' if status.platform.startswith('macos-') else 'Linux')
-        if env['os'] != expected_os or host_mismatch(status.platform, env['arch'], env['hypervisor']):
-            raise ValueError('candidate transcript native host mismatch')
-        if (attempt['verdict'], env['rev'], env['artifact_sha256'], env['backend'], env['backend_version']) != (
-            'PASS', candidate['source_sha'], candidate['assets'][archive], status.backend,
-            evidence['tier3'][f'{status.backend}/{status.platform}']['backend_version'],
-        ):
-            raise ValueError('installed candidate transcript identity mismatch')
-        if doc['preview_binding'] != {
-            'manifest_sha256': evidence['manifest_sha256'], 'operation': operation,
-            'patterns_revision': candidate['patterns_revision'], 'harness_revision': candidate['harness_revision'],
-            'runtimes': candidate['runtimes'],
-        }:
-            raise ValueError('installed candidate context mismatch')
+        _check_candidate_host(status, env)
+        _check_candidate_identity(evidence, status, candidate, archive, attempt, env)
+        _check_candidate_context(evidence, candidate, operation, doc)
         validate_observation({'native_host': f'{env["os"]}/{env["arch"]}',
-                              'transcript_sha256': record['sha256'], 'recorded_at': attempt['recorded_at']})
+                               'transcript_sha256': record['sha256'], 'recorded_at': attempt['recorded_at']})
+
+
+def _check_candidate_pass(record: dict, doc: dict) -> None:
+    from qualification.model import canonical_transcript_bytes
+    if hashlib.sha256(canonical_transcript_bytes(doc)).hexdigest() != record['sha256']:
+        raise ValueError('candidate transcript hash mismatch')
+    if doc.get('outcome') != 'PASS' or len(doc.get('attempts', [])) != 1:
+        raise ValueError('blocked/skipped candidate execution is not a pass')
+
+
+def _check_candidate_host(status, env: dict) -> None:
+    from qualification.matrix import host_mismatch
+    expected_os = 'Windows' if status.platform.startswith('windows-') else (
+        'Darwin' if status.platform.startswith('macos-') else 'Linux')
+    if env['os'] != expected_os or host_mismatch(status.platform, env['arch'], env['hypervisor']):
+        raise ValueError('candidate transcript native host mismatch')
+
+
+def _check_candidate_identity(evidence: dict, status, candidate: dict, archive: str,
+                              attempt: dict, env: dict) -> None:
+    if (attempt['verdict'], env['rev'], env['artifact_sha256'], env['backend'], env['backend_version']) != (
+        'PASS', candidate['source_sha'], candidate['assets'][archive], status.backend,
+        evidence['tier3'][f'{status.backend}/{status.platform}']['backend_version'],
+    ):
+        raise ValueError('installed candidate transcript identity mismatch')
+
+
+def _check_candidate_context(evidence: dict, candidate: dict, operation: str, doc: dict) -> None:
+    if doc['preview_binding'] != {
+        'manifest_sha256': evidence['manifest_sha256'], 'operation': operation,
+        'patterns_revision': candidate['patterns_revision'], 'harness_revision': candidate['harness_revision'],
+        'runtimes': candidate['runtimes'],
+    }:
+        raise ValueError('installed candidate context mismatch')
