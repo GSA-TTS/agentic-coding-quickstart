@@ -97,6 +97,27 @@ teardown() { acq_teardown_stubs; }
   done
 }
 
+@test "source transaction: body status is preserved independently of cleanup status" {
+  _acq_config_lock_acquire() { return 0; }
+  _acq_config_lock_release() { printf 'released\n'; return 9; }
+  transaction_body() { return "$1"; }
+  run _acq_source_registry_mutate transaction_body 0
+  assert_success
+  assert_output released
+  run _acq_source_registry_mutate transaction_body 7
+  assert_equal "$status" 7
+  assert_output released
+}
+
+@test "source transaction: abnormal exit releases the lock and preserves status" {
+  _acq_config_lock_acquire() { return 0; }
+  _acq_config_lock_release() { printf 'released\n'; return 0; }
+  transaction_body() { exit 7; }
+  run _acq_source_registry_mutate transaction_body
+  assert_equal "$status" 7
+  assert_output released
+}
+
 @test "source feedback: independent CLI writers preserve every source" {
   local i pid pids=() failed=0
   for i in 1 2 3 4; do
