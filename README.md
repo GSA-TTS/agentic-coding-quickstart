@@ -27,6 +27,17 @@ Once you complete this Quickstart to get your environment working, use the Playb
 
 ---
 
+## Experimental sibling testing
+
+For contributors debugging real backend behavior, an opt-in host worker lets a
+sandboxed coding agent request tests in disposable MSB sibling guests and inspect
+results. Start it once per development session; the agent can repeat supported
+tests without another host launch. This is not a kit or release qualification.
+**Trusted development candidates only:** candidate code executes with the host
+worker account's permissions, outside the coding sandbox's isolation boundary.
+See the [sibling-testing guide](docs/howto/msb-live-development.md) for setup,
+supported scenarios, logs and limitations.
+
 ## Why Sandboxes?
 
 AI coding agents can read files, write code, and execute commands. That makes them potent agents of chaos if they're compromised. Running them in sandboxes provides:

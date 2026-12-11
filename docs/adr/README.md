@@ -3,7 +3,7 @@ title: "Architecture decision records"
 description: "Index of numeric canonical decision records and their recorded status"
 status: canonical
 tier: 2
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 ---
 
 # Architecture decision records
@@ -15,6 +15,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
+| [0079](0079-msb-python-live-development-mailbox.md) | Use a session-scoped host worker for MSB sibling testing | proposed |
 | [0078](0078-floating-kit-sources-and-picker.md) | Resolve explicitly floating kit sources into sandbox commits | proposed |
 | [0077](0077-shard-precommit-and-scope-local-bats.md) | Shard pre-commit CI and scope local Bats feedback | proposed |
 | [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |

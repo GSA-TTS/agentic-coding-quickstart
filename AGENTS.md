@@ -539,6 +539,17 @@ Before adding any dependency, the agent MUST:
 
 ## Testing Requirements
 
+### Experimental sibling testing
+
+When live backend verification is blocked by nested virtualization, consult
+`docs/howto/msb-live-development.md`. Do not assume a host worker is running or
+authorized. Ask the user to start a reviewed, workspace-scoped session once, then
+submit supported named scenarios and inspect the actual result files. Candidate
+code executes with the host account's permissions; trusted candidates only.
+Neither a running status nor a heartbeat establishes backend success. Never expose
+an engine socket or request a general host shell to enable this workflow. Offline
+tests remain the first choice, and sibling evidence is not release qualification.
+
 - [ ] All patterns must be reproducible from scratch
 - [ ] Document what worked, what failed, and why
 - [ ] Verification must not expose secrets
