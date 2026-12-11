@@ -1,6 +1,6 @@
 """Freeze/verify manual preview assets; never publishes by default (ADR-0075).
 
-Dispatch may advance from source only through a content-only ledger delta.
+Frozen builders permit only a ledger delta; publication separately permits pinned evidence.
 Local reusable workflows execute at dispatch, not their checkout ref.
 """
 
@@ -16,7 +16,12 @@ import subprocess
 import sys
 from pathlib import Path
 
-from .preview_provenance import ledger_delta, manifest_binding
+from .preview_provenance import (
+    approval_tuple,
+    ledger_delta,
+    manifest_binding,
+    publication_dispatch,
+)
 from .preview_routes import generate
 from .preview_tools import executable
 
@@ -37,7 +42,7 @@ def identity(version: str, source: str, fixture: bool) -> None:
         raise ValueError('invalid explicit preview version or full source SHA')
 
 
-def git(*args: str) -> str:
+def git_bytes(*args: str) -> bytes:
     env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
     command = [executable('git'), '--no-replace-objects']
     graft = subprocess.check_output([*command, 'rev-parse', '--git-path', 'info/grafts'],
@@ -46,19 +51,35 @@ def git(*args: str) -> str:
         raise ValueError('legacy Git graft metadata forbids builder provenance verification')
     env['GIT_GRAFT_FILE'] = os.devnull
     return subprocess.check_output([executable('git'), '--no-replace-objects', *args],
-                                   cwd=ROOT, env=env, text=True, timeout=60).rstrip('\n')
+                                   cwd=ROOT, env=env, timeout=60)
 
 
-def source_guard(source: str, ref: str) -> None:
+def git(*args: str) -> str:
+    return git_bytes(*args).decode('utf-8').rstrip('\n')
+
+
+def approval_pins(version: str) -> dict:
+    return approval_tuple(version, os.environ.get('PREVIEW_APPROVAL_COMMIT', ''),
+                          os.environ.get('PREVIEW_APPROVAL_PATH', ''),
+                          os.environ.get('PREVIEW_AUTHORIZED_EVIDENCE_SHA256', ''),
+                          os.environ.get('PREVIEW_LEDGER_COMMIT', ''))
+
+
+def source_guard(source: str, ref: str, version: str = '') -> bytes | None:
     identity('5.0.0-rc.1', source, False)
     builder = os.environ.get('GITHUB_SHA', '')
-    ledger_delta(source, builder, git)
+    raw = None
+    if version:
+        raw = publication_dispatch(source, builder, approval_pins(version), git, git_bytes)
+    else:
+        ledger_delta(source, builder, git)
     if ref != 'refs/heads/main' or git('rev-parse', 'HEAD') != source:
         raise ValueError('publisher requires the exact source checkout dispatched from main')
     try:
         git('merge-base', '--is-ancestor', builder, 'origin/main')
     except subprocess.CalledProcessError as exc:
         raise ValueError('builder/source is not an accepted origin/main ancestor') from exc
+    return raw
 
 
 def asset_names() -> set[str]:
@@ -133,6 +154,11 @@ def parser() -> argparse.ArgumentParser:
     guard = sub.add_parser('source-guard')
     guard.add_argument('--source-sha', required=True)
     guard.add_argument('--ref', required=True)
+    guard.add_argument('--version', default='')
+    retrieve = sub.add_parser('retrieve-evidence')
+    retrieve.add_argument('--source-sha', required=True)
+    retrieve.add_argument('--version', required=True)
+    retrieve.add_argument('--output', type=Path, required=True)
     publish = sub.add_parser('publish-gate')
     publish.add_argument('dist', type=Path)
     publish.add_argument('--version', required=True)
@@ -159,7 +185,11 @@ def main() -> int:
     args = parser().parse_args()
     try:
         if args.command == 'source-guard':
-            source_guard(args.source_sha, args.ref)
+            source_guard(args.source_sha, args.ref, args.version)
+        elif args.command == 'retrieve-evidence':
+            raw = source_guard(args.source_sha, os.environ.get('GITHUB_REF', ''), args.version)
+            with args.output.open('xb') as stream:
+                stream.write(raw)
         elif args.command == 'publish-gate':
             from .preview_publish_gate import authorize
             authorize(args)

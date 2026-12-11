@@ -25,7 +25,7 @@ def result_args(tmp_path, monkeypatch):
     (dist / 'payload').write_text('frozen')
     (dist / evaluation.MANIFEST).write_text(json.dumps({
         'schema': 1, 'fixture': False, 'source_sha': 'a' * 40, 'version': '5.0.0-rc.1',
-        'assets': {'payload': evaluation.digest(dist / 'payload')}}))
+        'builder_revision': 'a' * 40, 'assets': {'payload': evaluation.digest(dist / 'payload')}}))
     md = evaluation.digest(dist / evaluation.MANIFEST)
     (routes / 'payload').write_text('route')
     (routes / 'route-manifest.json').write_text(json.dumps({
@@ -35,6 +35,11 @@ def result_args(tmp_path, monkeypatch):
                            result=tmp_path / 'result.json', evidence=tmp_path / 'evidence.json',
                            ledger=tmp_path / 'ledger.json', artifact_id='456', result_sha256='')
     args.evidence.write_text('{}')
+    for key, value in {'PREVIEW_APPROVAL_COMMIT': 'c' * 40,
+                       'PREVIEW_LEDGER_COMMIT': 'd' * 40,
+                       'PREVIEW_APPROVAL_PATH': 'docs/preview-approvals/5.0.0-rc.1/evidence.json',
+                       'PREVIEW_AUTHORIZED_EVIDENCE_SHA256': evaluation.digest(args.evidence)}.items():
+        monkeypatch.setenv(key, value)
     args.ledger.write_text('{}')
     metadata = {
         'run_metadata': {'id': 123, 'run_attempt': 2, 'head_sha': 'b' * 40,
@@ -68,6 +73,7 @@ def test_valid_result_is_identity_bound_without_policy_evaluation(result_args, m
     'source', 'version', 'digest', 'tampered', 'run', 'attempt', 'sha', 'frozen_run',
     'missing', 'manifest', 'routes', 'evidence', 'ledger', 'policy', 'payload', 'route_payload',
     'run_metadata', 'jobs_metadata', 'artifact_metadata', 'extra', 'symlink',
+    'approval_pin', 'ledger_pin', 'path_pin', 'evidence_pin', 'builder',
 ])
 def test_result_refuses_changed_identity_bytes_and_origin(result_args, monkeypatch, mutation):
     args = result_args
@@ -86,6 +92,17 @@ def test_result_refuses_changed_identity_bytes_and_origin(result_args, monkeypat
         name, value = {'run': ('GITHUB_RUN_ID', '124'), 'attempt': ('GITHUB_RUN_ATTEMPT', '3'),
                        'sha': ('GITHUB_SHA', 'c' * 40)}[mutation]
         monkeypatch.setenv(name, value)
+    elif mutation in ('approval_pin', 'ledger_pin', 'path_pin', 'evidence_pin'):
+        name, value = {'approval_pin': ('PREVIEW_APPROVAL_COMMIT', 'e' * 40),
+                       'ledger_pin': ('PREVIEW_LEDGER_COMMIT', 'e' * 40),
+                       'path_pin': ('PREVIEW_APPROVAL_PATH', 'docs/preview-approvals/*/evidence.json'),
+                       'evidence_pin': ('PREVIEW_AUTHORIZED_EVIDENCE_SHA256', 'e' * 64)}[mutation]
+        monkeypatch.setenv(name, value)
+    elif mutation == 'builder':
+        path = args.dist / evaluation.MANIFEST
+        data = json.loads(path.read_text())
+        data['builder_revision'] = 'e' * 40
+        path.write_text(json.dumps(data))
     elif mutation == 'frozen_run':
         args.frozen_run = '101'
     elif mutation == 'missing':
@@ -184,6 +201,10 @@ def assert_separation(workflow):
 
 def test_workflow_keeps_evaluation_outside_publication_authority():
     assert_separation(yaml.safe_load((ROOT / '.github/workflows/python-preview.yml').read_text()))
+    text = (ROOT / '.github/workflows/python-preview.yml').read_text()
+    assert 'PREVIEW_EVIDENCE_JSON' not in text
+    assert 'scripts.preview_publisher retrieve-evidence' in text
+    assert 'PREVIEW_APPROVAL_COMMIT' in text and 'PREVIEW_LEDGER_COMMIT' in text
 
 
 @pytest.mark.parametrize('mutation', ['write', 'secret', 'authorize'])

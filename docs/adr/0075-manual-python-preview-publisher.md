@@ -260,9 +260,16 @@ read-only `evaluate` from protected `publish`; `scripts/preview_evaluation.py`
 binds source/version, manifest/routes/evidence/ledger/signing-policy hashes, frozen
 run and evaluator repository/revision/run/attempt, then verifies same-run Actions
 job/artifact provenance and trusted job-output digest. That digest is not a signature.
-The existing packaging Git route and evidence-in-a-variable plumbing still need
-replacement, as do both publication dispatch guards and E/path binding in the result.
-No tarball/evidence-retrieval implementation or activation is claimed by this ADR.
+The evidence-in-a-variable plumbing is replaced by plain Git object retrieval from
+the independently pinned E/path/digest tuple; `PREVIEW_LEDGER_COMMIT` also pins L.
+Both publication dispatch guards enforce the narrow C→E→L→D exception, independently
+of the unchanged frozen-builder ledger-only guard. The evaluator result binds these
+pins and the original builder. Local real-Git tests exercise authorization of the
+unchanged candidate after E/L/D, negative history/type/digest/delta cases and guard
+mutations; native qualification is explicitly synthetic in that regression.
+The existing packaging Git route still needs replacement with frozen tarballs and
+pre-install verification. No tarball implementation, live Actions publication,
+native acceptance, independent verifier custody or administrator activation is claimed.
 
 **Required regression before activation:** use real local Git trees and the publisher
 path to freeze C once, record E then L, and publish the ORIGINAL candidate from D
@@ -272,7 +279,8 @@ post-authorization mutation, wrong type/mode and extra C..D delta paths. Prove
 separate E/L fails the old publication check, while frozen-builder checks still
 reject evidence additions. Native exact-byte install/upgrade/back-out, tampered
 tarball/guard, wrong workflow/source, missing verifier, occupied prefix and partial
-release/tap refusal paths remain required; none is claimed passing here.
+release/tap refusal paths remain required. The local evidence/dispatch regression
+is implemented; it does not establish native acceptance or freeze attestation execution.
 
 Admins must configure the main-only protected publication environment/reviewers,
 independently reviewed variables for the pinned tuple and manifest/routes/signing

@@ -14,7 +14,7 @@ import re
 import sys
 from pathlib import Path
 
-from .preview_publisher import MANIFEST, digest, identity
+from .preview_publisher import MANIFEST, approval_pins, digest, identity
 
 REPOSITORY = 'GSA-TTS/agentic-coding-quickstart'
 WORKFLOW = '.github/workflows/python-preview.yml'
@@ -39,7 +39,12 @@ def binding(args) -> dict:
     manifest = digest(args.dist / MANIFEST)
     if manifest != args.manifest_sha256:
         raise ValueError('evaluation manifest digest mismatch')
+    pins = approval_pins(args.version)
+    if digest(args.evidence) != pins['evidence_sha256']:
+        raise ValueError('evaluation evidence differs from the independently pinned digest')
+    candidate = json.loads((args.dist / MANIFEST).read_text())
     return {'schema': 1, 'source_sha': args.source_sha, 'version': args.version,
+            **pins, 'builder_revision': candidate['builder_revision'],
             'manifest_sha256': manifest, 'routes_sha256': digest(args.routes / 'route-manifest.json'),
             'evidence_sha256': digest(args.evidence), 'ledger_sha256': digest(args.ledger),
             'signing_policy_sha256': hashlib.sha256(args.signing_policy.encode()).hexdigest(),

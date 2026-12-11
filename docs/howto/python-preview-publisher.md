@@ -15,9 +15,11 @@ Merging this implementation does not enable publication.
 
 **Phase 1 implementation: in progress on this PR.** ADR-0075 selects frozen
 Release archives and a conventional npm `.tgz`, not a Git packaging commit/tag.
-The evaluation/publication job split exists; tarball generation, pre-install
-verification and pinned-file evidence retrieval/dispatch guards still need changes.
-This guide describes that target contract, not completed activation.
+The evaluation/publication job split and pinned-file evidence retrieval/dispatch
+guards are implemented. Tarball generation and pre-install verification still need
+replacement; do not activate the remaining Git packaging route as Phase 1.
+This guide distinguishes the implemented evidence boundary from the target npm
+contract, not completed activation.
 
 ## Freeze and inspect
 
@@ -41,7 +43,7 @@ the original manifest, never E/L/D. Independently admin-owned configuration pins
 the **pinned tuple**: full lowercase 40-hex E SHA, exact
 `docs/preview-approvals/<version>/evidence.json` path and raw-byte SHA-256 (64 lowercase hex).
 
-The proposed publication-only C..D endpoint-tree exception permits exactly the
+The implemented publication-only C..D endpoint-tree exception permits exactly the
 ledger content modification and that one evidence addition. Evidence is absent
 at C, a regular `100644 blob` at E/D and byte-identical there. E's parent delta
 adds only that path; L's parent delta modifies only the existing regular `100644`
@@ -53,7 +55,7 @@ fetched from main, without executing source code. It compares immutable commit
 trees with rename detection, external diff, text conversion and replacements
 disabled. The equal case retains the original dispatch/source check. After exact
 source checkout, Python repeats the rule and checks dispatch acceptance on main.
-Both publication guards still need the narrow exception; a main advance outside
+Both publication guards enforce the narrow exception; a main advance outside
 it requires a newly frozen/tested candidate. Never rebuild to record approval.
 
 ### Frozen manifest schema
@@ -124,8 +126,10 @@ Evaluation has no protected environment, write permission or publication secret.
 - `PREVIEW_AUTHORIZED_MANIFEST_SHA256`: approved frozen preview manifest.
 - `PREVIEW_AUTHORIZED_ROUTES_SHA256`: approved route manifest, including tarball.
 - `PREVIEW_AUTHORIZED_EVIDENCE_SHA256`: reviewed evidence's exact raw-byte digest.
-  Phase 1 replaces `PREVIEW_EVIDENCE_JSON` with the pinned tuple above; E/path
-  configuration names are not yet implemented. No evidence JSON is held in a variable.
+  No evidence JSON is held in an Actions variable.
+- `PREVIEW_APPROVAL_COMMIT`: independently reviewed full lowercase 40-hex E SHA.
+- `PREVIEW_APPROVAL_PATH`: exact `docs/preview-approvals/<version>/evidence.json`.
+- `PREVIEW_LEDGER_COMMIT`: full lowercase 40-hex L SHA, distinct from E.
 - `PREVIEW_APPROVED_SIGNING_POLICY=attestation-only`: explicit acceptance of this
   builder's unsigned platform payload with verified GitHub provenance. Any other
   policy fails closed; required Authenticode/Developer ID signing needs a
@@ -140,8 +144,9 @@ Only the named admin custodian may change pins; authors/workflows cannot self-au
 Read evidence using plain Git `ls-tree`/`cat-file` at E, with replacement objects,
 grafts, external diff/text conversion excluded; hash before JSON parsing and require
 D's blob equality. Do not read a worktree, branch tip or reserialized document.
-Bind E/path/digest in the sealed result; this retrieval and result extension remain
-in progress. Wrong reachability/ancestry/path/type/mode/digest, mutation or extra
+The implemented retrieval hashes the raw object before parsing, and the sealed
+result binds E/path/digest, L and the original builder. Wrong
+reachability/ancestry/path/type/mode/digest, mutation or extra
 tree paths stop evaluation before any write.
 
 Evidence records `source_sha`, `manifest_sha256`, `routes_sha256`,
@@ -195,7 +200,9 @@ preserving builder/manifest/payload hashes and freeze attestations. Negative cas
 cover E not ancestral to D/not on main, digest mismatch, post-approval mutation,
 wrong type/mode and extra C..D paths; frozen-builder checks must still refuse
 evidence additions. Also test tampered tarball/guard, wrong workflow/source,
-missing verifier, occupied prefix and partial release/tap writes. No pass is claimed here.
+missing verifier, occupied prefix and partial release/tap writes. The local real-Git
+evidence/dispatch authorization regression and its negative/mutation cases pass with
+synthetic native qualification; native acceptance and actual attestations remain unverified.
 
 ## Partial failure and deferred activation
 

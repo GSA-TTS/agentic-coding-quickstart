@@ -15,7 +15,9 @@ from .preview_tools import executable
 
 def authorize(args) -> None:
     identity(args.version, args.source_sha, False)
-    source_guard(args.source_sha, os.environ.get('GITHUB_REF', ''))
+    raw = source_guard(args.source_sha, os.environ.get('GITHUB_REF', ''), args.version)
+    if args.evidence.read_bytes() != raw:
+        raise ValueError('evaluation evidence differs from the authorized Git blob')
     if args.confirmation != f'publish {args.version}':
         raise ValueError('explicit version-specific publication confirmation required')
     approved = os.environ.get('PREVIEW_AUTHORIZED_MANIFEST_SHA256', '')

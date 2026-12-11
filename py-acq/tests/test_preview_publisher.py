@@ -290,7 +290,7 @@ def test_real_rc_authorization_checks_every_binding(tmp_path, monkeypatch, mutat
         observation['results']['offline'] = 'BLOCKED'
     ep = tmp_path / 'evidence.json'
     ep.write_text(json.dumps(evidence))
-    monkeypatch.setattr(gate, 'source_guard', lambda *a: None)
+    monkeypatch.setattr(gate, 'source_guard', lambda *a: ep.read_bytes())
     monkeypatch.setattr(gate, 'validate_tier3', lambda *a: None)
     for key, value in {'PREVIEW_AUTHORIZED_MANIFEST_SHA256': md,
                        'PREVIEW_AUTHORIZED_ROUTES_SHA256': rd,
