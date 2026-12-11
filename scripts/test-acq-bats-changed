@@ -5,10 +5,57 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 # A full-suite fallback must not inherit a caller's shard restriction.
 unset ACQ_BATS_SHARD
+staged_diff=''
+staged_paths=0
+staged_relevant=0
+
+cleanup() { exec 3<&-; [ -z "$staged_diff" ] || rm -f -- "$staged_diff"; }
+trap cleanup EXIT
 
 full_suite() {
   echo "test-acq-bats-changed: full suite ($1); CI runs the whole suite."
+  cleanup
   exec bash scripts/test-acq-bats
+}
+
+# pre-commit omits deleted files and supplies only rename destinations. Inspect
+# the index independently, retaining NUL delimiters and the command's status.
+inspect_staged_paths() {
+  local status source destination tmp_base
+  # As in acq_tmp_dir, relative TMPDIR must never put scratch in the checkout.
+  case "${TMPDIR:-}" in /*) tmp_base="$TMPDIR" ;; *) tmp_base=/tmp ;; esac
+  staged_diff=$(mktemp "$tmp_base/acq-bats-changed.XXXXXX") || full_suite 'staged inspection setup failed'
+  git diff --cached --name-status -z -M --no-ext-diff --no-textconv -- >"$staged_diff" ||
+    full_suite 'staged inspection failed'
+  exec 3<"$staged_diff" || full_suite 'staged inspection open failed'
+  while :; do
+    status=''
+    if ! IFS= read -r -u 3 -d '' status; then
+      [ -z "$status" ] || full_suite 'invalid staged status'
+      break
+    fi
+    IFS= read -r -u 3 -d '' source || full_suite 'invalid staged source'
+    [ -n "$source" ] || full_suite 'empty staged source'
+    case "$status" in
+      A|M|T|D) ;;
+      R[0-9]*|C[0-9]*)
+        IFS= read -r -u 3 -d '' destination || full_suite 'invalid staged destination'
+        [ -n "$destination" ] || full_suite 'empty staged destination'
+        classify_path "$destination" ;;
+      *) full_suite 'unknown staged status' ;;
+    esac
+    classify_path "$source"
+    if [[ "$source" =~ $relevance_pattern ]]; then
+      case "$status" in D|R*) full_suite 'staged relevant deletion or rename source' ;; esac
+    fi
+  done
+  cleanup
+  staged_diff=''
+}
+
+classify_path() {
+  staged_paths=$((staged_paths + 1))
+  if [[ "$1" =~ $relevance_pattern ]]; then staged_relevant=1; fi
 }
 
 case "${ACQ_FULL_SUITE:-0}" in
@@ -16,6 +63,25 @@ case "${ACQ_FULL_SUITE:-0}" in
   1) full_suite 'ACQ_FULL_SUITE=1' ;;
   *) full_suite 'unknown ACQ_FULL_SUITE value' ;;
 esac
+# Ref-range filename lists omit old paths too, but need not match the index.
+[ -z "${PRE_COMMIT_FROM_REF:-}${PRE_COMMIT_TO_REF:-}" ] || full_suite 'pre-commit ref-range invocation'
+# Read the hook's single-line POSIX-compatible regex, rather than duplicating it.
+relevance_pattern=$(sed -n "/^      - id: test-acq$/,/^      - id: /{s/^        files: '\\(.*\\)'$/\\1/p;}" .pre-commit-config.yaml) ||
+  full_suite 'hook relevance inspection failed'
+[ -n "$relevance_pattern" ] && [[ "$relevance_pattern" != *$'\n'* ]] || full_suite 'unknown hook relevance pattern'
+regex_status=0
+[[ '' =~ $relevance_pattern ]] || regex_status=$?
+[ "$regex_status" -ne 2 ] || full_suite 'invalid hook relevance pattern'
+inspect_staged_paths
+if [ "$#" -eq 0 ] && [ "$staged_paths" -gt 0 ] && [ "$staged_relevant" -eq 0 ]; then
+  # An in-progress merge/cherry-pick may carry changes beyond the index diff.
+  for marker in MERGE_HEAD CHERRY_PICK_HEAD; do
+    marker_path=$(git rev-parse --git-path "$marker") || full_suite 'commit context inspection failed'
+    [ ! -f "$marker_path" ] || full_suite 'merge or cherry-pick context without filenames'
+  done
+  echo 'test-acq-bats-changed: no relevant staged paths; suite not run.'
+  exit 0
+fi
 [ "$#" -gt 0 ] || full_suite 'no changed files supplied'
 
 # Foundational name derivation: no long process-lifetime waits.

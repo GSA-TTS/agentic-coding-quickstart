@@ -130,6 +130,13 @@ npm ci --prefix .github/linters
 - requires `pre-commit` installation and setup
 - see `docs/PRE_COMMIT_SETUP.md` for instructions
 
+Installing Git hooks remains optional, but the offline Bats suite requires
+`pre-commit==4.7.0` on `PATH` for its real-hook filtering integration tests.
+Install it in your development environment with
+`python -m pip install pre-commit==4.7.0` (Python 3.10 or newer).
+Missing pre-commit fails those tests; it never silently skips coverage.
+Both CI shard workflows provision that same version with their Python 3.12 runtime.
+
 ### Available scripts
 
 | Command | What it does |
@@ -152,7 +159,19 @@ referencing each changed source's path or basename, and the small fixed
 `10-name-derivation.bats` smoke file. Selection is printed and deduplicated.
 This is heuristic feedback, not proof of the full suite. Missing/unknown inputs,
 selection errors, shared runners/harnesses, vendor pins, `.pre-commit-config.yaml`
-and workflow changes run the full suite. Force the full suite explicitly with:
+and workflow changes run the full suite. Before trusting filenames, the selector
+checks all staged paths against the hook's own `files:` regex: relevant deletions
+and rename sources or inspection errors
+run the full suite, because pre-commit omits deleted paths and supplies only rename
+destinations. The hook always runs so deletion-only commits reach this guard;
+an empty filename list with a successfully inspected, nonempty irrelevant-only
+staged change set returns success without running Bats. With no staged changes
+and no filenames, the input is unknown and runs the full suite (including
+no-change amend and empty commits). Merge/cherry-pick contexts with no filenames
+also run the full suite. `--all-files` supplies tracked filenames and does not use
+the irrelevant-only shortcut. An empty staged diff does not prevent
+ordinary filename selection. Ref-range invocations run the full suite rather than
+trusting an index that may not describe that range. Force the full suite with:
 
 ```sh
 ACQ_FULL_SUITE=1 pre-commit run test-acq --all-files

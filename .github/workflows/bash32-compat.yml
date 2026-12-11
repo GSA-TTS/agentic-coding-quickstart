@@ -431,6 +431,10 @@ jobs:
       # acq invokes the released Patterns validator during provider-input
       # projection. Install and select setup-python's exact runtime; bash's PATH
       # changes must not silently fall back to Ubuntu's system jsonschema.
+      # The full suite also exercises the real pre-commit local-hook filtering.
+      - name: Install pre-commit
+        run: python -m pip install pre-commit==4.7.0
+
       - name: Install Patterns provider-input validator dependencies
         run: |
           "$pythonLocation/bin/python" -m pip install --require-hashes --requirement scripts/provider-input-validator-requirements-linux.txt

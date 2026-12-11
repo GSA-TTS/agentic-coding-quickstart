@@ -66,6 +66,24 @@ def test_matrix_runs_full_suite_and_preserves_pinned_setup():
     assert set(re.findall(r'uses: (\S+)', TEXT)) == allowed
 
 
+def test_every_full_suite_environment_provisions_real_hook_dependency():
+    bash32 = (ROOT / '.github/workflows/bash32-compat.yml').read_text()
+    bash32_suite = bash32.split('  test-acq-bash32:\n', 1)[1].split('  gate:\n', 1)[0]
+    for block, invocation in (
+        (job('hooks'), 'pre-commit run --all-files'),
+        (job('offline-suite'), 'bash scripts/test-acq-bats 2>&1'),
+        (bash32_suite, '/opt/bash32/bin/bash scripts/test-acq-bats'),
+    ):
+        install = 'run: python -m pip install pre-commit==4.7.0'
+        assert block.count(install) == 1
+        assert block.index(install) < block.index(invocation)
+        assert "python-version: '3.12'" in block
+        assert 'continue-on-error' not in block.split(install, 1)[0]
+    tests = (ROOT / 'test/bats/03-bats-changed.bats').read_text()
+    assert 'command -v pre-commit' in tests and 'return 127' in tests
+    assert 'skip ' not in tests
+
+
 @pytest.mark.parametrize(('policy', 'hooks', 'suite', 'skip', 'reason', 'event', 'base', 'ok'), [
     ('success', 'success', 'success', 'false', '', 'push', '', True),
     ('success', 'success', 'success', 'false', '', 'merge_group', '', True),

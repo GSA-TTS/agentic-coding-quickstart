@@ -93,7 +93,7 @@ jobs:
           restore-keys: |
             pre-commit-${{ runner.os }}-
       - name: Install pre-commit
-        run: python -m pip install pre-commit
+        run: python -m pip install pre-commit==4.7.0
       # The pinned Patterns provider-input validator is invoked by the offline
       # suite. Install and select setup-python's exact runtime instead of the
       # runner's ambient system interpreter.
@@ -158,6 +158,9 @@ jobs:
             sudo apt-get update && sudo apt-get install -y parallel
           fi
           parallel --version | head -1
+      # The real local-hook integration tests run in the full offline suite.
+      - name: Install pre-commit
+        run: python -m pip install pre-commit==4.7.0
       - name: Install Patterns provider-input validator dependencies
         run: |
           "$pythonLocation/bin/python" -m pip install --require-hashes --requirement scripts/provider-input-validator-requirements-linux.txt
