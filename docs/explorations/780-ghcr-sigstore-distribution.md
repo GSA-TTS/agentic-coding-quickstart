@@ -3,9 +3,9 @@ title: "GHCR and Sigstore for Python preview distribution"
 description: "Primary-source research and bounded experiments on OCI preview storage, provenance, evidence and native installation"
 status: draft
 tier: 3
-last_updated: "2026-12-10"
+last_updated: "2026-12-11"
 keywords: [python-preview, ghcr, oci, sigstore, provenance, offline-installation, supply-chain]
-related_files: ["docs/adr/0080-oci-canonical-store-for-python-preview-distribution.md", "docs/adr/0075-manual-python-preview-publisher.md"]
+related_files: ["docs/adr/0080-oci-canonical-store-for-python-preview-distribution.md"]
 ---
 
 # GHCR and Sigstore for Python preview distribution
@@ -19,23 +19,22 @@ and assigned package creation, disclosure and digest-catalog custody to reposito
 admins. **GO for Release archives + frozen npm `.tgz` first**, exact-byte evidence
 file plus independently authorized SHA-256 instead of `PREVIEW_EVIDENCE_JSON`,
 and existing GitHub attestations; later publish the identical frozen bytes to
-GHCR without rebuilding. The proposed phased design and remaining questions are
-in [ADR-0080](../adr/0080-oci-canonical-store-for-python-preview-distribution.md),
-which supersedes ADR-0075 in part. This note remains **tier 3 / draft** research;
+GHCR without rebuilding. **Scope split, 2026-12-11:** ADR-0075 owns Phase 1 on
+GSA-TTS/agentic-coding-quickstart#780 (plain text until that file merges).
+[ADR-0080](../adr/0080-oci-canonical-store-for-python-preview-distribution.md)
+builds on Phase 1 and owns only Phases 2–3; it does not supersede ADR-0075.
+This note remains **tier 3 / draft** research;
 the earlier recommendation and experiment transcript below are retained as history,
 not competing authorization. No public package or release is authorized here.
 
-**Evidence contract correction:** ADR-0080 now proposes protected-main evidence
-commit E, separately admin-pinned by full SHA/path/raw-byte digest, followed by
-ledger commit L and dispatch D for the original frozen candidate C. The retained
-guard compares C/D endpoint trees, not first-parent commits: separating E and L
-does not hide the evidence addition. The proposal therefore requires a narrow
-publication-only exception for exactly the approved evidence path, verified as
-an unchanged regular `100644` blob at E and D; the frozen builder guard remains
-ledger-only. Original-candidate publication without rebuilding and negative
-ancestry/digest/mutation/extra-path regressions are activation prerequisites, not
-measured results. Earlier general file/locator recommendations below are research
-history, not a claim that the unchanged dispatch guard supports this topology.
+**Evidence contract location:** ADR-0075 Phase 1 now owns the proposed
+C→E→L→D protected-main retrieval contract, the pinned tuple (E's full SHA,
+exact version-specific path and raw-byte SHA-256), narrow publication-only
+endpoint-tree exception and required original-candidate/no-rebuild regressions.
+The topology and publication sequence diagrams moved there; they are not OCI
+design. These are activation prerequisites, not measured results. Earlier
+general file/locator recommendations below remain research history, not a claim
+that an unchanged ledger-only dispatch guard supports evidence additions.
 
 **v3 source correction:** the accessible normative
 [Docker SPEC-v3](https://github.com/docker/sandbox-kit-spec/blob/2f6134bccc54f1e8ba3f618bb8df3191618b0b7e/docs/spec/SPEC-v3.md)
