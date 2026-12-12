@@ -1,0 +1,222 @@
+"""One-command external VMM acceptance of Stage A packages (ADR-0081)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .preview_candidate import installed_matches
+from .preview_tools import executable
+from .release_candidate import MANIFEST, REPOSITORY, ROOT, WORKFLOW, digest, verify
+from .release_progress import run
+from .release_oracle import load
+
+
+def native_platform() -> str:
+    found = {('Linux', 'x86_64'): 'linux-x86_64', ('Linux', 'aarch64'): 'linux-aarch64',
+             ('Darwin', 'arm64'): 'macos-arm64', ('Windows', 'AMD64'): 'windows-x86_64'}
+    key = (platform.system(), platform.machine())
+    if key not in found:
+        raise ValueError('unsupported native host; no Rosetta, musl or Windows ARM64 support')
+    if key[0] == 'Linux' and platform.libc_ver()[0] != 'glibc':
+        raise ValueError('Linux release requires glibc')
+    return found[key]
+
+
+def retrieve(run_id: str, dist: Path) -> dict:
+    if not re.fullmatch(r'[1-9][0-9]*', run_id):
+        raise ValueError('numeric Actions run ID required')
+    metadata = subprocess.check_output([executable('gh'), 'api',
+        f'repos/{REPOSITORY}/actions/runs/{run_id}'], text=True, timeout=60)
+    data = json.loads(metadata)
+    if (str(data['id']), data['repository']['full_name'], data['path'],
+        data['event']) != (
+        run_id, REPOSITORY, WORKFLOW, 'workflow_dispatch',
+    ):
+        raise ValueError('not an official repository workflow run')
+    if data['head_branch'] != 'main':
+        print('NONPUBLISHING branch candidate: host observations are test results, not release acceptance.', flush=True)
+    result = run([executable('gh'), 'run', 'download', run_id, '--repo', REPOSITORY,
+                  '--name', 'python-release-candidate', '--dir', str(dist)],
+                 label=f'Download candidate from run {run_id}', timeout=300)
+    if result.returncode:
+        raise ValueError('candidate unavailable; Stage A must finish before host checks')
+    candidate = verify(dist)
+    if (candidate['run_id'], candidate['run_attempt']) != (run_id, str(data['run_attempt'])):
+        raise ValueError('candidate belongs to another run or attempt')
+    return candidate
+
+
+def install(dist: Path, root: Path, candidate: dict) -> list[str]:
+    if platform.system() == 'Windows':
+        argv = [executable('pwsh'), '-NoProfile', '-File', str(dist / 'install.ps1'),
+                '-Channel', 'python', '-Version', candidate['version'], '-Source', str(dist),
+                '-InstallDir', str(root), '-Yes', '-NoPrereqCheck']
+        runtime = root / 'py-acq/runtime/python.exe'
+    else:
+        argv = [executable('sh'), str(dist / 'install.sh'), '--channel', 'python',
+                '--ref', candidate['version'], '--source', str(dist), '--install-dir', str(root),
+                '--bin-dir', str(root.parent / 'bin'), '--yes', '--no-prereq-check']
+        runtime = root / 'py-acq/runtime/bin/python3'
+    result = run(argv, label='Install exact candidate', timeout=300)
+    if result.returncode:
+        raise ValueError('candidate installation failed; inspect installer independently')
+    name = 'acq-windows-x64.zip' if native_platform() == 'windows-x86_64' else f'acq-{native_platform()}.tar.gz'
+    installed_matches(dist / name, root)
+    shim = ('import runpy,sys; sys.path.insert(0,sys.argv.pop(1)); '
+            'sys.argv[0]="acq_py"; runpy.run_module("acq_py",run_name="__main__")')
+    return [str(runtime.resolve()), '-B', '-I', '-c', shim, str(root / 'py-acq/src')]
+
+
+def oracle_entry(root: Path, command: list[str], backend: str) -> int:
+    """Reuse the live oracle, replacing only its CLI invocation with shipped bytes."""
+    module = load()
+    original = module._step_runners
+    original_names = module.make_names
+
+    def names(backend, nonce=None):
+        value = original_names(backend, nonce)
+        # Only generated nonce identifiers enter recovery output. Never print
+        # raw oracle output, environment values or credentials.
+        print('RELEASE-RECOVERY ' + json.dumps({
+            'sandbox': value.sandbox, 'canary_sandbox': value.canary_sandbox,
+            'service': value.service, 'provider': value.provider}), flush=True)
+        return value
+
+    def runners(env, workspace, names):
+        _, raw, canary = original(env, workspace, names)
+
+        def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
+            return module.run_process([*command, *args], env=env, stdin=stdin,
+                                      timeout=timeout, cwd=str(workspace))
+        return acq, raw, canary
+
+    module._step_runners = runners
+    module.make_names = names
+    try:
+        return module.main(['--backend', backend])
+    finally:
+        module._step_runners = original
+        module.make_names = original_names
+
+
+def recovery_identifiers(output: str) -> dict:
+    records = [line.removeprefix('RELEASE-RECOVERY ') for line in output.splitlines()
+               if line.startswith('RELEASE-RECOVERY ')]
+    if len(records) != 1:
+        return {}
+    data = json.loads(records[0])
+    patterns = {'sandbox': r'acq-qual-(msb|sbx)-[0-9a-f]{8}',
+                'canary_sandbox': r'acq-qual-ro-[0-9a-f]{8}',
+                'service': r'acqqual[0-9a-f]{8}', 'provider': r'acq-qual-[0-9a-f]{8}'}
+    if set(data) != set(patterns) or not all(isinstance(data[k], str) and
+        re.fullmatch(pattern, data[k]) for k, pattern in patterns.items()):
+        raise ValueError('invalid oracle recovery identifiers')
+    return data
+
+
+def outcome(results: dict) -> str:
+    values = [value for checks in results.values() for value in checks.values()]
+    return 'FAIL' if 'FAIL' in values else ('BLOCKED' if 'BLOCKED' in values else 'PASS')
+
+
+def host(args) -> int:
+    native = native_platform()
+    if args.dist and not re.fullmatch(r'[0-9a-f]{64}', args.manifest_sha256):
+        raise ValueError('offline execution requires independently trusted --manifest-sha256 from Stage A')
+    if args.issue and not re.fullmatch(r'[1-9][0-9]*', args.issue):
+        raise ValueError('submission requires an existing numeric issue')
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    if args.output.exists():
+        raise ValueError('report already exists; choose a new output path')
+    with tempfile.TemporaryDirectory(prefix='acq-release-host-') as tmp:
+        work = Path(tmp).resolve()
+        dist = args.dist.resolve() if args.dist else work / 'dist'
+        candidate = verify(dist, args.manifest_sha256) if args.dist else retrieve(args.run, dist)
+        expected = digest(dist / MANIFEST)
+        print(f"Run https://github.com/{REPOSITORY}/actions/runs/{candidate['run_id']}", flush=True)
+        command = install(dist, work / 'installed', candidate)
+        results = {}
+        backends = args.backend or (['msb'] if native == 'linux-aarch64' else ['msb', 'sbx'])
+        for backend in backends:
+            argv = [sys.executable, '-m', 'scripts.release_host', 'oracle', '--backend', backend,
+                    '--installed', str(work / 'installed'), '--cli', json.dumps(command)]
+            result = run(argv, label=f'{backend}: VMM/credential/mount acceptance', timeout=2400)
+            status = {0: 'PASS', 1: 'FAIL'}.get(result.returncode, 'BLOCKED')
+            recovery = recovery_identifiers(result.stdout)
+            print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
+                  f'{json.dumps(recovery, sort_keys=True)}', flush=True)
+            if status == 'PASS':
+                status = 'BLOCKED'
+            results[backend] = {'virtualization': status}
+            results[backend]['cleanup'] = 'BLOCKED'
+            results[backend]['inference'] = 'BLOCKED'
+        # This draft has no independent approved echo endpoint for substitution.
+        # Inference proves usable authentication, not every credential control.
+        for checks in results.values():
+            checks['substitution'] = 'BLOCKED'
+        verify(dist, expected)
+        name = 'acq-windows-x64.zip' if native == 'windows-x86_64' else f'acq-{native}.tar.gz'
+        installed_matches(dist / name, work / 'installed')
+        verdict = outcome(results)
+        passed = verdict == 'PASS'
+        report = {'schema': 1, 'kind': 'external-host-observation', 'candidate': candidate,
+                  'manifest_sha256': digest(dist / MANIFEST), 'platform': native,
+                  'os_build': platform.version(), 'recorded_at': datetime.now(UTC).isoformat(),
+                  'results': results, 'outcome': verdict,
+                  'limitations': ['No independent endpoint proof of credential substitution.',
+                                  'Oracle teardown is best effort; cleanup must be confirmed independently.',
+                                  'Inference is not run until isolated credential/state handling is implemented.',
+                                  'OS security prompts and policy acceptance require administrator review.']}
+        with args.output.open('x', encoding='utf-8') as stream:
+            stream.write(json.dumps(report, indent=2, sort_keys=True) + '\n')
+    print(f"{report['outcome']}: report {args.output}; this is NOT publication approval.")
+    if args.issue:
+        submit(args.issue, args.output, report)
+    return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[verdict]
+
+
+def submit(issue: str, path: Path, report: dict) -> None:
+    if not re.fullmatch(r'[1-9][0-9]*', issue):
+        raise ValueError('submission requires an existing numeric issue in the official repository')
+    body = (f"External host acceptance: **{report['outcome']}**, {report['platform']}\n\n"
+            f"Run: https://github.com/{REPOSITORY}/actions/runs/{report['candidate']['run_id']}\n\n"
+            '<details><summary>Candidate-bound host report (not publication approval)</summary>\n\n'
+            f'```json\n{json.dumps(report, indent=2, sort_keys=True)}\n```\n</details>\n')
+    result = subprocess.run([executable('gh'), 'issue', 'comment', issue, '--repo', REPOSITORY,
+                             '--body', body], check=False, timeout=60)
+    if result.returncode:
+        raise ValueError('report retained locally; comment submission failed, do not rerun host tests')
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', nargs='?', default='host', choices=['host', 'oracle'])
+    parser.add_argument('--run', default='')
+    parser.add_argument('--dist', type=Path)
+    parser.add_argument('--manifest-sha256', default='')
+    parser.add_argument('--output', type=Path, default=Path('host-acceptance.json'))
+    parser.add_argument('--backend', action='append', choices=['msb', 'sbx'])
+    parser.add_argument('--issue', default='')
+    parser.add_argument('--installed', type=Path)
+    parser.add_argument('--cli', default='')
+    args = parser.parse_args()
+    try:
+        if args.mode == 'oracle':
+            return oracle_entry(args.installed, json.loads(args.cli), args.backend[0])
+        return host(args)
+    except (ValueError, OSError, KeyError, TimeoutError, subprocess.SubprocessError) as exc:
+        print(f'Host acceptance BLOCKED: {exc}; no publication authorized.', file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

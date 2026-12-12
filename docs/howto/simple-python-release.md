@@ -1,0 +1,108 @@
+---
+title: "Draft simple Python release workflow"
+description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
+status: draft
+tier: 3
+last_updated: "2026-12-12"
+related_files: ["../adr/0081-simple-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/simple-python-release.yml", "../../scripts/release_host.py"]
+---
+
+# Draft simple Python release workflow
+
+This local implementation draft follows [ADR-0081](../adr/0081-simple-github-release-pipeline.md).
+It is **not an activated publisher**. Bash releases and installer defaults remain
+unchanged. Do not enable either Python publisher while evaluating this draft.
+
+## Intended operator experience
+
+### Testing without merging
+
+Once the seed workflow exists on main, select this feature branch in Actions
+and provide the same version/source inputs. No mode switch is needed: only a
+main-dispatched workflow with a source reachable from main selects release mode.
+All other combinations run nonpublishing tests, with read-only package jobs and
+no publication environment, tag, Release or provenance-attestation writes.
+Branch runs may build either branch sources or main ancestors. Source ancestry
+alone never authorizes a branch-edited workflow to publish. Test artifacts can
+be downloaded with the host command; they are not release qualification.
+
+1. Dispatch **Simple Python release** on main with a full accepted source SHA
+   and `5.0.0-rc.N` version. This starts builds, not publication authorization.
+2. Stage A builds packages once. Stage B performs feasible native automated
+   checks. The run provides external-host instructions and waits for Stage C
+   environment approval.
+3. On each relevant provisioned VMM host, from the reviewed tooling checkout:
+
+   ```sh
+   python -m scripts.release_host --run RUN_ID --output host-acceptance.json
+   ```
+
+   Use `python3` on hosts where `python` is absent. The tooling currently requires
+   Python 3.12+, GitHub CLI and host prerequisites; this is a maintainer tool, not
+   a dependency imposed on end-user Python installation. `--dist DIR` supports
+   retained offline candidates and requires `--manifest-sha256` obtained from the
+   trusted Stage A summary, not a checksum supplied by an untrusted directory.
+   `--backend msb` or `--backend sbx` selects an
+   explicitly reviewed cell. Default selection tests both, except Linux aarch64
+   where only MSB is claimed. Unknown relevance requires all affected checks.
+
+4. Review the report and its limitations. Optionally add `--issue 742` to the
+   command to submit only the safe report to the existing publication tracking
+   issue. No raw subprocess output or credentials are submitted. Submission
+   failure preserves the report; do not repeat successful host tests just to
+   resubmit it. Issue comments are review evidence, not machine authorization.
+5. In **Review deployments**, approve `python-release-approval` only when all
+   required host checks passed for the candidate. Link reports and explain the
+   platform selection in the optional approval comment. The approval attests to
+   those checks and authorizes publication. A successful host command alone does
+   not authorize publication.
+
+GitHub provides an optional approval comment, **not a custom evidence form**.
+See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
+The administrator's environment approval starts Stage C of the same workflow run.
+
+## Implemented draft boundaries
+
+- Enumerated, same-run candidate identity and hash verification.
+- Generated version/archive-hash-bound Python preview installers; stable source
+  installers are untouched.
+- Native current-package install, version/source identity and identical reinstall.
+- One-command candidate download, install and existing real VMM/credential/mount
+  oracle. Inference is explicitly BLOCKED pending isolated state and credential
+  handling; no unisolated inference code is executed.
+- Safe compact host report, optional ordinary issue-comment submission and
+  progress at intervals below 30 seconds.
+- Protected-environment publication job, draft upload, downloaded-byte verification
+  and non-latest preview publication implementation.
+
+**The workflow's publication step deliberately fails closed.** This is not a
+completed or qualified pipeline. The remaining activation work is tracked under
+GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
+
+- Configure mandatory administrator reviewers, main-only environment deployment
+  and disallow approval bypass; verify reviewer/actor authorization and choose
+  numeric actor IDs. Merely naming an environment does not require review.
+- Select and implement required signing policy and custody. This draft calls the
+  existing unsigned fixture builder; it is not signed release acceptance.
+- Extend native automated acceptance to actual differing-version upgrade,
+  recorded-version back-out, uninstall, preservation and adversarial extraction
+  and unsupported-host tests using the finalized candidate packages.
+- Complete independent credential-substitution acceptance. The current oracle
+  explicitly does not prove swap-on-the-wire; inference does not substitute for
+  that proof. Host reports therefore currently report **BLOCKED**, never a full
+  qualification pass, even when VMM and inference succeed.
+- Review host isolation/cleanup, Windows policy prompts, backend version checks,
+  change-sensitive live selection and quarterly currency before activation.
+  The current reused oracle has best-effort teardown, not a verified absence
+  check. The host wrapper therefore reports cleanup and virtualization BLOCKED
+  and prints only validated nonce-scoped recovery identifiers; a zero oracle
+  exit alone cannot yield a virtualization PASS. Inspect residual private MSB
+  state on the host as well. No full host PASS is claimed by this draft.
+- Retain the complete automated/external acceptance summary as a Release asset.
+- Make qualification policy and release guides consistent with the implemented
+  pipeline, and remove unused Python publication code before activation. The
+  merged publisher has not been used to make a release.
+
+Never change a red result to green by removing the draft guard. Resolve the
+requirements and re-review first. No repository settings or release state have
+been changed by this draft.

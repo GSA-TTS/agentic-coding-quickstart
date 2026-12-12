@@ -164,9 +164,17 @@ scripts/preview_provenance.py
 scripts/preview_routes.py
 scripts/preview_tap.py
 scripts/preview_tools.py
+scripts/release_acceptance.py
+scripts/release_candidate.py
+scripts/release_host.py
+scripts/release_installers.py
+scripts/release_oracle.py
+scripts/release_progress.py
+scripts/release_publish.py
 scripts/preview-npm-install.cjs
 scripts/preview-npm/
 .github/workflows/python-preview.yml
+.github/workflows/simple-python-release.yml
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml

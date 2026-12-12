@@ -53,6 +53,16 @@ reachable from main. A unique dispatch correlation value identifies the run to
 watch, rather than guessing from the newest run. It is an operational identifier,
 not authorization or package identity.
 
+Release-process changes must be testable before merge without requiring an
+administrator to remember a separate safety switch. Automatically treat branch
+workflows or sources not accepted on main as nonpublishing tests. Publication
+eligibility requires both main-owned workflow code and a main-accepted source:
+testing an accepted source does not make branch-edited publication code trusted.
+Test runs exercise package acceptance without publication privileges; their
+results establish development feedback, not release qualification. A harmless
+workflow registration on main enables that pre-merge feedback because GitHub
+requires default-branch registration before accepting manual branch dispatches.
+
 The workflow shows the resolved source, version and release channel. Stage A
 builds; Stage B runs every feasible platform check automatically, then supplies
 one host-check command for remaining virtualization-dependent acceptance.

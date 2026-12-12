@@ -13,6 +13,11 @@ review_cycle: "quarterly"
 
 # Cross-Platform Qualification How-To (Tier-3)
 
+> The [simple Python release draft](simple-python-release.md) adds a candidate-bound
+> external VMM-host command before administrator publication approval. It does not
+> yet replace this runbook or establish complete live qualification; current
+> missing substitution checks are reported BLOCKED rather than passed.
+
 > This is the **Tier-3 live-qualification** runbook for the Python `acq` v1
 > replacement (ADR-0062). It is the downstream consumer of the
 > [`qualification/`](../../qualification/README.md) harness. It tells a human or

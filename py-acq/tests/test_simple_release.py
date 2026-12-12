@@ -1,0 +1,217 @@
+"""Offline tests of the draft release seam, not live release qualification."""
+
+import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT))
+
+from scripts import release_candidate as candidate
+from scripts import release_installers as installers
+from scripts import release_publish as publisher
+from scripts.release_progress import run
+
+
+def make_candidate(tmp_path, monkeypatch):
+    dist = tmp_path / 'dist'
+    dist.mkdir()
+    for name in candidate.asset_names() - {'SHA256SUMS'}:
+        (dist / name).write_text(name)
+    (dist / 'provenance.json').write_text(json.dumps({
+        'acq': {'acq_version': '5.0.0-rc.1', 'source_revision': 'a' * 40}}))
+    sums = ''.join(f'{candidate.digest(dist / name)}  {name}\n'
+                   for name in sorted(candidate.asset_names() - {'SHA256SUMS'}))
+    (dist / 'SHA256SUMS').write_text(sums)
+    return dist
+
+
+def test_seal_and_verify_exact_enumeration(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    data = candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    assert candidate.verify(dist, candidate.digest(dist / candidate.MANIFEST)) == data
+    (dist / 'unwanted').write_text('unexpected')
+    with pytest.raises(ValueError, match='unexpected'):
+        candidate.verify(dist)
+
+
+@pytest.mark.parametrize('version', ['5.0.0', '5.0.0-rc.0', '4.4.0', '5.0.0-rc.01', 'x;echo'])
+def test_initial_preview_identity_refuses_other_channels(version):
+    with pytest.raises(ValueError):
+        candidate.identity(version, 'a' * 40)
+
+
+@pytest.mark.parametrize('change', ['hash', 'symlink', 'manifest', 'missing'])
+def test_substituted_candidate_fails(tmp_path, monkeypatch, change):
+    dist = make_candidate(tmp_path, monkeypatch)
+    candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    expected = candidate.digest(dist / candidate.MANIFEST)
+    if change == 'hash':
+        (dist / 'install.sh').write_text('changed')
+    elif change == 'symlink':
+        (dist / 'install.sh').unlink()
+        (dist / 'install.sh').symlink_to(dist / 'install.ps1')
+    elif change == 'missing':
+        (dist / 'install.sh').unlink()
+    else:
+        (dist / candidate.MANIFEST).write_text('{}')
+    with pytest.raises(ValueError):
+        candidate.verify(dist, expected)
+
+
+def test_duplicate_checksum_refused(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    with (dist / 'SHA256SUMS').open('a') as stream:
+        stream.write((dist / 'SHA256SUMS').read_text().splitlines()[0] + '\n')
+    with pytest.raises(ValueError, match='checksums'):
+        candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+
+
+def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    before = (ROOT / 'install.sh').read_bytes()
+    installers.generate(dist, '5.0.0-rc.1', 'a' * 40)
+    sh = (dist / 'install.sh').read_text()
+    ps = (dist / 'install.ps1').read_text()
+    assert 'acq_channel="${ACQ_INSTALL_CHANNEL-python}"' in sh
+    assert 'DEFAULT_VERSION="5.0.0-rc.1"' in sh
+    assert 'embedded archive hash mismatch' in sh
+    assert 'Embedded archive hash mismatch' in ps
+    assert ps.index('Embedded archive hash mismatch') > ps.index('$SumsName = "SHA256SUMS"')
+    assert (ROOT / 'install.sh').read_bytes() == before
+    subprocess.run(['sh', '-n', str(dist / 'install.sh')], check=True)
+
+
+def test_publish_wrong_attempt_never_writes(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    monkeypatch.setenv('GITHUB_REPOSITORY', candidate.REPOSITORY)
+    monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+    monkeypatch.setenv('GITHUB_RUN_ID', '123')
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '2')
+    with pytest.raises(ValueError, match='original main run'):
+        publisher.publish(dist, candidate.digest(dist / candidate.MANIFEST))
+
+
+def test_progress_does_not_print_captured_output(capsys):
+    result = run([sys.executable, '-c', 'print("sensitive-output")'], label='probe', timeout=5)
+    assert result.returncode == 0 and 'sensitive-output' in result.stdout
+    assert 'sensitive-output' not in capsys.readouterr().out
+
+
+def test_progress_timeout_is_not_success():
+    with pytest.raises(TimeoutError):
+        run([sys.executable, '-c', 'import time; time.sleep(10)'], label='probe', timeout=.05)
+
+
+def test_workflow_required_approval_no_legacy_protocol():
+    import yaml
+    workflow = yaml.safe_load((ROOT / candidate.WORKFLOW).read_text())
+    jobs = workflow['jobs']
+    assert jobs['publish']['environment'] == 'python-release-approval'
+    assert set(jobs['publish']['needs']) == {'validate', 'candidate', 'acceptance', 'review', 'attest'}
+    assert 'frozen_run' not in (ROOT / candidate.WORKFLOW).read_text()
+    assert jobs['build']['permissions'] == {'contents': 'read'}
+    assert jobs['acceptance']['permissions'] == {'contents': 'read'}
+    assert jobs['publish']['steps'][1]['run'].endswith('exit 1\n')
+    assert "github.ref == 'refs/heads/main'" in jobs['publish']['if']
+    assert jobs['candidate']['permissions'] == {'contents': 'read'}
+
+
+@pytest.mark.parametrize('ref,ancestor,expected', [
+    ('refs/heads/main', True, 'release'), ('refs/heads/main', False, 'test'),
+    ('refs/heads/feature', True, 'test'), ('refs/heads/feature', False, 'test')])
+def test_automatic_mode_requires_main_workflow_and_main_source(ref, ancestor, expected):
+    assert candidate.classify('a' * 40, ref, ancestor) == expected
+
+
+def test_host_report_does_not_claim_missing_substitution_pass():
+    text = (ROOT / 'scripts/release_host.py').read_text()
+    assert "checks['substitution'] = 'BLOCKED'" in text
+    assert 'NOT publication approval' in text
+
+
+def test_extensionless_oracle_loads_and_invokes_seam(monkeypatch):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    assert callable(module.main) and callable(module._spawn)
+    monkeypatch.setattr(module, 'main', lambda args: 2 if args == ['--backend', 'msb'] else 1)
+    assert oracle_entry(Path('/unused'), ['unused'], 'msb') == 2
+
+
+def test_manifest_extra_fields_cannot_enter_report(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    data = candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    data['arbitrary'] = '``` malicious content'
+    (dist / candidate.MANIFEST).write_text(json.dumps(data))
+    with pytest.raises(ValueError, match='unexpected candidate manifest fields'):
+        candidate.verify(dist)
+
+
+def test_submission_does_not_reread_mutable_report(tmp_path, monkeypatch):
+    from scripts.release_host import submit
+    path = tmp_path / 'report.json'
+    path.write_text('secret modified contents')
+    observed = []
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kw:
+                        observed.append(argv) or subprocess.CompletedProcess(argv, 0))
+    report = {'outcome': 'BLOCKED', 'platform': 'linux-x86_64',
+              'candidate': {'run_id': '123'}}
+    submit('742', path, report)
+    assert 'secret modified contents' not in observed[0][-1]
+    assert 'BLOCKED' in observed[0][-1]
+
+
+def test_failure_precedes_blocked():
+    from scripts.release_host import outcome
+    assert outcome({'msb': {'vmm': 'FAIL', 'inference': 'BLOCKED'}}) == 'FAIL'
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX descendant supervision')
+def test_timeout_bounds_descendant_with_inherited_pipes():
+    import time
+    start = time.monotonic()
+    code = ('import subprocess,sys,time; '
+            'subprocess.Popen([sys.executable,"-c","import time;time.sleep(30)"]);time.sleep(30)')
+    with pytest.raises(TimeoutError):
+        run([sys.executable, '-c', code], label='descendant', timeout=.1)
+    assert time.monotonic() - start < 5
+
+
+def test_summary_renders_commands_without_execution(tmp_path):
+    import yaml
+    workflow = yaml.safe_load((ROOT / candidate.WORKFLOW).read_text())
+    script = workflow['jobs']['review']['steps'][0]['run']
+    summary = tmp_path / 'summary.md'
+    env = dict(__import__('os').environ, GITHUB_STEP_SUMMARY=str(summary),
+               GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', MANIFEST='a' * 64)
+    script = 'python() { echo UNINTENDED_EXECUTION; }; export -f python\n' + script
+    result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
+    assert result.returncode == 0
+    assert 'UNINTENDED_EXECUTION' not in summary.read_text()
+    assert '`python -m scripts.release_host --run 123' in summary.read_text()
+
+
+def test_recovery_rejects_arbitrary_content():
+    from scripts.release_host import recovery_identifiers
+    with pytest.raises(ValueError):
+        recovery_identifiers('RELEASE-RECOVERY {"secret":"unexpected"}')
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
+def test_interrupt_runs_bounded_cleanup():
+    import time
+    code = ('from scripts.release_progress import run; import sys; '
+            'run([sys.executable,"-c","import time;time.sleep(30)"],label="interrupt",timeout=2)')
+    proc = subprocess.Popen([sys.executable, '-c', code], cwd=ROOT,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    assert 'starting' in proc.stdout.readline()
+    time.sleep(.2)
+    proc.terminate()
+    proc.communicate(timeout=5)
+    assert proc.returncode != 0

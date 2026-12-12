@@ -16,6 +16,12 @@ supersedes: []
 
 # ADR-0062: Live cross-platform qualification matrix and transcript
 
+> **Proposed pipeline replacement:** [ADR-0081](0081-simple-github-release-pipeline.md)
+> proposes automated package acceptance followed by one-command external VMM
+> checks and required administrator publication approval. Its local implementation
+> is not activated. This record's current policy remains operative; real observation
+> and safe transcript handling remain requirements of the proposed replacement.
+
 ## Context and Problem Statement
 
 The verification strategy settled that host-enforcement oracles require a

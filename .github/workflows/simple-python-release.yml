@@ -1,0 +1,194 @@
+# Local draft of ADR-0081. Administrator activation is separate from merge.
+name: Simple Python release
+run-name: Python ${{ inputs.version }} from ${{ inputs.source_sha }}
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Explicit 5.0.0-rc.N preview (N > 0)
+        required: true
+        type: string
+      source_sha:
+        description: Full source SHA; branch runs automatically test without publishing
+        required: true
+        type: string
+permissions: {}
+concurrency:
+  group: python-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    outputs:
+      mode: ${{ steps.mode.outputs.mode }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve source identity and automatic release/test mode
+        id: mode
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: python3 -m scripts.release_candidate guard --source "$SOURCE" --version "$VERSION"
+      - name: Require administrator activation and disable competing publisher
+        if: ${{ steps.mode.outputs.mode == 'release' }}
+        env:
+          ENABLED: ${{ vars.ENABLE_SIMPLE_PYTHON_RELEASE }}
+          OLD: ${{ vars.ENABLE_PYTHON_PREVIEW_PUBLISH }}
+        run: |
+          test "$ENABLED" = true
+          test "$OLD" != true
+  build:
+    name: Stage A — build once
+    needs: validate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build-assets.yml
+    with:
+      ref: ${{ inputs.source_sha }}
+      version: ${{ inputs.version }}
+      sign: false
+  candidate:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.identity.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+      - name: Bind installers and seal candidate
+        id: identity
+        env:
+          SOURCE: ${{ inputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          python3 -m scripts.release_installers dist --source "$SOURCE" --version "$VERSION"
+          scripts/gen-install-assets dist
+          python3 -m scripts.release_candidate seal --source "$SOURCE" --version "$VERSION"
+          echo "sha256=$(sha256sum dist/release-candidate.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-release-candidate
+          path: dist/
+          if-no-files-found: error
+  attest:
+    needs: [validate, candidate]
+    if: ${{ needs.validate.outputs.mode == 'release' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-release-candidate
+          path: dist
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+  acceptance:
+    name: Stage B — native package acceptance (${{ matrix.runner }})
+    needs: candidate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2022]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-release-candidate
+          path: dist
+      - name: Verify and install exact candidate
+        shell: bash
+        env:
+          MANIFEST: ${{ needs.candidate.outputs.sha256 }}
+        run: python -m scripts.release_acceptance dist --manifest-sha256 "$MANIFEST"
+  review:
+    name: Stage B — external VMM instructions
+    needs: [candidate, acceptance]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Explain required host acceptance and Stage C attestation
+        env:
+          MANIFEST: ${{ needs.candidate.outputs.sha256 }}
+        run: |
+          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
+          ## Before approving Stage C
+          Candidate: $GITHUB_RUN_ID / attempt $GITHUB_RUN_ATTEMPT; manifest $MANIFEST.
+          On each relevant VMM-enabled native host, from the reviewed main tooling:
+
+          \`python -m scripts.release_host --run $GITHUB_RUN_ID --output host-acceptance.json\`
+
+          Optional: append \`--issue 742\` to submit the safe report to the existing tracking issue.
+          First support requires every claimed cell. Unknown relevance requires all affected live checks.
+          Review report limitations and real inference/credential/mount results; BLOCKED is not PASS.
+          Approval attests that required host checks passed for this candidate and authorizes publication.
+          Link reports and explain platform selection in the approval comment. No custom form is available.
+          EOF
+  publish:
+    name: Stage C — admin-approved publication
+    needs: [validate, candidate, acceptance, review, attest]
+    if: ${{ needs.validate.outputs.mode == 'release' && github.ref == 'refs/heads/main' }}
+    concurrency:
+      group: python-release-publication
+      cancel-in-progress: false
+    environment: python-release-approval
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Refuse publication until reviewed activation policy is implemented
+        run: |
+          echo 'BLOCKED: local implementation draft. Actor allowlist, required approval configuration, signing policy and complete acceptance must be reviewed before activation.' >&2
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-release-candidate
+          path: dist
+      - name: Publish original bytes without rebuilding or signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANIFEST: ${{ needs.candidate.outputs.sha256 }}
+        run: python3 -m scripts.release_publish dist --manifest-sha256 "$MANIFEST"
+  test-complete:
+    name: Nonpublishing branch test result
+    needs: [validate, candidate, acceptance, review]
+    if: ${{ needs.validate.outputs.mode == 'test' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    permissions: {}
+    steps:
+      - run: echo 'PASS automated nonpublishing test. No release approval, tag, Release or attestation writes. External VMM qualification remains separate.' >> "$GITHUB_STEP_SUMMARY"
