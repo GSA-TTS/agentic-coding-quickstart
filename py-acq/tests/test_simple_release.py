@@ -286,6 +286,54 @@ def test_deep_or_oversized_diagnostics_do_not_interrupt_checks():
         assert oracle_checks('RELEASE-CHECK ' + payload) == []
 
 
+def test_synthetic_probe_diagnostics_do_not_echo_values():
+    from scripts.release_sbx_probe import classify
+    assert 'command option' in classify('unknown flag --value-stdin PRIVATE')
+    assert 'authentication' in classify('not authenticated PRIVATE')
+    assert 'PRIVATE' not in classify('unexpected PRIVATE')
+
+
+def test_synthetic_probe_uses_stdin_and_removes_only_its_entry(monkeypatch, capsys):
+    from scripts import release_sbx_probe as probe
+    calls = []
+    snapshots = iter([[], ['probe-placeholder'], []])
+    monkeypatch.setattr(probe, 'executable', lambda name: '/trusted/sbx')
+    monkeypatch.setattr(probe, 'listing', lambda cli, env: next(snapshots))
+
+    def command(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 1 if 'set-custom' in argv else 0, '',
+                                           'unknown flag PRIVATE')
+    monkeypatch.setattr(subprocess, 'run', command)
+    assert probe.probe() == 1
+    assert calls[0][0][-1] == '--value-stdin'
+    assert calls[0][1]['input'] not in ' '.join(calls[0][0])
+    assert calls[1][0] == ['/trusted/sbx', 'secret', 'rm', '--placeholder', 'probe-placeholder', '-f']
+    assert calls[1][1]['stdin'] == subprocess.DEVNULL
+    assert 'PRIVATE' not in capsys.readouterr().out
+
+
+def test_probe_rejects_option_shaped_cleanup_placeholder(monkeypatch):
+    from scripts import release_sbx_probe as probe
+    snapshots = iter([[], ['--all']])
+    monkeypatch.setattr(probe, 'executable', lambda name: '/trusted/sbx')
+    monkeypatch.setattr(probe, 'listing', lambda cli, env: next(snapshots))
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kw:
+                        calls.append(argv) or subprocess.CompletedProcess(argv, 1, '', 'unknown flag'))
+    with pytest.raises(ValueError, match='Unsafe'):
+        probe.probe()
+    assert len(calls) == 1
+
+
+def test_probe_blocks_nonce_collision_before_write(monkeypatch):
+    from scripts import release_sbx_probe as probe
+    monkeypatch.setattr(probe, 'executable', lambda name: '/trusted/sbx')
+    monkeypatch.setattr(probe, 'listing', lambda cli, env: ['existing'])
+    with pytest.raises(ValueError, match='Nonce collision'):
+        probe.probe()
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

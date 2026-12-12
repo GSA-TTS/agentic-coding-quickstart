@@ -171,6 +171,7 @@ scripts/release_installers.py
 scripts/release_oracle.py
 scripts/release_progress.py
 scripts/release_publish.py
+scripts/release_sbx_probe.py
 scripts/preview-npm-install.cjs
 scripts/preview-npm/
 .github/workflows/python-preview.yml
