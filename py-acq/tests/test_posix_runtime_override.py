@@ -101,6 +101,19 @@ def test_valid_absolute_override_wins_and_forwards_arguments(launch):
     ]
 
 
+def test_preview_isolated_version_probe_disables_bytecode(launch):
+    run, root, log = launch
+    (root / '.acq-python-preview-receipt').write_text('channel=python\n')
+    override = root / 'explicit python'
+    _runtime(override, 'explicit')
+    proc = run(str(override), 'version', '--json')
+    assert proc.returncode == 23, proc.stderr
+    assert log.read_text().splitlines() == [
+        'explicit', '-I', '-B', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)',
+        'explicit', '-P', '-m', 'acq_py', 'version', '--json',
+    ]
+
+
 @pytest.mark.parametrize("suffix", [r"\033[31m", r"\n", r"\c", "\x1b[31m", "\n", "\r"])
 @pytest.mark.parametrize("invalid", ["missing", "nonexecutable"])
 def test_invalid_override_diagnostics_do_not_emit_control_bytes(launch, suffix, invalid):

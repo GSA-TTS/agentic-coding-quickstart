@@ -16,7 +16,7 @@ $ErrorActionPreference = "Stop"
 # by acq.cmd, the process is acq's own, so the restore changes nothing there.
 if ($null -eq (Get-Variable -Name acqPs1SavedEnvironment -ErrorAction SilentlyContinue)) {
     $acqPs1SavedEnvironment = @{}
-    foreach ($name in @('NoDefaultCurrentDirectoryInExePath', 'PYTHONPATH', 'ACQ_PROVIDER_INPUT_DATA_DIR')) {
+    foreach ($name in @('NoDefaultCurrentDirectoryInExePath', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE', 'ACQ_PROVIDER_INPUT_DATA_DIR')) {
         $acqPs1SavedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
     }
     try {
@@ -172,8 +172,11 @@ if ($acqImpl -cne "bash") {
         # run inside the user's own session), so a candidate that cannot start
         # is never accepted on a stale 0.
         $global:LASTEXITCODE = $null
+        # -I ignores the environment; preview probes also need explicit -B.
+        $probeFlags = @('-I')
+        if ($acqFrozenPreview) { $probeFlags += '-B' }
         try {
-            & $Exe -I -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" 2>$null | Out-Null
+            & $Exe @probeFlags -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" 2>$null | Out-Null
         }
         catch {
             return $false
@@ -181,6 +184,11 @@ if ($acqImpl -cne "bash") {
         return ($LASTEXITCODE -eq 0)
     }
     $acqImplRepoRoot = Split-Path -Parent $PSCommandPath
+    # Only the installed, hashed preview suppresses bytecode; normal installs cache.
+    $acqFrozenPreview = Test-Path -LiteralPath (Join-Path $acqImplRepoRoot '.acq-python-preview-receipt.json') -PathType Leaf
+    if ($acqFrozenPreview) {
+        $env:PYTHONDONTWRITEBYTECODE = '1'
+    }
     $runtimePy = Join-Path $acqImplRepoRoot "py-acq\runtime\python.exe"
     # An ACQ_RUNTIME override must be a drive-rooted or UNC path: a relative
     # value would be resolved against the current directory (the workspace).

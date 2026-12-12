@@ -236,7 +236,7 @@ teardown() {
 
 @test "windows launcher: acq.ps1 run in a session puts its environment changes back" {
   launcher=$(cat "$REPO_ROOT/acq.ps1")
-  assert_regex "$launcher" "foreach \\(\\\$name in @\\('NoDefaultCurrentDirectoryInExePath', 'PYTHONPATH', 'ACQ_PROVIDER_INPUT_DATA_DIR'\\)\\)"
+  assert_regex "$launcher" "foreach \\(\\\$name in @\\('NoDefaultCurrentDirectoryInExePath', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE', 'ACQ_PROVIDER_INPUT_DATA_DIR'\\)\\)"
 
   command -v pwsh >/dev/null 2>&1 || return 0
   # pwsh needs a Windows path under Git Bash; an MSYS /d/... path is not a script it can find.

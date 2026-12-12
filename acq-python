@@ -58,6 +58,15 @@ _self_dir() {
 
 SELF_DIR=$(_self_dir "$0") || { echo "acq-python: could not resolve script directory" >&2; exit 1; }
 
+# Only the installed, hashed preview must remain byte-for-byte unchanged.
+# Normal Python installs retain their warm bytecode cache for faster startup.
+_preview=""
+if [ -f "$SELF_DIR/.acq-python-preview-receipt" ] || [ -f "$SELF_DIR/.acq-python-preview-receipt.json" ]; then
+  _preview=1
+  PYTHONDONTWRITEBYTECODE=1
+  export PYTHONDONTWRITEBYTECODE
+fi
+
 # An ACQ_RUNTIME override must be absolute, as acq.ps1 requires on Windows: a
 # relative value would be resolved against the current directory, normally the
 # workspace, so a planted interpreter there would run on the host. Under Git Bash
@@ -111,7 +120,8 @@ fi
 # entry) and refuse interpreters older than the required 3.12, which may not
 # honour -P. The version probe runs isolated (-I) and imports only the builtin
 # sys module, so the probe itself cannot be hijacked.
-if ! "$py" -I -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
+# -I ignores the environment, so preview probes need an explicit -B as well.
+if ! "$py" -I ${_preview:+-B} -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)' >/dev/null 2>&1; then
   echo "acq-python: $py is not Python 3.12 or newer, which acq requires" >&2
   echo "            (set ACQ_RUNTIME, install the managed runtime, or put python3 >= 3.12 on PATH)" >&2
   exit 1

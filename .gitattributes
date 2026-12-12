@@ -60,3 +60,8 @@ scripts/gen-provenance text eol=lf
 docs/adr/0068-release-signing-scaffolding.md text eol=lf
 docs/howto/release-signing.md text eol=lf
 py-acq/tests/test_release_workflows.py text eol=lf
+# Frozen preview publisher/guard bytes must not change in Windows checkouts.
+scripts/preview_*.py text eol=lf
+scripts/preview-npm-install.cjs text eol=lf
+scripts/preview-npm/*.cjs text eol=lf
+py-acq/tests/test_preview_*.py text eol=lf
