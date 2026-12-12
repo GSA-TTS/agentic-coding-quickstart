@@ -334,6 +334,33 @@ def test_probe_blocks_nonce_collision_before_write(monkeypatch):
         probe.probe()
 
 
+def test_candidate_probe_compares_same_isolated_environment(monkeypatch):
+    from scripts import release_sbx_probe as probe, release_host, release_oracle
+    from types import SimpleNamespace
+    calls = []
+    isolated = {'XDG_STATE_HOME': '/private/test-state'}
+    names = SimpleNamespace(key_env='QUAL_TEST', provider='acq-qual-test', value='synthetic')
+
+    def run_process(argv, **kwargs):
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    oracle = SimpleNamespace(isolated_env=lambda root: isolated, make_names=lambda backend: names,
+                             run_process=run_process, _install_stop_handlers=lambda: None,
+                             _ignore_stop_signals=lambda: {}, _restore_signals=lambda handlers: None)
+    monkeypatch.setattr(release_oracle, 'load', lambda: oracle)
+    monkeypatch.setattr(release_host, 'retrieve', lambda run, dist: {'source_sha': 'a' * 40})
+    monkeypatch.setattr(release_host, 'install', lambda dist, root, candidate: ['/candidate/python'])
+    monkeypatch.setattr(probe, 'executable', lambda name: '/trusted/sbx')
+    snapshots = iter([[], ['placeholder'], ['placeholder'], [], ['placeholder'], ['placeholder'], []])
+    monkeypatch.setattr(probe, 'listing', lambda cli, env, child_env: next(snapshots))
+    monkeypatch.setattr(probe, 'cleanup', lambda cli, env, child_env: (next(snapshots), next(snapshots)))
+    assert probe.candidate_probe('123') == 0
+    assert len(calls) == 2
+    assert all(kwargs['env'] is isolated for _, kwargs in calls)
+    assert 'provider-credential' in calls[1][0]
+    assert all('synthetic' not in ' '.join(argv) for argv, _ in calls)
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time
