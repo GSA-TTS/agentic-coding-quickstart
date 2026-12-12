@@ -232,6 +232,34 @@ def test_actual_missing_backend_oracle_diagnostic(monkeypatch):
     assert 'install sbx' in oracle_reason('sbx', result)
 
 
+def test_oracle_check_categories_do_not_copy_sensitive_details():
+    from scripts.release_host import oracle_checks
+    checks = oracle_checks('FAIL: create: exit 1\n'
+                           'FAIL: guest credential: private token contents\n'
+                           'BLOCKED: usai key: private endpoint detail\n'
+                           'FAIL: private step: private token\n')
+    assert checks == [
+        {'check': 'create', 'status': 'FAIL', 'category': 'command returned nonzero'},
+        {'check': 'guest credential', 'status': 'FAIL', 'category': 'control assertion failed'},
+        {'check': 'usai key', 'status': 'BLOCKED', 'category': 'prerequisite or observation unavailable'}]
+    assert 'private' not in json.dumps(checks)
+
+
+def test_actual_oracle_failure_produces_safe_check_diagnostic():
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_checks
+    import contextlib
+    import io
+    module = load()
+    cell = module.Cell('sbx', module.make_names('sbx', '12345678'), '/unused', Path('/unused'),
+                       None, None, None)
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        assert not cell.check('create', subprocess.CompletedProcess([], 1, 'private output', ''))
+    assert oracle_checks(stderr.getvalue())[0]['check'] == 'create'
+    assert oracle_checks(stderr.getvalue())[0]['category'] == 'command returned nonzero'
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

@@ -142,6 +142,31 @@ def oracle_reason(backend: str, result: subprocess.CompletedProcess) -> str:
     return 'Oracle could not complete; check backend installation, login, credentials and virtualization prerequisites.'
 
 
+def oracle_checks(stderr: str) -> list[dict]:
+    """Retain fixed check/category vocabulary; never copy free-form failure detail."""
+    allowed = {'provider-credential set', 'provider-credential ls', 'provider-credential rm',
+               'secret set usai', 'create', 'ls', 'exec', 'guest credential', 'kit apply',
+               'ro-mount canary', 'ro mount record', 'ro mount', 'rm', 'secret set',
+               'secret ls', 'secret rm', 'deadline', 'usai key'}
+    records = []
+    for line in stderr.splitlines():
+        match = re.fullmatch(r'(FAIL|BLOCKED): ([^:]+): (.*)', line)
+        if not match or match[2] not in allowed:
+            continue
+        detail = match[3]
+        category = 'control assertion failed' if match[1] == 'FAIL' else 'prerequisite or observation unavailable'
+        if re.fullmatch(r'exit -?[0-9]{1,3}', detail):
+            category = 'command returned nonzero'
+        elif detail == 'timed out or could not start':
+            category = 'command timed out or could not start'
+        elif detail == 'the secret value appeared in captured output':
+            category = 'credential non-exposure check failed'
+        record = {'check': match[2], 'status': match[1], 'category': category}
+        if record not in records:
+            records.append(record)
+    return records
+
+
 def host(args) -> int:
     native = native_platform()
     if args.dist and not re.fullmatch(r'[0-9a-f]{64}', args.manifest_sha256):
@@ -160,6 +185,7 @@ def host(args) -> int:
         command = install(dist, work / 'installed', candidate)
         results = {}
         diagnostics = {}
+        check_diagnostics = {}
         backends = args.backend or (['msb'] if native == 'linux-aarch64' else ['msb', 'sbx'])
         for backend in backends:
             argv = [sys.executable, '-m', 'scripts.release_host', 'oracle', '--backend', backend,
@@ -168,6 +194,9 @@ def host(args) -> int:
             status = {0: 'PASS', 1: 'FAIL'}.get(result.returncode, 'BLOCKED')
             diagnostics[backend] = oracle_reason(backend, result)
             print(f'{backend}: {diagnostics[backend]}', flush=True)
+            check_diagnostics[backend] = oracle_checks(result.stderr)
+            for check in check_diagnostics[backend]:
+                print(f"{backend}: {check['status']} {check['check']} — {check['category']}", flush=True)
             recovery = recovery_identifiers(result.stdout)
             if recovery:
                 print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
@@ -189,7 +218,8 @@ def host(args) -> int:
         report = {'schema': 1, 'kind': 'external-host-observation', 'candidate': candidate,
                   'manifest_sha256': digest(dist / MANIFEST), 'platform': native,
                   'os_build': platform.version(), 'recorded_at': datetime.now(UTC).isoformat(),
-                  'results': results, 'diagnostics': diagnostics, 'outcome': verdict,
+                  'results': results, 'diagnostics': diagnostics,
+                  'check_diagnostics': check_diagnostics, 'outcome': verdict,
                   'limitations': ['No independent endpoint proof of credential substitution.',
                                   'Oracle teardown is best effort; cleanup must be confirmed independently.',
                                   'Inference is not run until isolated credential/state handling is implemented.',
