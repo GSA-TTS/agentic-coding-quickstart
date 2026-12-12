@@ -372,6 +372,13 @@ def test_adapter_trace_rejects_arbitrary_output():
     compile(result[4], '<trace>', 'exec')
 
 
+def test_candidate_boundary_trace_accepts_only_fixed_labels():
+    from scripts.release_sbx_probe import trace_records
+    assert trace_records('ACQ-PROBE binding-record exception\nACQ-PROBE credential-input returned\n'
+                         'ACQ-PROBE private-secret entered') == [
+                             'binding-record exception', 'credential-input returned']
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

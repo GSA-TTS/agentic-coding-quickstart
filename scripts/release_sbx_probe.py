@@ -156,6 +156,22 @@ def candidate_probe(run_id: str) -> int:
 TRACE_SHIM = '''import runpy,sys
 sys.path.insert(0,sys.argv.pop(1))
 from acq_py import sbx
+from acq_py import provider_creds
+from acq_py.commands import creds, common
+def boundary(owner, name, label):
+    original_call=getattr(owner,name)
+    def wrapped(*args, **kwargs):
+        print('ACQ-PROBE '+label+' entered',file=sys.stderr,flush=True)
+        try:
+            result=original_call(*args, **kwargs)
+        except Exception:
+            print('ACQ-PROBE '+label+' exception',file=sys.stderr,flush=True)
+            raise
+        print('ACQ-PROBE '+label+' returned',file=sys.stderr,flush=True)
+        return result
+    setattr(owner,name,wrapped)
+for owner,name,label in [(common,'_read_secret_value','credential-input'),(creds,'_set_locked','locked-set'),(provider_creds,'binding_snapshot','binding-snapshot'),(provider_creds,'set_binding','binding-record'),(sbx,'provider_credential_set_locked','adapter-set')]:
+    boundary(owner,name,label)
 original=sbx._run
 def traced(argv, **kwargs):
     operation = 'listing' if argv[:2] == ['secret','ls'] else ('write' if argv[:2] == ['secret','set-custom'] else 'other')
@@ -188,6 +204,9 @@ def trace_records(stderr: str) -> list[str]:
     allowed = {f'{operation} {status}' for operation in ('listing', 'write', 'other')
                for status in ('success', 'nonzero', 'exception')}
     allowed |= {'option-rejected', 'permission-denied', 'authentication', 'connection', 'request-rejected'}
+    allowed |= {f'{boundary} {status}' for boundary in
+                ('credential-input', 'locked-set', 'binding-snapshot', 'binding-record', 'adapter-set')
+                for status in ('entered', 'returned', 'exception')}
     return [line.removeprefix('ACQ-PROBE ') for line in stderr.splitlines()
             if line.startswith('ACQ-PROBE ') and line.removeprefix('ACQ-PROBE ') in allowed]
 
