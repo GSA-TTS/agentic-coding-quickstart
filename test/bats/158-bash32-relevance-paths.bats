@@ -167,6 +167,7 @@ scripts/preview_tools.py
 scripts/preview-npm-install.cjs
 scripts/preview-npm/
 .github/workflows/python-preview.yml
+.github/workflows/simple-python-release.yml
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml
