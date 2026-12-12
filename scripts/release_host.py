@@ -128,6 +128,20 @@ def outcome(results: dict) -> str:
     return 'FAIL' if 'FAIL' in values else ('BLOCKED' if 'BLOCKED' in values else 'PASS')
 
 
+def oracle_reason(backend: str, result: subprocess.CompletedProcess) -> str:
+    """Publish only fixed diagnostics, never arbitrary credential-bearing output."""
+    lines = result.stderr.splitlines()
+    if result.returncode == 2 and f'BLOCKED: {backend} CLI is not on PATH' in lines:
+        return f'{backend} CLI is not on PATH; install {backend} on this host and retry.'
+    if result.returncode == 2 and f'BLOCKED: {backend} CLI did not run' in lines:
+        return f'{backend} CLI was found but could not run; check the host installation.'
+    if result.returncode == 0:
+        return 'Oracle checks passed; cleanup remains unconfirmed.'
+    if result.returncode == 1:
+        return 'Oracle checks failed; no qualification pass is claimed.'
+    return 'Oracle could not complete; check backend installation, login, credentials and virtualization prerequisites.'
+
+
 def host(args) -> int:
     native = native_platform()
     if args.dist and not re.fullmatch(r'[0-9a-f]{64}', args.manifest_sha256):
@@ -145,15 +159,19 @@ def host(args) -> int:
         print(f"Run https://github.com/{REPOSITORY}/actions/runs/{candidate['run_id']}", flush=True)
         command = install(dist, work / 'installed', candidate)
         results = {}
+        diagnostics = {}
         backends = args.backend or (['msb'] if native == 'linux-aarch64' else ['msb', 'sbx'])
         for backend in backends:
             argv = [sys.executable, '-m', 'scripts.release_host', 'oracle', '--backend', backend,
                     '--installed', str(work / 'installed'), '--cli', json.dumps(command)]
             result = run(argv, label=f'{backend}: VMM/credential/mount acceptance', timeout=2400)
             status = {0: 'PASS', 1: 'FAIL'}.get(result.returncode, 'BLOCKED')
+            diagnostics[backend] = oracle_reason(backend, result)
+            print(f'{backend}: {diagnostics[backend]}', flush=True)
             recovery = recovery_identifiers(result.stdout)
-            print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
-                  f'{json.dumps(recovery, sort_keys=True)}', flush=True)
+            if recovery:
+                print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
+                      f'{json.dumps(recovery, sort_keys=True)}', flush=True)
             if status == 'PASS':
                 status = 'BLOCKED'
             results[backend] = {'virtualization': status}
@@ -171,7 +189,7 @@ def host(args) -> int:
         report = {'schema': 1, 'kind': 'external-host-observation', 'candidate': candidate,
                   'manifest_sha256': digest(dist / MANIFEST), 'platform': native,
                   'os_build': platform.version(), 'recorded_at': datetime.now(UTC).isoformat(),
-                  'results': results, 'outcome': verdict,
+                  'results': results, 'diagnostics': diagnostics, 'outcome': verdict,
                   'limitations': ['No independent endpoint proof of credential substitution.',
                                   'Oracle teardown is best effort; cleanup must be confirmed independently.',
                                   'Inference is not run until isolated credential/state handling is implemented.',

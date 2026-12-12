@@ -203,6 +203,35 @@ def test_recovery_rejects_arbitrary_content():
         recovery_identifiers('RELEASE-RECOVERY {"secret":"unexpected"}')
 
 
+def test_missing_sbx_has_actionable_safe_diagnostic():
+    from scripts.release_host import oracle_reason
+    result = subprocess.CompletedProcess([], 2, '', 'BLOCKED: sbx CLI is not on PATH\n')
+    assert oracle_reason('sbx', result) == 'sbx CLI is not on PATH; install sbx on this host and retry.'
+
+
+def test_oracle_diagnostic_never_streams_arbitrary_output():
+    from scripts.release_host import oracle_reason
+    result = subprocess.CompletedProcess([], 2, 'private stdout', 'private stderr\n')
+    reason = oracle_reason('sbx', result)
+    assert 'private' not in reason
+    assert 'prerequisites' in reason
+
+
+def test_actual_missing_backend_oracle_diagnostic(monkeypatch):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_reason
+    module = load()
+    monkeypatch.setattr(module, 'which', lambda name: None)
+    import contextlib
+    import io
+    stderr = io.StringIO()
+    with contextlib.redirect_stderr(stderr):
+        code = module.main(['--backend', 'sbx'])
+    assert code == 2
+    result = subprocess.CompletedProcess([], code, '', stderr.getvalue())
+    assert 'install sbx' in oracle_reason('sbx', result)
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time
