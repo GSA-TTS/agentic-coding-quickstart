@@ -95,8 +95,12 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         _, raw, canary = original(env, workspace, names)
 
         def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
-            return module.run_process([*command, *args], env=env, stdin=stdin,
-                                      timeout=timeout, cwd=str(workspace))
+            result = module.run_process([*command, *args], env=env, stdin=stdin,
+                                        timeout=timeout, cwd=str(workspace))
+            diagnostic = credential_error(args, result)
+            if diagnostic:
+                print('RELEASE-CHECK ' + json.dumps(diagnostic), file=sys.stderr, flush=True)
+            return result
         return acq, raw, canary
 
     module._step_runners = runners
@@ -150,6 +154,21 @@ def oracle_checks(stderr: str) -> list[dict]:
                'secret ls', 'secret rm', 'deadline', 'usai key'}
     records = []
     for line in stderr.splitlines():
+        if line.startswith('RELEASE-CHECK '):
+            if len(line) > 2048:
+                continue
+            try:
+                record = json.loads(line.removeprefix('RELEASE-CHECK '))
+            except (ValueError, RecursionError):
+                continue
+            if (isinstance(record, dict) and set(record) == {'check', 'status', 'category'}
+                and isinstance(record['check'], str)
+                and record['check'] in {'provider-credential set', 'secret set'}
+                and record['status'] == 'FAIL' and isinstance(record['category'], str)
+                and record['category'] in CREDENTIAL_ERRORS.values()):
+                if record not in records:
+                    records.append(record)
+            continue
         match = re.fullmatch(r'(FAIL|BLOCKED): ([^:]+): (.*)', line)
         if not match or match[2] not in allowed:
             continue
@@ -165,6 +184,43 @@ def oracle_checks(stderr: str) -> list[dict]:
         if record not in records:
             records.append(record)
     return records
+
+
+CREDENTIAL_ERRORS = {
+    'usage': 'credential command rejected its arguments',
+    'validation_failed': 'credential input or endpoint validation failed',
+    'backend_not_found': 'backend executable unavailable',
+    'backend_version_unsupported': 'backend version unsupported',
+    'backend_version_unknown': 'backend version could not be determined',
+    'secret_unreadable': 'credential store could not be read',
+    'provider_auth_failed': 'provider authentication rejected',
+    'provider_unreachable': 'provider endpoint unreachable',
+    'failure': 'backend or credential operation failed',
+}
+
+
+def credential_error(args: list[str], result) -> dict | None:
+    if result is None or result.returncode == 0:
+        return None
+    operations = {('provider-credential', 'set'): 'provider-credential set',
+                  ('secret', 'set'): 'secret set'}
+    operation = next((label for tokens, label in operations.items()
+                      if any(tuple(args[i:i + 2]) == tokens for i in range(len(args) - 1))), None)
+    if not operation:
+        return None
+    for output in (result.stdout, result.stderr):
+        if not isinstance(output, str) or len(output) > 65536:
+            continue
+        try:
+            data = json.loads(output)
+        except (ValueError, TypeError, RecursionError):
+            continue
+        error = data.get('error') if isinstance(data, dict) else None
+        if isinstance(error, dict) and isinstance(error.get('code'), str):
+            category = CREDENTIAL_ERRORS.get(error['code'])
+            if category:
+                return {'check': operation, 'status': 'FAIL', 'category': category}
+    return None
 
 
 def host(args) -> int:

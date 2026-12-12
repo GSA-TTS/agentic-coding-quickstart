@@ -260,6 +260,32 @@ def test_actual_oracle_failure_produces_safe_check_diagnostic():
     assert oracle_checks(stderr.getvalue())[0]['category'] == 'command returned nonzero'
 
 
+def test_credential_error_codes_are_safe_and_reported():
+    from scripts.release_host import credential_error, oracle_checks
+    result = subprocess.CompletedProcess([], 1, json.dumps({
+        'error': {'code': 'validation_failed', 'message': 'private credential value'}}), '')
+    record = credential_error(['--backend', 'sbx', 'provider-credential', 'set', 'test'], result)
+    assert record['category'] == 'credential input or endpoint validation failed'
+    assert 'private' not in json.dumps(record)
+    assert oracle_checks('RELEASE-CHECK ' + json.dumps(record)) == [record]
+
+
+def test_unknown_credential_errors_are_not_exposed():
+    from scripts.release_host import credential_error, oracle_checks
+    result = subprocess.CompletedProcess([], 1, '{"error":{"code":"private-token"}}', '')
+    assert credential_error(['secret', 'set', 'test'], result) is None
+    assert oracle_checks('RELEASE-CHECK {"check":"secret set","status":"FAIL","category":"private"}') == []
+
+
+def test_deep_or_oversized_diagnostics_do_not_interrupt_checks():
+    from scripts.release_host import credential_error, oracle_checks
+    for count in (1500, 100000):
+        payload = '[' * count + '0' + ']' * count
+        result = subprocess.CompletedProcess([], 1, payload, '')
+        assert credential_error(['secret', 'set', 'test'], result) is None
+        assert oracle_checks('RELEASE-CHECK ' + payload) == []
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time
