@@ -129,11 +129,13 @@ def candidate_probe(run_id: str) -> int:
             cleanup(cli, names.key_env, isolated)
             args = ['--backend', 'sbx', 'provider-credential', 'set', names.provider,
                     names.key_env, '--host', 'qualify.invalid', '--json']
-            result = oracle.run_process([*command, *args], env=isolated,
+            result = oracle.run_process([*traced_command(command), *args], env=isolated,
                                         stdin=names.value + '\n', timeout=60, cwd=str(work))
             if result is None:
                 raise ValueError('Candidate credential command timed out or could not start.')
             diagnostic = credential_error(args, result)
+            for trace in trace_records(result.stderr):
+                print('Candidate adapter: ' + trace, flush=True)
             print(f'Candidate ACQ credential set: exit {result.returncode}; ' +
                   ('PASS' if result.returncode == 0 else
                    diagnostic['category'] if diagnostic else 'no recognized safe error code'), flush=True)
@@ -149,6 +151,45 @@ def candidate_probe(run_id: str) -> int:
                 cleanup(cli, names.key_env, isolated)
             finally:
                 oracle._restore_signals(previous)
+
+
+TRACE_SHIM = '''import runpy,sys
+sys.path.insert(0,sys.argv.pop(1))
+from acq_py import sbx
+original=sbx._run
+def traced(argv, **kwargs):
+    operation = 'listing' if argv[:2] == ['secret','ls'] else ('write' if argv[:2] == ['secret','set-custom'] else 'other')
+    try:
+        result=original(argv, **kwargs)
+    except Exception:
+        print('ACQ-PROBE '+operation+' exception',file=sys.stderr,flush=True)
+        raise
+    print('ACQ-PROBE '+operation+(' success' if result.returncode == 0 else ' nonzero'),file=sys.stderr,flush=True)
+    if result.returncode:
+        text=(result.stderr or '').lower()
+        for token, category in [('unknown flag','option-rejected'),('unknown option','option-rejected'),('permission denied','permission-denied'),('unauthorized','authentication'),('login','authentication'),('connection refused','connection'),('invalid','request-rejected')]:
+            if token in text:
+                print('ACQ-PROBE '+category,file=sys.stderr,flush=True)
+                break
+    return result
+sbx._run=traced
+sys.argv[0]='acq_py'
+runpy.run_module('acq_py',run_name='__main__')
+'''
+
+
+def traced_command(command: list[str]) -> list[str]:
+    if len(command) != 6 or command[1:4] != ['-B', '-I', '-c']:
+        raise ValueError('unexpected candidate runtime invocation')
+    return [*command[:4], TRACE_SHIM, command[5]]
+
+
+def trace_records(stderr: str) -> list[str]:
+    allowed = {f'{operation} {status}' for operation in ('listing', 'write', 'other')
+               for status in ('success', 'nonzero', 'exception')}
+    allowed |= {'option-rejected', 'permission-denied', 'authentication', 'connection', 'request-rejected'}
+    return [line.removeprefix('ACQ-PROBE ') for line in stderr.splitlines()
+            if line.startswith('ACQ-PROBE ') and line.removeprefix('ACQ-PROBE ') in allowed]
 
 
 if __name__ == '__main__':

@@ -349,7 +349,8 @@ def test_candidate_probe_compares_same_isolated_environment(monkeypatch):
                              _ignore_stop_signals=lambda: {}, _restore_signals=lambda handlers: None)
     monkeypatch.setattr(release_oracle, 'load', lambda: oracle)
     monkeypatch.setattr(release_host, 'retrieve', lambda run, dist: {'source_sha': 'a' * 40})
-    monkeypatch.setattr(release_host, 'install', lambda dist, root, candidate: ['/candidate/python'])
+    monkeypatch.setattr(release_host, 'install', lambda dist, root, candidate:
+                        ['/candidate/python', '-B', '-I', '-c', 'original', '/candidate/src'])
     monkeypatch.setattr(probe, 'executable', lambda name: '/trusted/sbx')
     snapshots = iter([[], ['placeholder'], ['placeholder'], [], ['placeholder'], ['placeholder'], []])
     monkeypatch.setattr(probe, 'listing', lambda cli, env, child_env: next(snapshots))
@@ -359,6 +360,16 @@ def test_candidate_probe_compares_same_isolated_environment(monkeypatch):
     assert all(kwargs['env'] is isolated for _, kwargs in calls)
     assert 'provider-credential' in calls[1][0]
     assert all('synthetic' not in ' '.join(argv) for argv, _ in calls)
+
+
+def test_adapter_trace_rejects_arbitrary_output():
+    from scripts.release_sbx_probe import trace_records, traced_command
+    assert trace_records('ACQ-PROBE write nonzero\nACQ-PROBE private-value\nprivate stderr') == ['write nonzero']
+    command = ['/python', '-B', '-I', '-c', 'original', '/source']
+    result = traced_command(command)
+    assert command[4] == 'original'
+    assert result[5] == '/source'
+    compile(result[4], '<trace>', 'exec')
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
