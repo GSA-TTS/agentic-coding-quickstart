@@ -12,6 +12,25 @@ from .release_progress import run
 from .preview_tools import executable
 
 
+def retain_previous_install(root: Path, private_root: Path) -> Path | None:
+    """Reconcile only this test's backup without discarding retained user files."""
+    if private_root.is_symlink() or private_root.is_junction() or not private_root.is_dir() or root.parent != private_root:
+        raise ValueError('acceptance installation must be directly inside the active private root')
+    if root.is_symlink() or root.is_junction() or root.parent.resolve() != private_root.resolve():
+        raise ValueError('acceptance installation crosses a private-root boundary')
+    backup = root.with_name(root.name + '.acq-python-preview-previous')
+    if not backup.exists() and not backup.is_symlink() and not backup.is_junction():
+        return None
+    if backup.is_symlink() or backup.is_junction() or not backup.is_dir():
+        raise ValueError('acceptance backup must be a real directory')
+    # The acceptance root is in this run's private TemporaryDirectory. Preserve
+    # the entire backup by rename; do not traverse or recursively delete it.
+    container = Path(tempfile.mkdtemp(prefix='retained-install-', dir=root.parent))
+    retained = container / 'previous'
+    backup.rename(retained)
+    return retained
+
+
 def remove_preview(dist: Path, root: Path, version: str) -> None:
     if platform.system() == 'Windows':
         argv = [executable('pwsh'), '-NoProfile', '-File', str(dist / 'install.ps1'),
@@ -42,7 +61,14 @@ def accept(dist: Path, expected: str) -> None:
             'python', candidate['version'], candidate['source_sha'],
         ):
             raise ValueError('installed identity differs from candidate')
+        prior_sentinel = root / 'acceptance-prior-unrelated.txt'
+        prior_sentinel.write_text('preserve previous installation data\n')
         install(dist.resolve(), root, candidate)
+        retained = retain_previous_install(root, Path(tmp).resolve())
+        if platform.system() == 'Windows' and retained is None:
+            raise ValueError('Windows reinstall did not retain the expected previous installation')
+        if retained is not None and (retained / prior_sentinel.name).read_text() != 'preserve previous installation data\n':
+            raise ValueError('retained previous installation lost unrelated data')
         # Removal intentionally preserves unknown and modified files. Verify it
         # cannot consume an unrelated file in the owned installation directory.
         unrelated = root / 'acceptance-unrelated.txt'

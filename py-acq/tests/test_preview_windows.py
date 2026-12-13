@@ -97,6 +97,43 @@ $RemovePreview=$false; $sha256Given=$false
 """
 
 
+def test_windows_reinstall_reconciles_retained_backup_without_discarding_it(tmp_path):
+    from scripts.release_acceptance import retain_previous_install
+    release = _release(tmp_path)
+    root = tmp_path / 'preview'
+    first = _ps(tmp_path, _variables(root, release) + 'Test-PreviewOwnership; Install-AcqZip')
+    assert first.returncode == 0, first.stderr
+    (root / 'preserved-sentinel.txt').write_text('retain previous data')
+    second = _ps(tmp_path, _variables(root, release) + 'Test-PreviewOwnership; Install-AcqZip')
+    assert second.returncode == 0, second.stderr
+    refused = _ps(tmp_path, _variables(root, release) + 'Test-PreviewOwnership; Install-AcqZip')
+    assert refused.returncode != 0
+    assert b'preview recovery backup retained' in refused.stderr
+    retained = retain_previous_install(root, tmp_path)
+    assert retained.is_dir()
+    assert (retained / 'preserved-sentinel.txt').read_text() == 'retain previous data'
+    third = _ps(tmp_path, _variables(root, release) + 'Test-PreviewOwnership; Install-AcqZip')
+    assert third.returncode == 0, third.stderr
+    assert retained.is_dir()
+    assert (retained / 'preserved-sentinel.txt').read_text() == 'retain previous data'
+
+
+def test_windows_acceptance_refuses_junction_backup(tmp_path):
+    from scripts.release_acceptance import retain_previous_install
+    root = tmp_path / 'preview'
+    target = tmp_path / 'unrelated'
+    target.mkdir()
+    (target / 'sentinel').write_text('preserve')
+    backup = root.with_name(root.name + '.acq-python-preview-previous')
+    result = subprocess.run(['cmd.exe', '/c', 'mklink', '/J', str(backup), str(target)],
+                            capture_output=True, check=False)
+    assert result.returncode == 0, result.stderr
+    with pytest.raises(ValueError, match='real directory'):
+        retain_previous_install(root, tmp_path)
+    assert backup.is_junction()
+    assert (target / 'sentinel').read_text() == 'preserve'
+
+
 def test_windows_preview_unknown_and_modified_files_survive_backout(tmp_path):
     release = _release(tmp_path)
     root = tmp_path / "preview"

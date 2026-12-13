@@ -401,6 +401,39 @@ def test_preview_removal_requires_commands_absent(tmp_path, monkeypatch):
         acceptance.remove_preview(tmp_path / 'dist', root, '5.0.0-rc.1')
 
 
+def test_acceptance_retains_windows_backup_before_next_reinstall(tmp_path):
+    from scripts.release_acceptance import retain_previous_install
+    root = tmp_path / 'installed'
+    backup = root.with_name(root.name + '.acq-python-preview-previous')
+    backup.mkdir()
+    (backup / 'unrelated.txt').write_text('keep')
+    retained = retain_previous_install(root, tmp_path)
+    assert not backup.exists()
+    assert (retained / 'unrelated.txt').read_text() == 'keep'
+    assert retained.parent.parent == root.parent
+
+
+def test_acceptance_backup_reconciliation_refuses_links(tmp_path):
+    from scripts.release_acceptance import retain_previous_install
+    root = tmp_path / 'installed'
+    backup = root.with_name(root.name + '.acq-python-preview-previous')
+    backup.symlink_to(tmp_path / 'absent', target_is_directory=True)
+    with pytest.raises(ValueError, match='real directory'):
+        retain_previous_install(root, tmp_path)
+
+
+def test_acceptance_reconciliation_refuses_outside_private_root(tmp_path):
+    from scripts.release_acceptance import retain_previous_install
+    private = tmp_path / 'private'
+    private.mkdir()
+    root = tmp_path / 'outside'
+    backup = root.with_name(root.name + '.acq-python-preview-previous')
+    backup.mkdir()
+    with pytest.raises(ValueError, match='active private root'):
+        retain_previous_install(root, private)
+    assert backup.is_dir()
+
+
 def test_oracle_private_state_cleanup_separate_from_full_cleanup(monkeypatch, tmp_path, capsys):
     from scripts.release_oracle import load
     from scripts.release_host import oracle_entry
