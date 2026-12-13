@@ -210,7 +210,8 @@ def oracle_checks(stderr: str) -> list[dict]:
         if line.startswith('RELEASE-MSB-CREATE '):
             category = line.removeprefix('RELEASE-MSB-CREATE ')
             if category in MSB_CREATE_CATEGORIES:
-                record = {'check': 'create', 'status': 'FAIL', 'category': category}
+                status = 'TRACE' if category in {'create entered', 'create returned'} else 'FAIL'
+                record = {'check': 'create', 'status': status, 'category': category}
                 if record not in records:
                     records.append(record)
             continue
@@ -289,12 +290,28 @@ MSB_CREATE_CATEGORIES = {
     'host permission denied',
     'sandbox name collision',
     'unclassified MSB backend create failure',
+    'unclassified MSB backend create failure with stderr',
+    'MSB backend create failure without stderr',
+    'create entered',
+    'create returned',
+    'create exception',
 }
 
 MSB_CREATE_TRACE_SHIM = '''import runpy,sys
 sys.path.insert(0,sys.argv.pop(1))
 from acq_py import msb
 original=msb._run
+original_create=msb.create
+def traced_create(*args, **kwargs):
+    print('RELEASE-MSB-CREATE create entered',file=sys.stderr,flush=True)
+    try:
+        result=original_create(*args, **kwargs)
+    except Exception:
+        print('RELEASE-MSB-CREATE create exception',file=sys.stderr,flush=True)
+        raise
+    print('RELEASE-MSB-CREATE create returned',file=sys.stderr,flush=True)
+    return result
+msb.create=traced_create
 def traced(argv, **kwargs):
     try:
         result=original(argv, **kwargs)
@@ -304,7 +321,7 @@ def traced(argv, **kwargs):
         raise
     if argv[:1] == ['create'] and result.returncode:
         text=(result.stderr or '').lower()
-        category='unclassified MSB backend create failure'
+        category='unclassified MSB backend create failure with stderr' if text else 'MSB backend create failure without stderr'
         for token,value in [('kvm','virtualization or host runtime unavailable'),('hvf','virtualization or host runtime unavailable'),('virtualization','virtualization or host runtime unavailable'),('image pull','image pull or image availability failed'),('pull image','image pull or image availability failed'),('no space','storage capacity or filesystem operation failed'),('disk full','storage capacity or filesystem operation failed'),('filesystem','storage capacity or filesystem operation failed'),('socket','MSB daemon or socket connection failed'),('daemon','MSB daemon or socket connection failed'),('connection refused','MSB daemon or socket connection failed'),('permission denied','host permission denied'),('already exists','sandbox name collision')]:
             if token in text:
                 category=value

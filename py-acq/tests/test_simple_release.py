@@ -553,11 +553,24 @@ def test_msb_create_trace_accepts_only_fixed_categories():
     assert oracle_checks('RELEASE-MSB-CREATE ' + category) == [
         {'check': 'create', 'status': 'FAIL', 'category': category}]
     assert oracle_checks('RELEASE-MSB-CREATE private diagnostic') == []
+    assert oracle_checks('RELEASE-MSB-CREATE create entered') == [
+        {'check': 'create', 'status': 'TRACE', 'category': 'create entered'}]
     root = Path('/candidate')
     command = ['/candidate/py-acq/runtime/bin/python3', '-B', '-I', '-c', 'original', '/candidate/py-acq/src']
     traced = traced_msb_command(root, command)
     assert traced[5] == '/candidate/py-acq/src' and command[4] == 'original'
     compile(traced[4], '<trace>', 'exec')
+
+
+@pytest.mark.parametrize('category,status', [
+    ('create returned', 'TRACE'),
+    ('create exception', 'FAIL'),
+    ('unclassified MSB backend create failure with stderr', 'FAIL'),
+    ('MSB backend create failure without stderr', 'FAIL')])
+def test_msb_create_trace_parser_covers_lifecycle_and_stderr_categories(category, status):
+    from scripts.release_host import oracle_checks
+    assert oracle_checks('RELEASE-MSB-CREATE ' + category) == [
+        {'check': 'create', 'status': status, 'category': category}]
 
 
 def test_msb_create_trace_refuses_same_shaped_noncandidate_command():
