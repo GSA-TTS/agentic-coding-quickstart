@@ -526,6 +526,27 @@ def test_msb_cleanup_observer_keeps_stop_signals_masked(monkeypatch, tmp_path, c
     assert 'RELEASE-MSB-RESOURCE-CLEANUP PASS' in capsys.readouterr().out
 
 
+@pytest.mark.parametrize('code,category', [
+    ('timeout', 'sandbox creation or readiness timed out'),
+    ('failure', 'sandbox provisioning operation failed'),
+    ('validation_failed', 'sandbox create validation failed')])
+def test_create_errors_preserve_safe_codes(code, category):
+    from scripts.release_host import create_error, oracle_checks
+    result = subprocess.CompletedProcess([], 1, json.dumps({
+        'error': {'code': code, 'message': 'sensitive value and private path'}}), '')
+    record = create_error(['--backend', 'msb', 'create', 'shell'], result)
+    assert record == {'check': 'create', 'status': 'FAIL', 'category': category}
+    assert oracle_checks('RELEASE-CHECK ' + json.dumps(record)) == [record]
+    assert 'sensitive' not in json.dumps(record)
+
+
+def test_create_errors_do_not_expose_unknown_or_malformed_output():
+    from scripts.release_host import create_error
+    for output in ('private raw output', '{"error":{"code":"private"}}', '[' * 1500):
+        result = subprocess.CompletedProcess([], 1, output, '')
+        assert create_error(['--backend', 'msb', 'create'], result) is None
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

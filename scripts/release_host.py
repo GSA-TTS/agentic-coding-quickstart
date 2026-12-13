@@ -118,6 +118,8 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
             result = module.run_process([*command, *args], env=env, stdin=stdin,
                                         timeout=timeout, cwd=str(workspace))
             diagnostic = credential_error(args, result)
+            if diagnostic is None:
+                diagnostic = create_error(args, result)
             if diagnostic:
                 print('RELEASE-CHECK ' + json.dumps(diagnostic), file=sys.stderr, flush=True)
             return result
@@ -195,9 +197,9 @@ def oracle_checks(stderr: str) -> list[dict]:
                 continue
             if (isinstance(record, dict) and set(record) == {'check', 'status', 'category'}
                 and isinstance(record['check'], str)
-                and record['check'] in {'provider-credential set', 'secret set'}
+                and record['check'] in {'provider-credential set', 'secret set', 'create'}
                 and record['status'] == 'FAIL' and isinstance(record['category'], str)
-                and record['category'] in CREDENTIAL_ERRORS.values()):
+                and record['category'] in {*CREDENTIAL_ERRORS.values(), *CREATE_ERRORS.values()}):
                 if record not in records:
                     records.append(record)
             continue
@@ -252,6 +254,42 @@ def credential_error(args: list[str], result) -> dict | None:
             category = CREDENTIAL_ERRORS.get(error['code'])
             if category:
                 return {'check': operation, 'status': 'FAIL', 'category': category}
+    return None
+
+
+CREATE_ERRORS = {
+    'usage': 'sandbox create arguments rejected',
+    'validation_failed': 'sandbox create validation failed',
+    'backend_not_found': 'backend executable unavailable',
+    'backend_version_unsupported': 'backend version unsupported',
+    'backend_version_unknown': 'backend version could not be determined',
+    'timeout': 'sandbox creation or readiness timed out',
+    'sandbox_exists': 'test sandbox already exists',
+    'security_exception': 'sandbox host security verification failed',
+    'state_schema_unsupported': 'host state schema unsupported',
+    'failure': 'sandbox provisioning operation failed',
+}
+
+
+def create_error(args: list[str], result) -> dict | None:
+    """Classify create envelopes without copying paths, messages or credentials."""
+    if result is None or result.returncode == 0 or args[:3] not in (
+        ['--backend', 'msb', 'create'], ['--backend', 'sbx', 'create']
+    ):
+        return None
+    for output in (result.stdout, result.stderr):
+        if not isinstance(output, str) or len(output) > 65536:
+            continue
+        try:
+            data = json.loads(output)
+        except (ValueError, RecursionError):
+            continue
+        error = data.get('error') if isinstance(data, dict) else None
+        if not isinstance(error, dict) or not isinstance(error.get('code'), str):
+            continue
+        category = CREATE_ERRORS.get(error['code'])
+        if category:
+            return {'check': 'create', 'status': 'FAIL', 'category': category}
     return None
 
 
