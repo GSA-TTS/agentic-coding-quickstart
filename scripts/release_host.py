@@ -210,7 +210,8 @@ def oracle_checks(stderr: str) -> list[dict]:
         if line.startswith('RELEASE-MSB-CREATE '):
             category = line.removeprefix('RELEASE-MSB-CREATE ')
             if category in MSB_CREATE_CATEGORIES:
-                status = 'TRACE' if category in {'create entered', 'create returned'} else 'FAIL'
+                status = 'TRACE' if category in {
+                    'create entered', 'create returned', 'lifecycle entered', 'lifecycle returned'} else 'FAIL'
                 record = {'check': 'create', 'status': status, 'category': category}
                 if record not in records:
                     records.append(record)
@@ -295,13 +296,28 @@ MSB_CREATE_CATEGORIES = {
     'create entered',
     'create returned',
     'create exception',
+    'lifecycle entered',
+    'lifecycle returned',
+    'lifecycle exception',
 }
 
 MSB_CREATE_TRACE_SHIM = '''import runpy,sys
 sys.path.insert(0,sys.argv.pop(1))
 from acq_py import msb
+from acq_py.commands import lifecycle
 original=msb._run
 original_create=msb.create
+original_msb_create=lifecycle._msb_create
+def traced_msb_create(*args, **kwargs):
+    print('RELEASE-MSB-CREATE lifecycle entered',file=sys.stderr,flush=True)
+    try:
+        result=original_msb_create(*args, **kwargs)
+    except Exception:
+        print('RELEASE-MSB-CREATE lifecycle exception',file=sys.stderr,flush=True)
+        raise
+    print('RELEASE-MSB-CREATE lifecycle returned',file=sys.stderr,flush=True)
+    return result
+lifecycle._msb_create=traced_msb_create
 def traced_create(*args, **kwargs):
     print('RELEASE-MSB-CREATE create entered',file=sys.stderr,flush=True)
     try:

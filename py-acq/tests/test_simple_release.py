@@ -565,6 +565,9 @@ def test_msb_create_trace_accepts_only_fixed_categories():
 @pytest.mark.parametrize('category,status', [
     ('create returned', 'TRACE'),
     ('create exception', 'FAIL'),
+    ('lifecycle entered', 'TRACE'),
+    ('lifecycle returned', 'TRACE'),
+    ('lifecycle exception', 'FAIL'),
     ('unclassified MSB backend create failure with stderr', 'FAIL'),
     ('MSB backend create failure without stderr', 'FAIL')])
 def test_msb_create_trace_parser_covers_lifecycle_and_stderr_categories(category, status):
