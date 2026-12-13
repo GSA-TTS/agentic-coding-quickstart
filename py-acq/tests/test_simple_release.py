@@ -470,6 +470,62 @@ def test_private_state_cleanup_refuses_residual_or_missing_evidence(monkeypatch,
     assert 'RELEASE-STATE-CLEANUP BLOCKED' in capsys.readouterr().out
 
 
+@pytest.mark.parametrize('sandboxes,volumes,status', [
+    ('', '', 'PASS'), ('unrelated\n', 'unrelated-volume\n', 'PASS'),
+    ('acq-qual-msb-12345678\n', '', 'FAIL'), ('acq-qual-ro-12345678\n', '', 'FAIL'),
+    ('', 'acq-acq-qual-msb-12345678-data\n', 'FAIL'),
+    ('', 'acq-acq-qual-ro-12345678-data\n', 'FAIL'),
+    ('unexpected table output\n', '', 'BLOCKED')])
+def test_msb_catalog_cleanup_is_scoped(sandboxes, volumes, status):
+    from scripts.release_msb_cleanup import resource_cleanup
+    outputs = iter([sandboxes, volumes])
+    calls = []
+
+    def raw(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, next(outputs), '')
+    assert resource_cleanup(raw, 'acq-qual-msb-12345678', 'acq-qual-ro-12345678') == status
+    assert calls[0] == ['msb', 'list', '-q']
+
+
+def test_msb_cleanup_inspection_failure_not_pass():
+    from scripts.release_msb_cleanup import resource_cleanup
+    assert resource_cleanup(lambda *a, **kw: None,
+                            'acq-qual-msb-12345678', 'acq-qual-ro-12345678') == 'BLOCKED'
+
+
+def test_msb_cleanup_mismatched_nonce_never_inspects():
+    from scripts.release_msb_cleanup import resource_cleanup
+    def raw(*args, **kwargs):
+        pytest.fail('mismatched nonce must not inspect backend')
+    assert resource_cleanup(raw, 'acq-qual-msb-12345678', 'acq-qual-ro-87654321') == 'BLOCKED'
+
+
+def test_msb_cleanup_observer_keeps_stop_signals_masked(monkeypatch, tmp_path, capsys):
+    import signal
+    from scripts.release_oracle import load
+    from scripts import release_host
+    from types import SimpleNamespace
+    module = load()
+    monkeypatch.setattr(module.Cell, 'teardown', lambda cell: None)
+    def observe(*args):
+        assert signal.getsignal(signal.SIGTERM) == module._swallow
+        signal.raise_signal(signal.SIGTERM)
+        return 'PASS'
+    monkeypatch.setattr(release_host, 'resource_cleanup', observe)
+    cell = SimpleNamespace(backend='msb', raw=None,
+                           names=SimpleNamespace(sandbox='acq-qual-msb-12345678',
+                                                 canary_sandbox='acq-qual-ro-12345678'))
+    def main(args):
+        module.Cell.teardown(cell)
+        return 0
+    monkeypatch.setattr(module, 'main', main)
+    previous = signal.getsignal(signal.SIGTERM)
+    assert release_host.oracle_entry(tmp_path, ['unused'], 'msb') == 0
+    assert signal.getsignal(signal.SIGTERM) == previous
+    assert 'RELEASE-MSB-RESOURCE-CLEANUP PASS' in capsys.readouterr().out
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

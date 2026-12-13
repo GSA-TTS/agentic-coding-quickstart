@@ -79,6 +79,10 @@ The administrator's environment approval starts Stage C of the same workflow run
 - One-command candidate download, install and existing real VMM/credential/mount
   oracle. Inference is explicitly BLOCKED pending isolated state and credential
   handling; no unisolated inference code is executed.
+- Post-teardown MSB catalog and volume inspection in the same private state,
+  before its deletion. Only the nonce sandbox/canary and their derived volume
+  prefixes are tested. Results are reported as `backend_resource_cleanup`, not
+  proof of host process absence.
 - Safe compact host report, optional ordinary issue-comment submission and
   progress at intervals below 30 seconds.
 - Protected-environment publication job, draft upload, downloaded-byte verification

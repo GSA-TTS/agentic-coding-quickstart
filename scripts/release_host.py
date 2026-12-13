@@ -18,6 +18,7 @@ from .preview_tools import executable
 from .release_candidate import MANIFEST, REPOSITORY, ROOT, WORKFLOW, digest, verify
 from .release_progress import run
 from .release_oracle import load
+from .release_msb_cleanup import resource_cleanup
 
 
 def native_platform() -> str:
@@ -82,6 +83,7 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     original = module._step_runners
     original_names = module.make_names
     original_home = module.private_msb_home
+    original_teardown = module.Cell.teardown
     private_homes = []
 
     def private_home(*args, **kwargs):
@@ -89,6 +91,16 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         if path is not None:
             private_homes.append(path)
         return path
+
+    def teardown(cell):
+        handlers = module._ignore_stop_signals()
+        try:
+            original_teardown(cell)
+            if cell.backend == 'msb':
+                verdict = resource_cleanup(cell.raw, cell.names.sandbox, cell.names.canary_sandbox)
+                print('RELEASE-MSB-RESOURCE-CLEANUP ' + verdict, flush=True)
+        finally:
+            module._restore_signals(handlers)
 
     def names(backend, nonce=None):
         value = original_names(backend, nonce)
@@ -114,6 +126,7 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     module._step_runners = runners
     module.make_names = names
     module.private_msb_home = private_home
+    module.Cell.teardown = teardown
     try:
         status = module.main(['--backend', backend])
         # MSB on POSIX keeps its entire catalog/state in a fresh private home.
@@ -128,6 +141,7 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         module._step_runners = original
         module.make_names = original_names
         module.private_msb_home = original_home
+        module.Cell.teardown = original_teardown
 
 
 def recovery_identifiers(output: str) -> dict:
@@ -283,6 +297,15 @@ def host(args) -> int:
             results[backend]['private_state_cleanup'] = (
                 'PASS' if lines == ['RELEASE-STATE-CLEANUP PASS'] else 'BLOCKED')
             results[backend]['cleanup'] = 'BLOCKED'
+            resource_lines = [line for line in result.stdout.splitlines()
+                              if line.startswith('RELEASE-MSB-RESOURCE-CLEANUP ')]
+            resource_status = 'BLOCKED'
+            if len(resource_lines) == 1 and resource_lines[0] in {
+                'RELEASE-MSB-RESOURCE-CLEANUP PASS', 'RELEASE-MSB-RESOURCE-CLEANUP FAIL'}:
+                resource_status = resource_lines[0].rsplit(' ', 1)[1]
+            results[backend]['backend_resource_cleanup'] = resource_status
+            print(f'{backend}: backend catalog/volume cleanup: {resource_status}; '
+                  f'private state cleanup: {results[backend]["private_state_cleanup"]}', flush=True)
             results[backend]['inference'] = 'BLOCKED'
         # This draft has no independent approved echo endpoint for substitution.
         # Inference proves usable authentication, not every credential control.
