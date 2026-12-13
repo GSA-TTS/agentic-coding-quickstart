@@ -603,6 +603,46 @@ def test_candidate_trace_ignores_noncreate_stderr_spoof():
     assert candidate_msb_trace(['--backend', 'msb', 'secret', 'set'], result) == []
 
 
+def test_msb_create_trace_uses_conservative_fixed_categories():
+    from scripts.release_host import oracle_checks
+    source = (ROOT / 'scripts/release_host.py').read_text()
+    for category in ('MSB create command-line grammar or argument validation failed',
+                     'MSB workspace, host-config, provider-input, or volume mount setup failed',
+                     'MSB secret binding or TLS interception setup failed',
+                     'MSB network, DNS, or TLS setup failed'):
+        assert category in source
+        assert oracle_checks('RELEASE-MSB-CREATE advisory ' + category) == [
+            {'check': 'create', 'status': 'FAIL', 'category': category}]
+
+
+def test_msb_create_trace_unknown_stderr_stays_unclassified():
+    source = (ROOT / 'scripts/release_host.py').read_text()
+    assert "category='unclassified MSB backend create failure with stderr' if text" in source
+
+
+@pytest.mark.parametrize('stderr,category', [
+    ('unknown flag --future', 'MSB create command-line grammar or argument validation failed'),
+    ('invalid --volume /private/path', 'MSB workspace, host-config, provider-input, or volume mount setup failed'),
+    ('invalid --secret binding', 'MSB secret binding or TLS interception setup failed'),
+    ('invalid --net-rule dns', 'MSB network, DNS, or TLS setup failed'),
+    ('image pull failed: private/image', 'image pull or image availability failed'),
+    ('disk full on private path', 'storage capacity or filesystem operation failed'),
+    ('connection refused while contacting registry', 'unclassified MSB backend create failure with stderr'),
+    ('unrelated invalid value mentions dns and filesystem', 'unclassified MSB backend create failure with stderr'),
+    ('', 'MSB backend create failure without stderr')])
+def test_msb_create_signature_mapping_is_conservative(stderr, category):
+    from scripts.release_host import classify_msb_create_stderr
+    assert classify_msb_create_stderr(stderr) == category
+
+
+def test_msb_create_signature_mapping_rejects_ambiguous_substrings_and_shim_drift():
+    from scripts.release_host import MSB_CREATE_SIGNATURES, MSB_CREATE_TRACE_SHIM, classify_msb_create_stderr
+    for stderr in ('unknown flagship state', 'the secret binding-record was stale',
+                   'cannot use kvm-like compatibility fallback', 'permission denied in unrelated helper'):
+        assert classify_msb_create_stderr(stderr) == 'unclassified MSB backend create failure with stderr'
+    assert repr(MSB_CREATE_SIGNATURES) in MSB_CREATE_TRACE_SHIM
+
+
 def test_msb_create_trace_refuses_same_shaped_noncandidate_command():
     from scripts.release_host import traced_msb_command
     root = Path('/candidate')

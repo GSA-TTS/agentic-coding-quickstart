@@ -303,6 +303,10 @@ MSB_CREATE_CATEGORIES = {
     'MSB daemon or socket connection failed',
     'host permission denied',
     'sandbox name collision',
+    'MSB create command-line grammar or argument validation failed',
+    'MSB workspace, host-config, provider-input, or volume mount setup failed',
+    'MSB secret binding or TLS interception setup failed',
+    'MSB network, DNS, or TLS setup failed',
     'unclassified MSB backend create failure',
     'unclassified MSB backend create failure with stderr',
     'MSB backend create failure without stderr',
@@ -318,7 +322,30 @@ MSB_CREATE_CATEGORIES = {
     'dispatch exception',
 }
 
-MSB_CREATE_TRACE_SHIM = '''import runpy,sys
+MSB_CREATE_SIGNATURES = (
+    (r'\bunknown (?:flag|option)\b', 'MSB create command-line grammar or argument validation failed'),
+    (r'\binvalid --volume\b', 'MSB workspace, host-config, provider-input, or volume mount setup failed'),
+    (r'\b(?:mount|volume) failed\b', 'MSB workspace, host-config, provider-input, or volume mount setup failed'),
+    (r'\binvalid --secret\b', 'MSB secret binding or TLS interception setup failed'),
+    (r'\b(?:secret binding|tls intercept(?:ion)?) failed\b', 'MSB secret binding or TLS interception setup failed'),
+    (r'\binvalid --net-rule\b', 'MSB network, DNS, or TLS setup failed'),
+    (r'\b(?:dns resolution|dns lookup) failed\b', 'MSB network, DNS, or TLS setup failed'),
+    (r'\b(?:image pull|pull image) failed\b', 'image pull or image availability failed'),
+    (r'\b(?:kvm|hvf|virtualization) unavailable\b', 'virtualization or host runtime unavailable'),
+    (r'\b(?:no space left on device|disk full)\b', 'storage capacity or filesystem operation failed'),
+    (r'\bdaemon unavailable\b', 'MSB daemon or socket connection failed'),
+    (r'\bsocket failed\b', 'MSB daemon or socket connection failed'),
+)
+
+
+def classify_msb_create_stderr(stderr: str) -> str:
+    text = stderr.lower()
+    for pattern, category in MSB_CREATE_SIGNATURES:
+        if re.search(pattern, text):
+            return category
+    return 'unclassified MSB backend create failure with stderr' if text else 'MSB backend create failure without stderr'
+
+MSB_CREATE_TRACE_SHIM = f'''import re,runpy,sys
 sys.path.insert(0,sys.argv.pop(1))
 from acq_py import msb
 from acq_py.commands import lifecycle
@@ -366,9 +393,10 @@ def traced(argv, **kwargs):
         raise
     if argv[:1] == ['create'] and result.returncode:
         text=(result.stderr or '').lower()
+        signatures={MSB_CREATE_SIGNATURES!r}
         category='unclassified MSB backend create failure with stderr' if text else 'MSB backend create failure without stderr'
-        for token,value in [('kvm','virtualization or host runtime unavailable'),('hvf','virtualization or host runtime unavailable'),('virtualization','virtualization or host runtime unavailable'),('image pull','image pull or image availability failed'),('pull image','image pull or image availability failed'),('no space','storage capacity or filesystem operation failed'),('disk full','storage capacity or filesystem operation failed'),('filesystem','storage capacity or filesystem operation failed'),('socket','MSB daemon or socket connection failed'),('daemon','MSB daemon or socket connection failed'),('connection refused','MSB daemon or socket connection failed'),('permission denied','host permission denied'),('already exists','sandbox name collision')]:
-            if token in text:
+        for pattern,value in signatures:
+            if re.search(pattern,text):
                 category=value
                 break
         print('RELEASE-MSB-CREATE '+category,file=sys.stderr,flush=True)
