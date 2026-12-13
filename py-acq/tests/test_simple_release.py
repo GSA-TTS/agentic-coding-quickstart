@@ -550,12 +550,12 @@ def test_create_errors_do_not_expose_unknown_or_malformed_output():
 def test_msb_create_trace_accepts_only_fixed_categories():
     from scripts.release_host import MSB_CREATE_CATEGORIES, oracle_checks, traced_msb_command
     category = 'image pull or image availability failed'
-    assert oracle_checks('RELEASE-MSB-CREATE ' + category) == [
+    assert oracle_checks('RELEASE-MSB-CREATE advisory ' + category) == [
         {'check': 'create', 'status': 'FAIL', 'category': category}]
     assert oracle_checks('RELEASE-MSB-CREATE private diagnostic') == []
-    assert oracle_checks('RELEASE-MSB-CREATE create entered') == [
+    assert oracle_checks('RELEASE-MSB-CREATE advisory create entered') == [
         {'check': 'create', 'status': 'TRACE', 'category': 'create entered'}]
-    assert oracle_checks('RELEASE-MSB-CREATE instrumentation active') == [
+    assert oracle_checks('RELEASE-MSB-CREATE advisory instrumentation active') == [
         {'check': 'create', 'status': 'TRACE', 'category': 'instrumentation active'}]
     root = Path('/candidate')
     command = ['/candidate/py-acq/runtime/bin/python3', '-B', '-I', '-c', 'original', '/candidate/py-acq/src']
@@ -577,8 +577,30 @@ def test_msb_create_trace_accepts_only_fixed_categories():
     ('MSB backend create failure without stderr', 'FAIL')])
 def test_msb_create_trace_parser_covers_lifecycle_and_stderr_categories(category, status):
     from scripts.release_host import oracle_checks
-    assert oracle_checks('RELEASE-MSB-CREATE ' + category) == [
+    assert oracle_checks('RELEASE-MSB-CREATE advisory ' + category) == [
         {'check': 'create', 'status': status, 'category': category}]
+
+
+def test_candidate_trace_relays_only_allowlisted_captured_stderr():
+    from scripts.release_host import candidate_msb_trace
+    result = subprocess.CompletedProcess([], 1, '', 'RELEASE-MSB-CREATE instrumentation active\n'
+                                       'RELEASE-MSB-CREATE dispatch exception\n'
+                                       'RELEASE-MSB-CREATE private output\nprivate\n')
+    assert candidate_msb_trace(['--backend', 'msb', 'create'], result) == [
+        'instrumentation active', 'dispatch exception']
+
+
+def test_candidate_trace_refuses_missing_or_oversized_stderr():
+    from scripts.release_host import candidate_msb_trace
+    args = ['--backend', 'msb', 'create']
+    assert candidate_msb_trace(args, None) == []
+    assert candidate_msb_trace(args, subprocess.CompletedProcess([], 1, '', '[' * 70000)) == []
+
+
+def test_candidate_trace_ignores_noncreate_stderr_spoof():
+    from scripts.release_host import candidate_msb_trace
+    result = subprocess.CompletedProcess([], 1, '', 'RELEASE-MSB-CREATE host permission denied\n')
+    assert candidate_msb_trace(['--backend', 'msb', 'secret', 'set'], result) == []
 
 
 def test_msb_create_trace_refuses_same_shaped_noncandidate_command():

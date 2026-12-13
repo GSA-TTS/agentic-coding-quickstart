@@ -121,6 +121,8 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
             result = module.run_process([*command, *args], env=env, stdin=stdin,
                                         timeout=timeout, cwd=str(workspace))
+            for trace in candidate_msb_trace(args, result):
+                print('RELEASE-MSB-CREATE advisory ' + trace, file=sys.stderr, flush=True)
             diagnostic = credential_error(args, result)
             if diagnostic is None:
                 diagnostic = create_error(args, result)
@@ -207,8 +209,8 @@ def oracle_checks(stderr: str) -> list[dict]:
                 if record not in records:
                     records.append(record)
             continue
-        if line.startswith('RELEASE-MSB-CREATE '):
-            category = line.removeprefix('RELEASE-MSB-CREATE ')
+        if line.startswith('RELEASE-MSB-CREATE advisory '):
+            category = line.removeprefix('RELEASE-MSB-CREATE advisory ')
             if category in MSB_CREATE_CATEGORIES:
                 status = 'TRACE' if category in {
                     'instrumentation active', 'dispatch entered', 'dispatch returned',
@@ -232,6 +234,16 @@ def oracle_checks(stderr: str) -> list[dict]:
         if record not in records:
             records.append(record)
     return records
+
+
+def candidate_msb_trace(args: list[str], result) -> list[str]:
+    """Relay only fixed candidate trace markers from captured stderr."""
+    if (args[:3] != ['--backend', 'msb', 'create'] or result is None
+        or not isinstance(result.stderr, str) or len(result.stderr) > 65536):
+        return []
+    return [line.removeprefix('RELEASE-MSB-CREATE ') for line in result.stderr.splitlines()
+            if line.startswith('RELEASE-MSB-CREATE ')
+            and line.removeprefix('RELEASE-MSB-CREATE ') in MSB_CREATE_CATEGORIES]
 
 
 CREDENTIAL_ERRORS = {
