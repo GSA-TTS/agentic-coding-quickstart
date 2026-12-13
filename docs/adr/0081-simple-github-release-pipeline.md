@@ -142,6 +142,11 @@ appropriately provisioned native hosts, not simulated as release qualification.
 Establish acceptance for every claimed platform/backend combination before first
 support. Package installation support and platform/backend live support are
 separate claims; a passing installer cannot establish backend qualification.
+MSB, the default backend, is the required working-backend baseline for this
+pipeline. SBX failure or unavailability does not block publication when required
+MSB acceptance passes. This keeps release delivery dependent on the supported
+default rather than an alternative backend. Report SBX results separately and
+do not claim verified SBX support for cells without successful acceptance.
 Repeat applicable live tests for backend/runtime, credential, installer
 or host-integration changes and periodically to detect environmental drift.
 Routine releases need not repeat unchanged human OS prompts or every historical

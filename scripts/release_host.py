@@ -48,7 +48,7 @@ def retrieve(run_id: str, dist: Path) -> dict:
                   '--name', 'python-release-candidate', '--dir', str(dist)],
                  label=f'Download candidate from run {run_id}', timeout=300)
     if result.returncode:
-        raise ValueError('candidate unavailable; Stage A must finish before host checks')
+        raise ValueError('candidate download failed; check run artifacts, retention, GitHub access and network before retrying')
     candidate = verify(dist)
     if (candidate['run_id'], candidate['run_attempt']) != (run_id, str(data['run_attempt'])):
         raise ValueError('candidate belongs to another run or attempt')
@@ -81,6 +81,14 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     module = load()
     original = module._step_runners
     original_names = module.make_names
+    original_home = module.private_msb_home
+    private_homes = []
+
+    def private_home(*args, **kwargs):
+        path = original_home(*args, **kwargs)
+        if path is not None:
+            private_homes.append(path)
+        return path
 
     def names(backend, nonce=None):
         value = original_names(backend, nonce)
@@ -105,11 +113,21 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
 
     module._step_runners = runners
     module.make_names = names
+    module.private_msb_home = private_home
     try:
-        return module.main(['--backend', backend])
+        status = module.main(['--backend', backend])
+        # MSB on POSIX keeps its entire catalog/state in a fresh private home.
+        # Once that home is absent, its catalog and credential records are gone.
+        # This is not proof that hypervisor processes have stopped: keep that
+        # separate rather than turning filesystem removal into a cleanup pass.
+        state_removed = backend == 'msb' and bool(private_homes) and all(
+            not path.exists() and not path.is_symlink() for path in private_homes)
+        print('RELEASE-STATE-CLEANUP ' + ('PASS' if state_removed else 'BLOCKED'), flush=True)
+        return status
     finally:
         module._step_runners = original
         module.make_names = original_names
+        module.private_msb_home = original_home
 
 
 def recovery_identifiers(output: str) -> dict:
@@ -140,7 +158,7 @@ def oracle_reason(backend: str, result: subprocess.CompletedProcess) -> str:
     if result.returncode == 2 and f'BLOCKED: {backend} CLI did not run' in lines:
         return f'{backend} CLI was found but could not run; check the host installation.'
     if result.returncode == 0:
-        return 'Oracle checks passed; cleanup remains unconfirmed.'
+        return 'Oracle checks passed; inspect separately reported cleanup status.'
     if result.returncode == 1:
         return 'Oracle checks failed; no qualification pass is claimed.'
     return 'Oracle could not complete; check backend installation, login, credentials and virtualization prerequisites.'
@@ -242,7 +260,7 @@ def host(args) -> int:
         results = {}
         diagnostics = {}
         check_diagnostics = {}
-        backends = args.backend or (['msb'] if native == 'linux-aarch64' else ['msb', 'sbx'])
+        backends = args.backend or ['msb']
         for backend in backends:
             argv = [sys.executable, '-m', 'scripts.release_host', 'oracle', '--backend', backend,
                     '--installed', str(work / 'installed'), '--cli', json.dumps(command)]
@@ -257,9 +275,13 @@ def host(args) -> int:
             if recovery:
                 print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
                       f'{json.dumps(recovery, sort_keys=True)}', flush=True)
-            if status == 'PASS':
-                status = 'BLOCKED'
+            # Preserve observed oracle success independently of incomplete
+            # cleanup/inference/substitution requirements.
             results[backend] = {'virtualization': status}
+            lines = [line for line in result.stdout.splitlines()
+                     if line.startswith('RELEASE-STATE-CLEANUP ')]
+            results[backend]['private_state_cleanup'] = (
+                'PASS' if lines == ['RELEASE-STATE-CLEANUP PASS'] else 'BLOCKED')
             results[backend]['cleanup'] = 'BLOCKED'
             results[backend]['inference'] = 'BLOCKED'
         # This draft has no independent approved echo endpoint for substitution.

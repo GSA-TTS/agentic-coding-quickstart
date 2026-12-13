@@ -135,6 +135,11 @@ def test_host_report_does_not_claim_missing_substitution_pass():
     assert 'NOT publication approval' in text
 
 
+def test_host_defaults_to_required_msb_baseline():
+    text = (ROOT / 'scripts/release_host.py').read_text()
+    assert "backends = args.backend or ['msb']" in text
+
+
 def test_extensionless_oracle_loads_and_invokes_seam(monkeypatch):
     from scripts.release_oracle import load
     from scripts.release_host import oracle_entry
@@ -377,6 +382,59 @@ def test_candidate_boundary_trace_accepts_only_fixed_labels():
     assert trace_records('ACQ-PROBE binding-record exception\nACQ-PROBE credential-input returned\n'
                          'ACQ-PROBE private-secret entered') == [
                              'binding-record exception', 'credential-input returned']
+
+
+def test_preview_removal_requires_commands_absent(tmp_path, monkeypatch):
+    from scripts import release_acceptance as acceptance
+    monkeypatch.setattr(acceptance.platform, 'system', lambda: 'Linux')
+    monkeypatch.setattr(acceptance, 'executable', lambda name: '/trusted/sh')
+    argv_seen = []
+    monkeypatch.setattr(acceptance, 'run', lambda argv, **kw:
+                        argv_seen.append(argv) or subprocess.CompletedProcess(argv, 0))
+    root = tmp_path / 'installed'
+    acceptance.remove_preview(tmp_path / 'dist', root, '5.0.0-rc.1')
+    assert '--remove-preview' in argv_seen[0]
+    command = tmp_path / 'bin/acq-python'
+    command.parent.mkdir()
+    command.symlink_to(tmp_path / 'missing')
+    with pytest.raises(ValueError, match='left a command'):
+        acceptance.remove_preview(tmp_path / 'dist', root, '5.0.0-rc.1')
+
+
+def test_oracle_private_state_cleanup_separate_from_full_cleanup(monkeypatch, tmp_path, capsys):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    private = tmp_path / 'removed-private-home'
+    monkeypatch.setattr(module, 'private_msb_home', lambda: private)
+
+    def run_cell(args):
+        module.private_msb_home()
+        return 0
+    monkeypatch.setattr(module, 'main', run_cell)
+    assert oracle_entry(tmp_path, ['unused'], 'msb') == 0
+    assert 'RELEASE-STATE-CLEANUP PASS' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('kind', ['directory', 'dangling', 'uncollected'])
+def test_private_state_cleanup_refuses_residual_or_missing_evidence(monkeypatch, tmp_path, capsys, kind):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    private = tmp_path / 'private-home'
+    if kind == 'directory':
+        private.mkdir()
+    elif kind == 'dangling':
+        private.symlink_to(tmp_path / 'absent', target_is_directory=True)
+    monkeypatch.setattr(module, 'private_msb_home', lambda: private)
+
+    def run_cell(args):
+        if kind != 'uncollected':
+            module.private_msb_home()
+        return 0
+    monkeypatch.setattr(module, 'main', run_cell)
+    assert oracle_entry(tmp_path, ['unused'], 'msb') == 0
+    assert 'RELEASE-STATE-CLEANUP BLOCKED' in capsys.readouterr().out
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')

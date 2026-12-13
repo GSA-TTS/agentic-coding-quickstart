@@ -43,8 +43,16 @@ be downloaded with the host command; they are not release qualification.
    retained offline candidates and requires `--manifest-sha256` obtained from the
    trusted Stage A summary, not a checksum supplied by an untrusted directory.
    `--backend msb` or `--backend sbx` selects an
-   explicitly reviewed cell. Default selection tests both, except Linux aarch64
-   where only MSB is claimed. Unknown relevance requires all affected checks.
+   explicitly reviewed cell. MSB is the required default-backend baseline;
+   unavailable or failing SBX does not block the pipeline when required MSB
+   acceptance passes. SBX observations remain separate and must not be presented
+   as verified support without a successful check. The host command defaults to
+   MSB; `--backend sbx` explicitly requests a separate alternative-backend probe.
+   Unknown relevance requires all affected required MSB checks.
+   An explicitly requested combined MSB/SBX probe reports failure if either probe
+   fails; that combined exit code is not the required-MSB publication verdict.
+   Use the default MSB-only report for baseline acceptance and separate reports
+   for optional SBX observations.
 
 4. Review the report and its limitations. Optionally add `--issue 742` to the
    command to submit only the safe report to the existing publication tracking
@@ -66,7 +74,8 @@ The administrator's environment approval starts Stage C of the same workflow run
 - Enumerated, same-run candidate identity and hash verification.
 - Generated version/archive-hash-bound Python preview installers; stable source
   installers are untouched.
-- Native current-package install, version/source identity and identical reinstall.
+- Native current-package install, version/source identity, identical reinstall,
+  owned-command removal, unrelated-file preservation and reinstall after removal.
 - One-command candidate download, install and existing real VMM/credential/mount
   oracle. Inference is explicitly BLOCKED pending isolated state and credential
   handling; no unisolated inference code is executed.
@@ -93,11 +102,12 @@ GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
   qualification pass, even when VMM and inference succeed.
 - Review host isolation/cleanup, Windows policy prompts, backend version checks,
   change-sensitive live selection and quarterly currency before activation.
-  The current reused oracle has best-effort teardown, not a verified absence
-  check. The host wrapper therefore reports cleanup and virtualization BLOCKED
-  and prints only validated nonce-scoped recovery identifiers; a zero oracle
-  exit alone cannot yield a virtualization PASS. Inspect residual private MSB
-  state on the host as well. No full host PASS is claimed by this draft.
+  The current reused oracle has best-effort teardown, not a verified process
+  absence check. The host wrapper preserves observed virtualization PASS and
+  separately checks removal of POSIX MSB's private state directory. Overall
+  cleanup remains BLOCKED until remaining hypervisor resources can be verified.
+  Recovery output contains only validated nonce identifiers. No full host PASS
+  is claimed by this draft.
 - Retain the complete automated/external acceptance summary as a Release asset.
 - Make qualification policy and release guides consistent with the implemented
   pipeline, and remove unused Python publication code before activation. The
