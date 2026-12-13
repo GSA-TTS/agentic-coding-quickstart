@@ -69,6 +69,15 @@ GitHub provides an optional approval comment, **not a custom evidence form**.
 See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
 The administrator's environment approval starts Stage C of the same workflow run.
 
+### Diagnosing an unclassified MSB create failure
+
+The host command reports only fixed safe categories by default. When a candidate
+MSB create is unclassified, add `--retain-failed-msb-state`. It retains that one
+failed run's private MSB state and prints its local path; it does not collect or
+print logs. Inspect MSB logs locally, redact before sharing, then delete the
+retained private state manually. This diagnostic mode is not acceptance evidence
+and must not be used for a passing run.
+
 ## Implemented draft boundaries
 
 - Enumerated, same-run candidate identity and hash verification.

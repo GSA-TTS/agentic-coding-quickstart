@@ -1,6 +1,5 @@
 """Offline tests of the draft release seam, not live release qualification."""
 
-import hashlib
 import json
 import subprocess
 import sys
@@ -449,7 +448,7 @@ def test_oracle_private_state_cleanup_separate_from_full_cleanup(monkeypatch, tm
     assert 'RELEASE-STATE-CLEANUP PASS' in capsys.readouterr().out
 
 
-@pytest.mark.parametrize('kind', ['directory', 'dangling', 'uncollected'])
+@pytest.mark.parametrize('kind', ['dangling', 'uncollected'])
 def test_private_state_cleanup_refuses_residual_or_missing_evidence(monkeypatch, tmp_path, capsys, kind):
     from scripts.release_oracle import load
     from scripts.release_host import oracle_entry
@@ -601,6 +600,97 @@ def test_candidate_trace_ignores_noncreate_stderr_spoof():
     from scripts.release_host import candidate_msb_trace
     result = subprocess.CompletedProcess([], 1, '', 'RELEASE-MSB-CREATE host permission denied\n')
     assert candidate_msb_trace(['--backend', 'msb', 'secret', 'set'], result) == []
+
+
+def test_retained_msb_state_relays_one_safe_absolute_path():
+    from scripts.release_host import retained_msb_state
+    assert retained_msb_state('RELEASE-MSB-RETAINED-STATE /private/tmp/acq-qual-msb-test\n') == '/private/tmp/acq-qual-msb-test'
+    assert retained_msb_state('RELEASE-MSB-RETAINED-STATE /tmp/acq-qual-msb-test\n') == '/tmp/acq-qual-msb-test'
+    assert retained_msb_state('RELEASE-MSB-RETAINED-STATE relative\n') is None
+    assert retained_msb_state('RELEASE-MSB-RETAINED-STATE /etc\n') is None
+    assert retained_msb_state('RELEASE-MSB-RETAINED-STATE /tmp/a\nRELEASE-MSB-RETAINED-STATE /tmp/b\n') is None
+
+
+def test_deferred_cleanup_attempts_every_home_after_failure(monkeypatch, tmp_path):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    first, second = tmp_path / 'one', tmp_path / 'two'
+    first.mkdir(); second.mkdir()
+    homes = iter([first, second])
+    monkeypatch.setattr(module, 'private_msb_home', lambda: next(homes))
+    def main(args):
+        module.private_msb_home(); module.private_msb_home()
+        return 0
+    monkeypatch.setattr(module, 'main', main)
+    original = module.remove_tree
+    calls = []
+    def remove(path):
+        calls.append(path)
+        if path == first:
+            raise RuntimeError('synthetic')
+        original(path)
+    monkeypatch.setattr(module, 'remove_tree', remove)
+    assert oracle_entry(tmp_path, ['unused'], 'msb', True) == 0
+    assert calls == [first, second, first]
+    assert second.exists() is False
+
+
+def test_failed_cleanup_retries_retention_candidate(monkeypatch, tmp_path):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    eligible, failing = tmp_path / 'eligible', tmp_path / 'failing'
+    eligible.mkdir(); failing.symlink_to(tmp_path / 'missing', target_is_directory=True)
+    homes = iter([eligible, failing])
+    monkeypatch.setattr(module, 'private_msb_home', lambda: next(homes))
+    monkeypatch.setattr(module, '_step_runners', lambda env, workspace, names: (None, None, None))
+    monkeypatch.setattr(module, 'run_process', lambda *args, **kwargs:
+                        subprocess.CompletedProcess([], 1, '',
+                                                    'RELEASE-MSB-CREATE unclassified MSB backend create failure with stderr\n'))
+    def main(args):
+        module.private_msb_home(); module.private_msb_home()
+        acq, _, _ = module._step_runners({}, '', object())
+        acq(['--backend', 'msb', 'create'])
+        return 1
+    monkeypatch.setattr(module, 'main', main)
+    original = module.remove_tree
+    calls = []
+    def remove(path):
+        calls.append(path)
+        if path == failing and calls.count(failing) == 1:
+            raise RuntimeError('synthetic')
+        original(path)
+    monkeypatch.setattr(module, 'remove_tree', remove)
+    assert oracle_entry(tmp_path, ['unused'], 'msb', True) == 1
+    assert eligible.exists() is False and failing.exists() is False
+    assert calls == [failing, eligible, failing]
+
+
+def test_exception_path_cleans_every_home_without_masking_original(monkeypatch, tmp_path):
+    from scripts.release_oracle import load
+    from scripts.release_host import oracle_entry
+    module = load()
+    first, second = tmp_path / 'one', tmp_path / 'two'
+    first.mkdir(); second.mkdir()
+    homes = iter([first, second])
+    monkeypatch.setattr(module, 'private_msb_home', lambda: next(homes))
+    def main(args):
+        module.private_msb_home(); module.private_msb_home()
+        raise ValueError('original oracle error')
+    monkeypatch.setattr(module, 'main', main)
+    original = module.remove_tree
+    calls = []
+    def remove(path):
+        calls.append(path)
+        if path == first:
+            raise RuntimeError('cleanup failure')
+        original(path)
+    monkeypatch.setattr(module, 'remove_tree', remove)
+    with pytest.raises(ValueError, match='original oracle error'):
+        oracle_entry(tmp_path, ['unused'], 'msb', True)
+    assert calls == [first, second]
+    assert second.exists() is False
 
 
 def test_msb_create_trace_uses_conservative_fixed_categories():

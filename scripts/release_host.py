@@ -15,10 +15,10 @@ from pathlib import Path
 
 from .preview_candidate import installed_matches
 from .preview_tools import executable
-from .release_candidate import MANIFEST, REPOSITORY, ROOT, WORKFLOW, digest, verify
-from .release_progress import run
-from .release_oracle import load
+from .release_candidate import MANIFEST, REPOSITORY, WORKFLOW, digest, verify
 from .release_msb_cleanup import resource_cleanup
+from .release_oracle import load
+from .release_progress import run
 
 
 def native_platform() -> str:
@@ -77,7 +77,7 @@ def install(dist: Path, root: Path, candidate: dict) -> list[str]:
     return [str(runtime.resolve()), '-B', '-I', '-c', shim, str(root / 'py-acq/src')]
 
 
-def oracle_entry(root: Path, command: list[str], backend: str) -> int:
+def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb_state: bool = False) -> int:
     """Reuse the live oracle, replacing only its CLI invocation with shipped bytes."""
     module = load()
     # Unit seams may supply a sentinel command; only trace the real packaged
@@ -87,14 +87,33 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     original = module._step_runners
     original_names = module.make_names
     original_home = module.private_msb_home
+    original_remove_tree = module.remove_tree
     original_teardown = module.Cell.teardown
     private_homes = []
+    unclassified_create = False
 
     def private_home(*args, **kwargs):
         path = original_home(*args, **kwargs)
         if path is not None:
             private_homes.append(path)
         return path
+
+    def remove_tree(path):
+        if retain_failed_msb_state and any(Path(path) == home for home in private_homes):
+            return
+        original_remove_tree(path)
+
+    def cleanup_homes(except_paths: list[Path] = ()) -> bool:
+        """Attempt every deferred cleanup; one failure cannot strand later homes."""
+        failed = False
+        for path in private_homes:
+            if path in except_paths or not (path.exists() or path.is_symlink()):
+                continue
+            try:
+                original_remove_tree(path)
+            except Exception:
+                failed = True
+        return not failed
 
     def teardown(cell):
         handlers = module._ignore_stop_signals()
@@ -119,9 +138,13 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         _, raw, canary = original(env, workspace, names)
 
         def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
+            nonlocal unclassified_create
             result = module.run_process([*command, *args], env=env, stdin=stdin,
                                         timeout=timeout, cwd=str(workspace))
-            for trace in candidate_msb_trace(args, result):
+            traces = candidate_msb_trace(args, result)
+            if any(trace.startswith('unclassified MSB backend create failure') for trace in traces):
+                unclassified_create = True
+            for trace in traces:
                 print('RELEASE-MSB-CREATE advisory ' + trace, file=sys.stderr, flush=True)
             diagnostic = credential_error(args, result)
             if diagnostic is None:
@@ -134,14 +157,30 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     module._step_runners = runners
     module.make_names = names
     module.private_msb_home = private_home
+    module.remove_tree = remove_tree
     module.Cell.teardown = teardown
     try:
-        status = module.main(['--backend', backend])
+        try:
+            status = module.main(['--backend', backend])
+        except BaseException:
+            cleanup_homes()
+            raise
+        retained = []
+        if retain_failed_msb_state and backend == 'msb' and status != 0 and unclassified_create:
+            retained = [path for path in private_homes if path.is_dir() and not path.is_symlink()]
+            if len(retained) != 1:
+                retained = []
+        cleanup_ok = cleanup_homes(retained)
+        if not cleanup_ok:
+            cleanup_homes()
+            retained = []
+        if retained:
+            print('RELEASE-MSB-RETAINED-STATE ' + str(retained[0]), flush=True)
         # MSB on POSIX keeps its entire catalog/state in a fresh private home.
         # Once that home is absent, its catalog and credential records are gone.
         # This is not proof that hypervisor processes have stopped: keep that
         # separate rather than turning filesystem removal into a cleanup pass.
-        state_removed = backend == 'msb' and bool(private_homes) and all(
+        state_removed = backend == 'msb' and cleanup_ok and bool(private_homes) and not retained and all(
             not path.exists() and not path.is_symlink() for path in private_homes)
         print('RELEASE-STATE-CLEANUP ' + ('PASS' if state_removed else 'BLOCKED'), flush=True)
         return status
@@ -149,6 +188,7 @@ def oracle_entry(root: Path, command: list[str], backend: str) -> int:
         module._step_runners = original
         module.make_names = original_names
         module.private_msb_home = original_home
+        module.remove_tree = original_remove_tree
         module.Cell.teardown = original_teardown
 
 
@@ -165,6 +205,17 @@ def recovery_identifiers(output: str) -> dict:
         re.fullmatch(pattern, data[k]) for k, pattern in patterns.items()):
         raise ValueError('invalid oracle recovery identifiers')
     return data
+
+
+def retained_msb_state(output: str) -> str | None:
+    lines = [line.removeprefix('RELEASE-MSB-RETAINED-STATE ') for line in output.splitlines()
+             if line.startswith('RELEASE-MSB-RETAINED-STATE ')]
+    if len(lines) != 1:
+        return None
+    path = Path(lines[0])
+    if not re.fullmatch(r'/(?:private/)?tmp/acq-qual-msb-[0-9A-Za-z_-]+', str(path)):
+        return None
+    return str(path)
 
 
 def outcome(results: dict) -> str:
@@ -462,6 +513,8 @@ def host(args) -> int:
         for backend in backends:
             argv = [sys.executable, '-m', 'scripts.release_host', 'oracle', '--backend', backend,
                     '--installed', str(work / 'installed'), '--cli', json.dumps(command)]
+            if args.retain_failed_msb_state and backend == 'msb':
+                argv.append('--retain-failed-msb-state')
             result = run(argv, label=f'{backend}: VMM/credential/mount acceptance', timeout=2400)
             status = {0: 'PASS', 1: 'FAIL'}.get(result.returncode, 'BLOCKED')
             diagnostics[backend] = oracle_reason(backend, result)
@@ -473,6 +526,10 @@ def host(args) -> int:
             if recovery:
                 print(f'{backend}: cleanup is unconfirmed; inspect only these test resources: '
                       f'{json.dumps(recovery, sort_keys=True)}', flush=True)
+            retained = retained_msb_state(result.stdout)
+            if retained:
+                print(f'{backend}: failed private MSB state retained locally at {retained}; '
+                      'inspect logs locally, redact before sharing, then delete it manually.', flush=True)
             # Preserve observed oracle success independently of incomplete
             # cleanup/inference/substitution requirements.
             results[backend] = {'virtualization': status}
@@ -499,7 +556,6 @@ def host(args) -> int:
         name = 'acq-windows-x64.zip' if native == 'windows-x86_64' else f'acq-{native}.tar.gz'
         installed_matches(dist / name, work / 'installed')
         verdict = outcome(results)
-        passed = verdict == 'PASS'
         report = {'schema': 1, 'kind': 'external-host-observation', 'candidate': candidate,
                   'manifest_sha256': digest(dist / MANIFEST), 'platform': native,
                   'os_build': platform.version(), 'recorded_at': datetime.now(UTC).isoformat(),
@@ -541,10 +597,11 @@ def main() -> int:
     parser.add_argument('--issue', default='')
     parser.add_argument('--installed', type=Path)
     parser.add_argument('--cli', default='')
+    parser.add_argument('--retain-failed-msb-state', action='store_true')
     args = parser.parse_args()
     try:
         if args.mode == 'oracle':
-            return oracle_entry(args.installed, json.loads(args.cli), args.backend[0])
+            return oracle_entry(args.installed, json.loads(args.cli), args.backend[0], args.retain_failed_msb_state)
         return host(args)
     except (ValueError, OSError, KeyError, TimeoutError, subprocess.SubprocessError) as exc:
         print(f'Host acceptance BLOCKED: {exc}; no publication authorized.', file=sys.stderr)
