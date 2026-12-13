@@ -547,6 +547,26 @@ def test_create_errors_do_not_expose_unknown_or_malformed_output():
         assert create_error(['--backend', 'msb', 'create'], result) is None
 
 
+def test_msb_create_trace_accepts_only_fixed_categories():
+    from scripts.release_host import MSB_CREATE_CATEGORIES, oracle_checks, traced_msb_command
+    category = 'image pull or image availability failed'
+    assert oracle_checks('RELEASE-MSB-CREATE ' + category) == [
+        {'check': 'create', 'status': 'FAIL', 'category': category}]
+    assert oracle_checks('RELEASE-MSB-CREATE private diagnostic') == []
+    root = Path('/candidate')
+    command = ['/candidate/py-acq/runtime/bin/python3', '-B', '-I', '-c', 'original', '/candidate/py-acq/src']
+    traced = traced_msb_command(root, command)
+    assert traced[5] == '/candidate/py-acq/src' and command[4] == 'original'
+    compile(traced[4], '<trace>', 'exec')
+
+
+def test_msb_create_trace_refuses_same_shaped_noncandidate_command():
+    from scripts.release_host import traced_msb_command
+    root = Path('/candidate')
+    command = ['/outside/python', '-B', '-I', '-c', 'original', '/outside/source']
+    assert traced_msb_command(root, command) == command
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX interrupt integration')
 def test_interrupt_runs_bounded_cleanup():
     import time

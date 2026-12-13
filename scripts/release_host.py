@@ -80,6 +80,10 @@ def install(dist: Path, root: Path, candidate: dict) -> list[str]:
 def oracle_entry(root: Path, command: list[str], backend: str) -> int:
     """Reuse the live oracle, replacing only its CLI invocation with shipped bytes."""
     module = load()
+    # Unit seams may supply a sentinel command; only trace the real packaged
+    # runtime shape, never reject an oracle test before it can exercise cleanup.
+    if backend == 'msb':
+        command = traced_msb_command(root, command)
     original = module._step_runners
     original_names = module.make_names
     original_home = module.private_msb_home
@@ -203,6 +207,13 @@ def oracle_checks(stderr: str) -> list[dict]:
                 if record not in records:
                     records.append(record)
             continue
+        if line.startswith('RELEASE-MSB-CREATE '):
+            category = line.removeprefix('RELEASE-MSB-CREATE ')
+            if category in MSB_CREATE_CATEGORIES:
+                record = {'check': 'create', 'status': 'FAIL', 'category': category}
+                if record not in records:
+                    records.append(record)
+            continue
         match = re.fullmatch(r'(FAIL|BLOCKED): ([^:]+): (.*)', line)
         if not match or match[2] not in allowed:
             continue
@@ -269,6 +280,51 @@ CREATE_ERRORS = {
     'state_schema_unsupported': 'host state schema unsupported',
     'failure': 'sandbox provisioning operation failed',
 }
+
+MSB_CREATE_CATEGORIES = {
+    'virtualization or host runtime unavailable',
+    'image pull or image availability failed',
+    'storage capacity or filesystem operation failed',
+    'MSB daemon or socket connection failed',
+    'host permission denied',
+    'sandbox name collision',
+    'unclassified MSB backend create failure',
+}
+
+MSB_CREATE_TRACE_SHIM = '''import runpy,sys
+sys.path.insert(0,sys.argv.pop(1))
+from acq_py import msb
+original=msb._run
+def traced(argv, **kwargs):
+    try:
+        result=original(argv, **kwargs)
+    except Exception:
+        if argv[:1] == ['create']:
+            print('RELEASE-MSB-CREATE unclassified MSB backend create failure',file=sys.stderr,flush=True)
+        raise
+    if argv[:1] == ['create'] and result.returncode:
+        text=(result.stderr or '').lower()
+        category='unclassified MSB backend create failure'
+        for token,value in [('kvm','virtualization or host runtime unavailable'),('hvf','virtualization or host runtime unavailable'),('virtualization','virtualization or host runtime unavailable'),('image pull','image pull or image availability failed'),('pull image','image pull or image availability failed'),('no space','storage capacity or filesystem operation failed'),('disk full','storage capacity or filesystem operation failed'),('filesystem','storage capacity or filesystem operation failed'),('socket','MSB daemon or socket connection failed'),('daemon','MSB daemon or socket connection failed'),('connection refused','MSB daemon or socket connection failed'),('permission denied','host permission denied'),('already exists','sandbox name collision')]:
+            if token in text:
+                category=value
+                break
+        print('RELEASE-MSB-CREATE '+category,file=sys.stderr,flush=True)
+    return result
+msb._run=traced
+sys.argv[0]='acq_py'
+runpy.run_module('acq_py',run_name='__main__')
+'''
+
+
+def traced_msb_command(root: Path, command: list[str]) -> list[str]:
+    expected_source = (root / 'py-acq/src').resolve()
+    expected_runtime = root / ('py-acq/runtime/python.exe' if os.name == 'nt' else 'py-acq/runtime/bin/python3')
+    if (len(command) != 6 or command[1:4] != ['-B', '-I', '-c']
+        or Path(command[0]).resolve() != expected_runtime.resolve()
+        or Path(command[5]).resolve() != expected_source):
+        return command
+    return [*command[:4], MSB_CREATE_TRACE_SHIM, command[5]]
 
 
 def create_error(args: list[str], result) -> dict | None:
