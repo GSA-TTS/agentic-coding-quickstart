@@ -211,6 +211,7 @@ def oracle_checks(stderr: str) -> list[dict]:
             category = line.removeprefix('RELEASE-MSB-CREATE ')
             if category in MSB_CREATE_CATEGORIES:
                 status = 'TRACE' if category in {
+                    'instrumentation active', 'dispatch entered', 'dispatch returned',
                     'create entered', 'create returned', 'lifecycle entered', 'lifecycle returned'} else 'FAIL'
                 record = {'check': 'create', 'status': status, 'category': category}
                 if record not in records:
@@ -299,6 +300,10 @@ MSB_CREATE_CATEGORIES = {
     'lifecycle entered',
     'lifecycle returned',
     'lifecycle exception',
+    'instrumentation active',
+    'dispatch entered',
+    'dispatch returned',
+    'dispatch exception',
 }
 
 MSB_CREATE_TRACE_SHIM = '''import runpy,sys
@@ -308,6 +313,18 @@ from acq_py.commands import lifecycle
 original=msb._run
 original_create=msb.create
 original_msb_create=lifecycle._msb_create
+original_dispatch=lifecycle._create_sandbox
+print('RELEASE-MSB-CREATE instrumentation active',file=sys.stderr,flush=True)
+def traced_dispatch(*args, **kwargs):
+    print('RELEASE-MSB-CREATE dispatch entered',file=sys.stderr,flush=True)
+    try:
+        result=original_dispatch(*args, **kwargs)
+    except Exception:
+        print('RELEASE-MSB-CREATE dispatch exception',file=sys.stderr,flush=True)
+        raise
+    print('RELEASE-MSB-CREATE dispatch returned',file=sys.stderr,flush=True)
+    return result
+lifecycle._create_sandbox=traced_dispatch
 def traced_msb_create(*args, **kwargs):
     print('RELEASE-MSB-CREATE lifecycle entered',file=sys.stderr,flush=True)
     try:

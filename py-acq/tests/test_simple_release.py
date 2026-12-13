@@ -555,6 +555,8 @@ def test_msb_create_trace_accepts_only_fixed_categories():
     assert oracle_checks('RELEASE-MSB-CREATE private diagnostic') == []
     assert oracle_checks('RELEASE-MSB-CREATE create entered') == [
         {'check': 'create', 'status': 'TRACE', 'category': 'create entered'}]
+    assert oracle_checks('RELEASE-MSB-CREATE instrumentation active') == [
+        {'check': 'create', 'status': 'TRACE', 'category': 'instrumentation active'}]
     root = Path('/candidate')
     command = ['/candidate/py-acq/runtime/bin/python3', '-B', '-I', '-c', 'original', '/candidate/py-acq/src']
     traced = traced_msb_command(root, command)
@@ -568,6 +570,9 @@ def test_msb_create_trace_accepts_only_fixed_categories():
     ('lifecycle entered', 'TRACE'),
     ('lifecycle returned', 'TRACE'),
     ('lifecycle exception', 'FAIL'),
+    ('dispatch entered', 'TRACE'),
+    ('dispatch returned', 'TRACE'),
+    ('dispatch exception', 'FAIL'),
     ('unclassified MSB backend create failure with stderr', 'FAIL'),
     ('MSB backend create failure without stderr', 'FAIL')])
 def test_msb_create_trace_parser_covers_lifecycle_and_stderr_categories(category, status):
