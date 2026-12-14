@@ -225,12 +225,20 @@ def retained_msb_state(output: str) -> str | None:
     return str(path)
 
 
+REQUIRED_GATES = ('virtualization', 'private_state_cleanup', 'backend_resource_cleanup')
+
+
 def outcome(results: dict) -> str:
-    # Inference is opt-in evidence only. It must never change the required MSB
-    # backend verdict, including when its event protocol changes.
+    # Inference and process-absence cleanup are advisory: MSB offers no supported
+    # process-absence API, so 'cleanup' stays reported but cannot gate. A missing
+    # required gate is BLOCKED, never an implicit PASS.
     values = [value for checks in results.values() for key, value in checks.items()
-              if key != 'inference']
-    return 'FAIL' if 'FAIL' in values else ('BLOCKED' if 'BLOCKED' in values else 'PASS')
+              if key not in {'inference', 'cleanup'}]
+    missing = not results or any(gate not in checks
+                                 for checks in results.values() for gate in REQUIRED_GATES)
+    if 'FAIL' in values:
+        return 'FAIL'
+    return 'BLOCKED' if missing or 'BLOCKED' in values else 'PASS'
 
 
 def inference_event_observed(output: str) -> bool:
@@ -671,7 +679,7 @@ def host(args) -> int:
                 print(f'{backend}: failed private MSB state retained locally at {retained}; '
                       'inspect logs locally, redact before sharing, then delete it manually.', flush=True)
             # Preserve observed oracle success independently of incomplete
-            # cleanup/inference/substitution requirements.
+            # cleanup/inference requirements.
             results[backend] = {'virtualization': status}
             lines = [line for line in result.stdout.splitlines()
                      if line.startswith('RELEASE-STATE-CLEANUP ')]
@@ -692,10 +700,6 @@ def host(args) -> int:
                 status = inference_check(command, work, work / 'inference-private-state')
                 results[backend]['inference'] = status
                 print('msb: inference ' + (status if status == 'PASS' else INFERENCE_BLOCKED), flush=True)
-        # This draft has no independent approved echo endpoint for substitution.
-        # Inference proves usable authentication, not every credential control.
-        for checks in results.values():
-            checks['substitution'] = 'BLOCKED'
         verify(dist, expected)
         name = 'acq-windows-x64.zip' if native == 'windows-x86_64' else f'acq-{native}.tar.gz'
         installed_matches(dist / name, work / 'installed')
@@ -705,7 +709,7 @@ def host(args) -> int:
                   'os_build': platform.version(), 'recorded_at': datetime.now(UTC).isoformat(),
                   'results': results, 'diagnostics': diagnostics,
                   'check_diagnostics': check_diagnostics, 'outcome': verdict,
-                  'limitations': ['No independent endpoint proof of credential substitution.',
+                  'limitations': ['MSB credential substitution is trusted upstream behavior and is not tested here.',
                                   'Oracle teardown is best effort; cleanup must be confirmed independently.',
                                    'Inference is advisory and only runs with explicit interactive consent.',
                                   'OS security prompts and policy acceptance require administrator review.']}

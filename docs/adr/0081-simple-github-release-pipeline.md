@@ -80,7 +80,7 @@ retain protected-branch review. Publication approval is mandatory. Requiring a
 different person from the dispatch actor is a separate organizational choice.
 
 The VMM-host command handles candidate download and identity verification,
-installation and applicable real backend, credential and inference checks.
+installation and applicable real backend checks, plus optional advisory inference.
 It produces a concise report bound to source, package hashes and workflow run,
 with observed PASS, FAIL or BLOCKED results. It never rebuilds the candidate or
 asks the operator to copy hashes between commands. Retain reports for review;
@@ -137,8 +137,15 @@ Test corruption, unsafe extraction and unsupported-host refusal paths as well.
 Hosted platform runners perform every check they can genuinely exercise; they
 are not assumed to support virtualization. Remaining checks run through the
 provided single command on provisioned VMM-enabled hosts before Stage C approval.
-Real backend execution, credential handling and inference must be tested on
-appropriately provisioned native hosts, not simulated as release qualification.
+Real backend execution must be tested on appropriately provisioned native hosts,
+not simulated as release qualification. Credential substitution is MSB's trusted
+upstream behavior and is not a release gate (this deliberately narrows the
+required oracles in ADR-0062 for this pipeline); the live oracle still checks the
+guest sees only a placeholder. Live inference is an opt-in, advisory host check
+requiring typed operator consent and the operator's own existing global
+credential; it never changes the required MSB verdict. Process-absence cleanup
+cannot be verified through any supported MSB API and is reported but advisory,
+while private-state and catalog/volume cleanup gate.
 Establish acceptance for every claimed platform/backend combination before first
 support. Package installation support and platform/backend live support are
 separate claims; a passing installer cannot establish backend qualification.

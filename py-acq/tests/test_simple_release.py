@@ -128,9 +128,10 @@ def test_automatic_mode_requires_main_workflow_and_main_source(ref, ancestor, ex
     assert candidate.classify('a' * 40, ref, ancestor) == expected
 
 
-def test_host_report_does_not_claim_missing_substitution_pass():
+def test_host_report_has_no_substitution_gate():
     text = (ROOT / 'scripts/release_host.py').read_text()
-    assert "checks['substitution'] = 'BLOCKED'" in text
+    assert "checks['substitution']" not in text
+    assert 'trusted upstream behavior' in text
     assert 'NOT publication approval' in text
 
 
@@ -176,9 +177,30 @@ def test_failure_precedes_blocked():
     assert outcome({'msb': {'vmm': 'FAIL', 'inference': 'BLOCKED'}}) == 'FAIL'
 
 
+def test_unverifiable_process_absence_is_advisory():
+    from scripts.release_host import outcome
+    assert outcome({'msb': {'virtualization': 'PASS', 'private_state_cleanup': 'PASS',
+                            'backend_resource_cleanup': 'PASS', 'cleanup': 'BLOCKED'}}) == 'PASS'
+    assert outcome({'msb': {'virtualization': 'PASS', 'backend_resource_cleanup': 'FAIL',
+                            'cleanup': 'BLOCKED'}}) == 'FAIL'
+    assert outcome({'msb': {'virtualization': 'PASS', 'private_state_cleanup': 'BLOCKED'}}) == 'BLOCKED'
+
+
+@pytest.mark.parametrize('missing', ['virtualization', 'private_state_cleanup',
+                                     'backend_resource_cleanup'])
+def test_missing_required_gate_is_blocked(missing):
+    from scripts.release_host import outcome
+    checks = {'virtualization': 'PASS', 'private_state_cleanup': 'PASS',
+              'backend_resource_cleanup': 'PASS'}
+    del checks[missing]
+    assert outcome({'msb': checks}) == 'BLOCKED'
+    assert outcome({}) == 'BLOCKED'
+
+
 def test_inference_is_advisory_to_required_msb_verdict():
     from scripts.release_host import outcome
-    assert outcome({'msb': {'virtualization': 'PASS', 'inference': 'BLOCKED'}}) == 'PASS'
+    assert outcome({'msb': {'virtualization': 'PASS', 'private_state_cleanup': 'PASS',
+                            'backend_resource_cleanup': 'PASS', 'inference': 'BLOCKED'}}) == 'PASS'
 
 
 def test_inference_event_parser_fails_closed():

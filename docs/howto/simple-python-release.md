@@ -122,18 +122,19 @@ GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
 - Extend native automated acceptance to actual differing-version upgrade,
   recorded-version back-out, uninstall, preservation and adversarial extraction
   and unsupported-host tests using the finalized candidate packages.
-- Complete independent credential-substitution acceptance. The current oracle
-  explicitly does not prove swap-on-the-wire; inference does not substitute for
-  that proof. Host reports therefore currently report **BLOCKED**, never a full
-  qualification pass, even when VMM and inference succeed.
+- Credential substitution is **not** a release gate. MSB's swap-on-the-wire
+  injection is trusted upstream behavior; the existing live oracle already checks
+  that the guest sees a placeholder and not the real value. The manual verifier
+  `scripts/verify-git-https-secret-msb` remains available for periodic checks.
 - Review host isolation/cleanup, Windows policy prompts, backend version checks,
   change-sensitive live selection and quarterly currency before activation.
   The current reused oracle has best-effort teardown, not a verified process
   absence check. The host wrapper preserves observed virtualization PASS and
-  separately checks removal of POSIX MSB's private state directory. Overall
-  cleanup remains BLOCKED until remaining hypervisor resources can be verified.
-  Recovery output contains only validated nonce identifiers. No full host PASS
-  is claimed by this draft.
+  separately checks removal of POSIX MSB's private state directory. The
+  `cleanup` (process absence) field stays BLOCKED and advisory because MSB offers
+  no supported process-absence API; private-state and catalog/volume cleanup are
+  gating.
+  Recovery output contains only validated nonce identifiers.
 - Retain the complete automated/external acceptance summary as a Release asset.
 - Make qualification policy and release guides consistent with the implemented
   pipeline, and remove unused Python publication code before activation. The
