@@ -1834,6 +1834,19 @@ def _run_run(parsed, emit_json: bool, backend: str) -> int:
         return common._operational_failure("run", exc.code, exc.message, exc.remediation, emit_json)
 
 
+def _run_existing_msb_locked(name: str, target: str) -> None:
+    # Refuse unsupported recorded profiles before job inspection or unlocked
+    # refresh and credential advice. Preparation rechecks after lock release.
+    with lock.sandbox_lock("msb", name):
+        existing = state.record_read("msb", name)
+        if target == "opencode" and (existing or {}).get("agent") == "opencode":
+            fresh_launch.existing_profile(name, existing)
+        fresh_launch.session_guard_locked(name)
+        if ((existing or {}).get("agent") == "opencode" and target != "opencode"
+                or target == "opencode" and not (existing or {}).get("agent")):
+            raise fresh_launch.terminal_refusal()
+
+
 def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.ExitStack) -> int:
     """Create (if missing) then launch, or re-attach an existing sandbox by name.
 
@@ -1855,12 +1868,7 @@ def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.E
         name = parsed.name or common._derive_name(target, typed)
         if _exists_quietly(backend, name):
             if backend == "msb":
-                with lock.sandbox_lock(backend, name):
-                    existing = state.record_read(backend, name)
-                    fresh_launch.session_guard_locked(name)
-                    if ((existing or {}).get("agent") == "opencode" and target != "opencode"
-                            or target == "opencode" and not (existing or {}).get("agent")):
-                        raise fresh_launch.terminal_refusal()
+                _run_existing_msb_locked(name, target)
             # A re-attach uses existing mounts, so only the recorded paths are checked.
             workspace = common._mount_workspace(backend, typed)
         else:

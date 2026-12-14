@@ -142,6 +142,39 @@ def test_named_run_unsupported_profile_refuses_before_the_job_inventory(
     assert doc["error"]["code"] == errors.UNSUPPORTED
 
 
+@pytest.mark.parametrize("unsupported", ["image", "kits"])
+def test_typed_run_unsupported_profile_refuses_before_inventory_and_advice(
+        monkeypatch, tmp_path, capsys, unsupported):
+    from acq_py import errors, fresh_launch
+    from acq_py.commands import lifecycle
+
+    workspace = setup(monkeypatch, tmp_path, capsys)
+    if unsupported == "image":
+        path = state.record_path("msb", "box")
+        record = json.loads(path.read_text())
+        record["image"] = "synthetic-unsupported-image"
+        path.write_text(json.dumps(record))
+    else:
+        kit_msb._cli_kits_path("box").write_text(
+            "schema=1\nextra=" + kitspec.builtin_kit_ref("git-ssh-sign") + "\n")
+
+    calls = []
+
+    def logged(label):
+        def replacement(*args, **kwargs):
+            calls.append(label)
+        return replacement
+
+    monkeypatch.setattr(fresh_launch, "session_guard_locked", logged("session guard"))
+    monkeypatch.setattr(fresh_launch, "_admission_attempts", logged("job inventory"))
+    monkeypatch.setattr(lifecycle, "_offer_msb_refresh", logged("refresh advice"))
+    monkeypatch.setattr(lifecycle, "_scope_advice", logged("credential advice"))
+    rc, doc = invoke(capsys, "run", "opencode", str(workspace), "--name", "box")
+    assert rc != 0 and "error" in doc, doc
+    assert doc["error"]["code"] == errors.UNSUPPORTED
+    assert calls == [], calls
+
+
 @pytest.mark.parametrize("command", ["start", "restart"])
 @pytest.mark.parametrize("exclusion", ["quarantine", "abandoned"])
 @pytest.mark.parametrize("running", [False, True])
