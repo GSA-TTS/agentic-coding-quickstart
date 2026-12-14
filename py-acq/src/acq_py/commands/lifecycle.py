@@ -1839,7 +1839,7 @@ def _run_existing_msb_locked(name: str, target: str) -> None:
     # refresh and credential advice. Preparation rechecks after lock release.
     with lock.sandbox_lock("msb", name):
         existing = state.record_read("msb", name)
-        if target == "opencode" and (existing or {}).get("agent") == "opencode":
+        if target == "opencode" and existing is not None and existing.get("agent") == "opencode":
             fresh_launch.existing_profile(name, existing)
         fresh_launch.session_guard_locked(name)
         if ((existing or {}).get("agent") == "opencode" and target != "opencode"
