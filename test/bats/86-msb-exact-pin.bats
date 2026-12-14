@@ -50,10 +50,32 @@ SH
   refute_output --partial 'bundle-installed'
 }
 
+_preview_pinned_install_script() {
+  sed -n '/^install_pinned_msb() (/,/^)/p' "$REPO_ROOT/install.sh"
+  printf 'warn() { printf "%%s\\n" "$*"; }\n'
+}
+
+@test "preview installer pin: successful Homebrew install leaving 0.7.7 fails" {
+  printf '#!/bin/sh\nprintf "msb 0.7.7\\n"\n' > "$STUBDIR/msb"
+  printf '#!/bin/sh\nexit 0\n' > "$STUBDIR/brew"
+  chmod +x "$STUBDIR/msb" "$STUBDIR/brew"
+  run bash -c "$(_preview_pinned_install_script)"$'\ninstall_pinned_msb'
+  assert_failure 1
+  assert_output --partial 'requires exact msb 0.8.4; active version is 0.7.7'
+}
+
+@test "preview installer pin: Homebrew exact 0.8.4 target succeeds" {
+  printf '#!/bin/sh\nprintf "msb 0.8.4\\n"\n' > "$STUBDIR/msb"
+  printf '#!/bin/sh\nexit 0\n' > "$STUBDIR/brew"
+  chmod +x "$STUBDIR/msb" "$STUBDIR/brew"
+  run bash -c "$(_preview_pinned_install_script)"$'\ninstall_pinned_msb'
+  assert_success
+}
+
 # Exercise the stable installer's replacement seam without downloading binaries.
 _replacement_script() {
   local name
-  for name in confirm msb_version_blocked version_ge msb_catalog_ahead \
+  for name in confirm msb_version_of msb_version_blocked version_ge msb_catalog_ahead \
     confirm_msb_backup update_msb_to_fixed replace_active_msb; do
     sed -n "/^$name() {/,/^}/p" "$REPO_ROOT/install.sh"
   done
@@ -84,6 +106,39 @@ SH
   assert_output --partial 'consistent MSB_HOME backup'
   refute_output --partial 'binary-installed'
   refute_output --partial 'binary-removed'
+}
+
+_assert_blocked_forward_without_catalog() {
+  local script; script=$(_replacement_script)
+  cat > "$STUBDIR/msb" <<'SH'
+#!/bin/sh
+printf '%s\n' "$*" >> "$STUBDIR/blocked-calls"
+case "$1" in
+  --version) echo 'msb 0.7.2' ;;
+  list) cat "$STUBDIR/catalog-result" ;;
+  *) exit 1 ;;
+esac
+SH
+  chmod +x "$STUBDIR/msb"
+  printf '%s\n' "$1" > "$STUBDIR/catalog-result"
+  run bash -c "$script"'
+    confirm() { return 0; }
+    msb_stale_downgrade_journal() { :; }
+    update_msb_to_fixed() { echo exact-forward; }
+    active_version=$(msb_version_of msb)
+    replace_active_msb msb "$active_version"'
+  assert_success
+  assert_output --partial 'exact-forward'
+  refute_output --partial 'catalog-rolled-back'
+  [ "$(cat "$STUBDIR/blocked-calls")" = '--version' ]
+}
+
+@test "installer replacement: blocked fresh catalog goes forward without catalog calls" {
+  _assert_blocked_forward_without_catalog 'existing-sandbox'
+}
+
+@test "installer replacement: blocked migrated catalog goes forward without catalog calls" {
+  _assert_blocked_forward_without_catalog 'schema is newer'
 }
 
 @test "installer replacement: rollback fallback acknowledges backup exactly once" {

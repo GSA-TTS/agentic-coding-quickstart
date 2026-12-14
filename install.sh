@@ -1256,11 +1256,10 @@ replace_active_msb() {
     clear_stale_downgrade_journal "$journal" || return 1
   fi
 
-  if [ -n "$active_version" ] && msb_version_blocked "$active_version" \
-     && msb_catalog_ahead "$active"; then
-    # Forward first: it rewrites no state and cannot be refused by the snapshot
-    # checks a rollback can hit. Only fall back to the rollback if the user
-    # declines or the update does not land on an accepted version.
+  if [ -n "$active_version" ] && msb_version_blocked "$active_version"; then
+    # Forward first based on the version already read: even `list` can migrate
+    # the catalog when run by a blocked binary. Only fall back to the separately
+    # approved rollback if the user declines or the exact update does not land.
     #
     # update_msb_to_fixed has already re-checked the resulting version, so a
     # success here needs nothing further installed.
@@ -1950,6 +1949,19 @@ install_pinned_msb() (
   set -e
   if command -v brew >/dev/null 2>&1; then
     brew install GSA-TTS/tap/microsandbox-acq </dev/null
+    # As in the stable installer, a successful brew command can leave an older
+    # keg or a shadowing binary active. Verify the exact target without a catalog.
+    hash -r 2>/dev/null || true
+    active=$(command -v msb 2>/dev/null || true)
+    ver=""
+    if [ -n "$active" ] && raw=$("$active" --version 2>/dev/null); then
+      ver=$(printf '%s\n' "$raw" | grep -oE '[0-9]+\.[0-9]+(\.[0-9]+)?([+-][^[:space:]]*)?' | head -n1 || true)
+    fi
+    if [ "$ver" != "0.8.4" ]; then
+      warn "  Installation requires exact msb 0.8.4; active version is ${ver:-unavailable}."
+      warn "  Upgrade GSA-TTS/tap/microsandbox-acq or ensure its msb is first on PATH. No catalog was opened."
+      exit 1
+    fi
     exit
   fi
   msb_root="${MSB_HOME:-$USER_HOME/.microsandbox}"
