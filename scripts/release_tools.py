@@ -1,4 +1,4 @@
-"""Resolve installed tools before subprocess invocation; no shell evaluation."""
+"""Shared executable resolution for the release pipeline; no shell evaluation."""
 
 import shutil
 

@@ -11,7 +11,7 @@ import argparse
 import tempfile
 from pathlib import Path
 
-from .preview_tools import executable
+from .release_tools import executable
 
 
 def classify(stderr: str) -> str:

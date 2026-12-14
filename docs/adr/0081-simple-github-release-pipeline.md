@@ -1,10 +1,10 @@
 ---
 title: "Use one automated pipeline for ACQ releases and installation"
 description: "Build once, verify packages and VMM-host behavior, then publish to GitHub Releases after administrator approval"
-status: proposed
+status: approved
 tier: 2
 date: 2026-12-12
-last_updated: "2026-12-12"
+last_updated: "2026-12-14"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (reviewer)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "SA-11", "SI-7", "SR-3"]
@@ -39,7 +39,7 @@ repository settings or flip installer defaults by itself.
 - Operate builds, tests and uploads manually: flexible, but increases repetitive
   work and the risk of publishing packages other than those tested.
 
-## Proposed decision
+## Decision
 
 ### One build run, explicit publication approval
 

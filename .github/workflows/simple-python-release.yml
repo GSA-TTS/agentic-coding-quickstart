@@ -145,8 +145,9 @@ jobs:
           Candidate: $GITHUB_RUN_ID / attempt $GITHUB_RUN_ATTEMPT; manifest $MANIFEST.
           On each relevant VMM-enabled native host, from the reviewed main tooling:
 
-          \`python -m scripts.release_host --run $GITHUB_RUN_ID --output host-acceptance.json\`
+          \`python -m scripts.release_host --run $GITHUB_RUN_ID --output host-acceptance.json --inference\`
 
+          The inference check requires typed interactive consent before it spends one real request.
           Optional: append \`--issue 742\` to submit the safe report to the existing tracking issue.
           First support requires every claimed cell. Unknown relevance requires all affected live checks.
           Review report limitations and real inference/credential/mount results; BLOCKED is not PASS.

@@ -9,7 +9,7 @@ from pathlib import Path
 from .release_candidate import verify
 from .release_host import install, native_platform
 from .release_progress import run
-from .preview_tools import executable
+from .release_tools import executable
 
 
 def retain_previous_install(root: Path, private_root: Path) -> Path | None:

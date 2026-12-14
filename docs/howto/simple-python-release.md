@@ -10,8 +10,8 @@ related_files: ["../adr/0081-simple-github-release-pipeline.md", "release-gate-s
 # Draft simple Python release workflow
 
 This local implementation draft follows [ADR-0081](../adr/0081-simple-github-release-pipeline.md).
-It is **not an activated publisher**. Bash releases and installer defaults remain
-unchanged. Do not enable either Python publisher while evaluating this draft.
+It is **not an activated release pipeline**. Bash releases and installer defaults
+remain unchanged. Do not activate the Python pipeline while evaluating this draft.
 
 ## Intended operator experience
 
@@ -34,7 +34,7 @@ be downloaded with the host command; they are not release qualification.
 3. On each relevant provisioned VMM host, from the reviewed tooling checkout:
 
    ```sh
-   python -m scripts.release_host --run RUN_ID --output host-acceptance.json
+   python -m scripts.release_host --run RUN_ID --output host-acceptance.json --inference
    ```
 
    Use `python3` on hosts where `python` is absent. The tooling currently requires
@@ -54,8 +54,10 @@ be downloaded with the host command; they are not release qualification.
    Use the default MSB-only report for baseline acceptance and separate reports
    for optional SBX observations.
 
-    `--inference` is an opt-in **MSB-only** smoke check. It is unavailable in
-    non-interactive runs and asks the operator to type consent that names
+    The approver command includes `--inference` so the advisory MSB smoke check
+    is performed by default in this workflow. It remains opt-in for manually
+    constructed commands, is unavailable in non-interactive runs, and asks the
+    operator to type consent that names
     `usai/claude-sonnet-5`, `api.gsa.usai.gov`, and the one real request it will
     spend. Before creating its nonce sandbox, the installed candidate runs only
     `acq secret has -g usai` against the operator's normal global secret store;
@@ -137,8 +139,7 @@ GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
   Recovery output contains only validated nonce identifiers.
 - Retain the complete automated/external acceptance summary as a Release asset.
 - Make qualification policy and release guides consistent with the implemented
-  pipeline, and remove unused Python publication code before activation. The
-  merged publisher has not been used to make a release.
+  pipeline.
 
 Never change a red result to green by removing the draft guard. Resolve the
 requirements and re-review first. No repository settings or release state have

@@ -1,9 +1,9 @@
 ---
 title: "Release Gate Setup (maintainer)"
-description: "Independent Bash stable wiring and administrator prerequisites for Python preview publication"
+description: "Independent Bash stable wiring and administrator prerequisites for the ADR-0081 Python release pipeline"
 status: canonical
 tier: 3
-last_updated: "2026-12-08"
+last_updated: "2026-12-14"
 audience: "maintainers"
 keywords: ["release", "release-please", "tier-3", "gate", "required check", "token"]
 related_files: ["docs/howto/qualification.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", ".github/workflows/release.yml", ".github/workflows/build-assets.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
@@ -56,7 +56,7 @@ stable version on the maintainer's behalf. Final integration classification or
 a separately authorized stable `Release-As` override remains a human decision;
 no history rewrite or release-version override is applied here.
 
-## Python builder versus publisher
+## Python builder versus release pipeline
 
 `.github/workflows/build-assets.yml` builds and verifies four offline Python
 archives, wheelhouses, provenance and checksums. It uploads workflow artifacts
@@ -65,9 +65,9 @@ identity is a **nonpublished test fixture**, not a publishable RC.
 
 That fixture identity remains unchanged in this bounded separation. The optional
 signing scaffold is not activated, and stable release jobs no longer call it.
-Before adding a real preview publisher, separately approve a strict explicit
-`5.0.0-rc.N` input, accepted-main revision verification, immutable source/byte
-identity, signing and evidence binding, and publication authority. Fixture builds
+Before activating the ADR-0081 preview release pipeline, separately approve a
+strict explicit `5.0.0-rc.N` input, accepted-main revision verification,
+immutable source/byte identity, signing and evidence binding, and publication authority. Fixture builds
 or a prerelease label do not satisfy those prerequisites. See
 [release signing setup](release-signing.md) for the existing inactive scaffold.
 
@@ -89,7 +89,7 @@ or a prerelease label do not satisfy those prerequisites. See
   Python-based ACQ must call it against the reviewed, accepted-main release
   candidate and require a green result **before** creating a tag or Release;
   re-check if that candidate changes.
-  Do not use the independent Bash stable release-please route as that publisher.
+  Do not use the independent Bash stable release-please route for the Python pipeline.
   Candidate-owned success is advisory; the publication trust contract is in
   [ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md).
 - **Evidence custody:** CODEOWNERS review and repository policy govern the

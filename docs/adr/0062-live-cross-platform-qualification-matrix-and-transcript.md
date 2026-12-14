@@ -4,7 +4,7 @@ description: "Qualification evidence and trust boundary for Python release readi
 tier: 1
 status: accepted
 date: 2026-11-02
-last_updated: 2026-12-08
+last_updated: 2026-12-14
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["CA-2", "CA-7", "SA-11"]
@@ -43,16 +43,16 @@ Tier-3 qualification is a Python release-readiness gate, not a development-PR
 merge gate. Keep offline evaluator tests in PR CI and invoke the committed-ledger
 gate manually or as a reusable workflow, with monthly advisory currency monitoring
 on the default branch. Before Python tagging or publication,
-the publisher must evaluate the exact reviewed, accepted-main candidate using
-the reviewed rules at that revision and require a green result. A changed
+the ADR-0081 release pipeline must evaluate the exact reviewed, accepted-main
+candidate using the reviewed rules at that revision and require a green result. A changed
 candidate requires another evaluation. Manual success alone does not authorize
-publication; no Python publisher is activated by this decision.
+publication; no Python release pipeline is activated by this decision.
 
 Candidate-owned evaluation is advisory: a candidate can weaken its evaluator,
 matrix or ledger and make its own run green. It is not an independent publication
-control. A separately reviewed publisher must verify protected-main acceptance
-and review of the rules and evidence, bind evaluation and assets to the exact
-immutable candidate SHA, and require success before tagging or publication.
+control. The separately reviewed ADR-0081 release pipeline must verify protected-main
+acceptance and review of the rules and evidence, bind evaluation and assets to
+the exact immutable candidate SHA, and require success before tagging or publication.
 Changed candidates require re-evaluation and explicit human authorization of
 the exact bytes; publication credentials must stay outside the evaluator job.
 Reusable calls evaluate the caller's `github.sha`, not the workflow's `@ref`.
@@ -183,9 +183,9 @@ results.)
 ## Consequences
 
 A Python release cannot be declared ready without a green current transcript
-(or an unexpired waiver) on every qualified cell. Enforcement requires a future
-Python publisher to depend on a successful gate invocation before creating a
-tag or Release, with code-owner review protecting the ledger and rules. The
+(or an unexpired waiver) on every qualified cell. Enforcement requires the ADR-0081 release pipeline to depend on a successful
+gate invocation before creating a tag or Release, with code-owner review
+protecting the ledger and rules. The
 gate must not be required as a development-PR status check; any existing
 requirement must be removed before the workflow change merges. Bash stable
 releases remain independent. See `docs/howto/release-gate-setup.md`.
@@ -376,8 +376,8 @@ persistence, and SHA-scoped concurrency unchanged.
 The report reuses `evaluate`, whose ordinary blocked state deliberately combines
 missing, stale, failed and non-ancestor evidence. The reporting wrapper separates
 Git command failures from that state, but cannot prove that self-reported ledger
-evidence represents a live run; that remains the reviewer and publisher control
-documented above. Monthly Actions review and a calendar backstop are the proposed
+evidence represents a live run; that remains the reviewer and ADR-0081
+release-pipeline control documented above. Monthly Actions review and a calendar backstop are the proposed
 operational ownership. See the qualification operational guide; this amendment does
 not claim that any notification delivery has been tested.
 
@@ -386,8 +386,8 @@ not claim that any notification delivery has been tested.
 **Status of this amendment:** proposed, pending human/code-owner review.
 Put monthly reporting in a separate, non-reusable workflow; keep the manual/reusable
 gate unconditional and strict. Reusable context retains the caller's event, so
-`github.event_name` routing can give a scheduled publisher a successful advisory
-report for blocked evidence. Reject event-based routing: separate workflows avoid
+`github.event_name` routing can give a scheduled release pipeline a successful
+advisory report for blocked evidence. Reject event-based routing: separate workflows avoid
 that ambiguity without a caller-controlled mode or publication credentials.
 
 Both retain candidate-owned evaluation, read-only permissions, full history and

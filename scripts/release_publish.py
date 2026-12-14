@@ -6,11 +6,22 @@ import argparse
 import json
 import os
 import subprocess
+import re
 from pathlib import Path
 
-from .preview_collisions import github_absent
-from .preview_tools import executable
+from .release_tools import executable
 from .release_candidate import MANIFEST, REPOSITORY, digest, verify
+
+
+def github_absent(endpoint: str) -> None:
+    result = subprocess.run([executable('gh'), 'api', '--include', endpoint], capture_output=True, text=True,
+                            check=False, timeout=60)
+    if result.returncode == 0:
+        raise ValueError('preview tag/release already exists')
+    statuses = re.findall(r'^HTTP/\S+ (\d{3})\b', result.stdout, re.MULTILINE)
+    if statuses != ['404']:
+        raise ValueError('cannot establish absence of preview tag/release')
+
 
 
 def publish(dist: Path, expected: str) -> None:

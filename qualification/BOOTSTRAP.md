@@ -3,7 +3,7 @@ title: "Tier-3 evaluator introduction"
 description: "Evaluator provenance, historical isolation contract and offline validation"
 status: proposed
 tier: 2
-last_updated: "2026-12-03"
+last_updated: "2026-12-14"
 ---
 
 # Tier-3 evaluator introduction
@@ -59,8 +59,8 @@ PYTHONPATH="$TRUSTED_EVALUATOR" "$TRUSTED_PYTHON" -B -s -P -m qualification.gate
 
 The variables above are trusted absolute paths supplied by the reviewed job,
 not candidate inputs. `qualification.gate` is the narrow evaluator command;
-the integrated `python -m qualification` CLI and host publisher are separate
-surfaces, not evidence that the gate holds.
+the integrated `python -m qualification` CLI and ADR-0081 host release tooling
+are separate surfaces, not evidence that the gate holds.
 
 Ledger entries and waivers remain reviewed assertions. A waived cell is not a
 qualified cell. Old or nonancestor transcript revisions must not be relabeled

@@ -376,7 +376,8 @@ def test_summary_renders_commands_without_execution(tmp_path):
     result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
     assert result.returncode == 0
     assert 'UNINTENDED_EXECUTION' not in summary.read_text()
-    assert '`python -m scripts.release_host --run 123' in summary.read_text()
+    assert '`python -m scripts.release_host --run 123 --output host-acceptance.json --inference`' in summary.read_text()
+    assert 'requires typed interactive consent' in summary.read_text()
 
 
 def test_recovery_rejects_arbitrary_content():
@@ -930,3 +931,42 @@ def test_interrupt_runs_bounded_cleanup():
     proc.terminate()
     proc.communicate(timeout=5)
     assert proc.returncode != 0
+
+
+def test_installed_candidate_symlink_mutation_is_rejected_before_execution(tmp_path):
+    import tarfile
+
+    from scripts.release_host import installed_matches
+
+    root = tmp_path / 'root'
+    binary = root / 'py-acq/runtime/bin/python3.14'
+    binary.parent.mkdir(parents=True)
+    binary.write_text('verified payload')
+    link = binary.with_name('python3')
+    link.symlink_to('python3.14')
+    archive = tmp_path / 'candidate.tar.gz'
+    with tarfile.open(archive, 'w:gz') as packed:
+        packed.add(root / 'py-acq', arcname='py-acq')
+    installed_matches(archive, root)
+    extra = root / 'py-acq/src/json'
+    extra.parent.mkdir(parents=True)
+    extra.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError, match='unexpected installed'):
+        installed_matches(archive, root)
+    extra.unlink()
+    link.unlink()
+    link.symlink_to('/usr/bin/python3')
+    with pytest.raises(ValueError, match='symlink differs'):
+        installed_matches(archive, root)
+
+
+@pytest.mark.parametrize('status', [200, 403, 500, 503])
+def test_publish_collision_check_refuses_existing_or_ambiguous_identity(monkeypatch, status):
+    from scripts import release_publish
+
+    result = subprocess.CompletedProcess([], 0 if status == 200 else 1,
+                                         f'HTTP/2.0 {status}\n', '')
+    monkeypatch.setattr(release_publish, 'executable', lambda name: name)
+    monkeypatch.setattr(release_publish.subprocess, 'run', lambda *args, **kwargs: result)
+    with pytest.raises(ValueError):
+        release_publish.github_absent('repos/example/tag')

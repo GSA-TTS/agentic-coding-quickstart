@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-12-10"
+last_updated: "2026-12-14"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", ".github/workflows/qualification-currency.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -586,7 +586,7 @@ The retained rule-isolation test demonstrates that case. A reusable invocation
 checks out the caller's `github.sha`, not the reusable workflow's `@ref`.
 Publication policy and required provenance are defined by
 [ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md);
-the current workflow neither authenticates live execution nor activates a publisher.
+the current qualification workflow neither authenticates live execution nor activates the ADR-0081 pipeline.
 
 When a backend is upgraded, change `accepted_backend_versions` in the same PR:
 cells recorded at the old `major.minor` become blocked until re-run.
@@ -599,15 +599,15 @@ recorded.
 
 ADR-0053 scopes this evidence to Python publication, not independent Bash 4.x
 releases. The stable `release.yml` PR/tag/asset route does not call the Python
-gate or builder. A real manual `5.0.0-rc.N` publisher is separately held: it
-must enforce current accepted-main evidence and exact staged-byte approval.
+gate or builder. The ADR-0081 draft release pipeline remains unactivated and must enforce
+current accepted-main evidence and exact staged-byte approval.
 The nonpublishing builder's `rc.0` fixtures are not publishable qualification.
 See [release gate setup](release-gate-setup.md).
 
 Do **not** require the Tier-3 job as a `main` PR status check: it does not run
 on PRs. An administrator must remove any existing requirement before merging
-this workflow change. A future Python preview publisher must instead make a
-green invocation a dependency of tagging/publication; manual dispatch reports
+this workflow change. The ADR-0081 pipeline must make a green invocation a dependency of
+tagging/publication; manual dispatch reports
 readiness but cannot itself authorize publication. The independent Bash route
 remains unchanged. See
 [`release-gate-setup.md`](release-gate-setup.md).

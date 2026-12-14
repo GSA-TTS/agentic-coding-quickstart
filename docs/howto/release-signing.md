@@ -1,9 +1,9 @@
 ---
 title: "Release signing setup"
-description: "Inactive preview signing scaffold and separately approved publication prerequisites"
+description: "Signing scaffold and separately approved ADR-0081 release-pipeline prerequisites"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-14"
 audience: "maintainers"
 keywords: ["release", "signing", "sigstore", "cosign", "authenticode", "codesign", "notarization"]
 related_files: [".github/workflows/release.yml", ".github/workflows/build-assets.yml", "docs/adr/0068-release-signing-scaffolding.md", "docs/howto/release-gate-setup.md"]
@@ -15,15 +15,15 @@ review_cycle: "quarterly"
 
 ADR-0068 records an optional signing scaffold. ADR-0053 now separates the
 stable Bash workflow from the Python builder: `release.yml` no longer calls
-the preview signing scaffold or a Sigstore publisher. `build-assets.yml`
+the preview signing scaffold or the ADR-0081 release pipeline. `build-assets.yml`
 retains optional Windows/macOS signing steps for separately authorized trusted
 calls, but produces nonpublished fixture artifacts. No signing or publication
 activation is authorized by this guide or the bounded M1 separation.
 
 The following is an activation reference for a future separately reviewed
-preview publisher, not instructions to set variables/secrets now. That publisher
-must require explicit `5.0.0-rc.N`, accepted-main source, exact hashes and current
-evidence before releasing bytes. Never put credential values in source or logs.
+ADR-0081 release pipeline, not instructions to set variables/secrets now. That
+pipeline must require explicit `5.0.0-rc.N`, accepted-main source, exact hashes
+and current evidence before releasing bytes. Never put credential values in source or logs.
 
 ## Sigstore keyless (every platform)
 
@@ -33,8 +33,8 @@ GitHub's OIDC identity (`id-token: write`) and cosign v3.1.4 to sign
 payload assets, including standalone validator wheelhouses, and therefore covered
 their bytes transitively. Supplier digest pins protect runtime inputs; GitHub
 attestations cover published files. The stable workflow currently attests its
-Bash assets but does not create this Sigstore bundle; a preview publisher must
-reintroduce and verify its own reviewed signing identity before activation.
+Bash assets but does not create this Sigstore bundle; the ADR-0081 pipeline
+must reintroduce and verify its own reviewed signing identity before activation.
 
 Verify the workflow identity and issuer, then verify the payload checksums:
 

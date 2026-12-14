@@ -3,7 +3,7 @@ title: "Architecture decision records"
 description: "Index of numeric canonical decision records and their recorded status"
 status: canonical
 tier: 2
-last_updated: "2026-12-10"
+last_updated: "2026-12-14"
 ---
 
 # Architecture decision records
@@ -15,7 +15,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
-| [0075](0075-manual-python-preview-publisher.md) | Freeze Python preview bytes before separately authorized publication | proposed |
+| [0075](0075-manual-python-preview-publisher.md) | Freeze Python preview bytes before separately authorized publication | superseded by ADR-0081 |
 | [0077](0077-shard-precommit-and-scope-local-bats.md) | Shard pre-commit CI and scope local Bats feedback | proposed |
 | [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |
 | [0073](0073-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
@@ -82,4 +82,4 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0070](0070-msb-base-image-is-acq-owned.md) | msb's shell agent and the ro-mount canary use acq's base image | accepted |
 | [0053](0053-opt-in-python-prerelease-channel.md) | Use an isolated Python prerelease channel while Bash remains the default | approved |
 | [0076](0076-credential-revisions-and-applied-bindings.md) | Use opaque credential revisions and per-instance applied-binding records | proposed |
-| [0081](0081-simple-github-release-pipeline.md) | Use one automated pipeline for ACQ releases and installation | proposed |
+| [0081](0081-simple-github-release-pipeline.md) | Use one automated pipeline for ACQ releases and installation | approved |
