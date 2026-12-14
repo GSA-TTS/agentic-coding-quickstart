@@ -176,6 +176,162 @@ def test_failure_precedes_blocked():
     assert outcome({'msb': {'vmm': 'FAIL', 'inference': 'BLOCKED'}}) == 'FAIL'
 
 
+def test_inference_is_advisory_to_required_msb_verdict():
+    from scripts.release_host import outcome
+    assert outcome({'msb': {'virtualization': 'PASS', 'inference': 'BLOCKED'}}) == 'PASS'
+
+
+def test_inference_event_parser_fails_closed():
+    from scripts.release_host import inference_event_observed
+    assert inference_event_observed('{"type":"text","part":{"type":"text","text":"READY"}}\n')
+    for output in ('', 'private output\n', '{"type":"step-start"}\n',
+                   '{"type":"text","part":{"type":"text","text":"READY"},"extra":true}\n',
+                   '{"type":"text","type":"text","part":{"type":"text","text":"READY"}}\n',
+                   '{"type":"text","part":{"type":"text","text":"READY","text":"READY"}}\n'):
+        assert not inference_event_observed(output)
+
+
+def test_inference_consent_blocks_noninteractive(monkeypatch):
+    from scripts.release_host import inference_consent
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    with pytest.raises(ValueError, match='non-interactive'):
+        inference_consent()
+
+
+def test_inference_uses_global_presence_and_private_candidate_state(monkeypatch, tmp_path):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        calls.append((argv, kwargs))
+        if 'secret' in argv:
+            return subprocess.CompletedProcess(argv, 0, '', '')
+        if 'exec' in argv:
+            return subprocess.CompletedProcess(argv, 0,
+                '{"type":"text","part":{"type":"text","text":"READY"}}\n', '')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'PASS'
+    secret_argv, secret_kwargs = calls[0]
+    assert secret_argv[-4:] == ['secret', 'has', '-g', 'usai']
+    create_argv, create_kwargs = calls[1]
+    assert secret_kwargs['env'] is not create_kwargs['env']
+    assert create_argv[:3] == ['candidate-acq', '--backend', 'msb']
+    assert create_kwargs['env']['ACQ_STATE_DIR'].startswith(str(tmp_path / 'private'))
+    exec_argv = calls[2][0]
+    assert ['opencode', 'run', '--standalone', '--model', 'usai/claude-sonnet-5',
+            '--format', 'json'] == exec_argv[exec_argv.index('opencode'):exec_argv.index('opencode') + 7]
+    assert 'Reply only with READY. Do not use tools or inspect files.' in exec_argv
+    assert calls[-1][0][-2] == 'rm'
+
+
+def test_inference_removes_nonce_after_create_failure(monkeypatch, tmp_path):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 1 if 'create' in argv else 0, '', '')
+
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
+    assert calls[-1][-2] == 'rm'
+
+
+def test_inference_parser_requires_the_exact_single_reply():
+    from scripts.release_host import inference_event_observed
+    ready = '{"type":"text","part":{"type":"text","text":"READY"}}'
+    assert inference_event_observed(ready + '\n')
+    for output in ('{"type":"text","part":{"type":"text","text":""}}\n',
+                   '{"type":"text","part":{"type":"text","text":"anything else"}}\n',
+                   ready + '\n' + ready + '\n'):
+        assert not inference_event_observed(output)
+
+
+def test_inference_environment_is_allowlisted(monkeypatch):
+    from scripts.release_host import inference_base_environment
+    monkeypatch.setenv('USAI_API_KEY', 'synthetic-usai')
+    monkeypatch.setenv('GITHUB_TOKEN', 'synthetic-github')
+    monkeypatch.setenv('GH_TOKEN', 'synthetic-gh')
+    monkeypatch.setenv('ACQ_SECRET_STORE_DIR', '/synthetic')
+    monkeypatch.setenv('HOME', '/home/synthetic')
+    environment = inference_base_environment()
+    assert environment['HOME'] == '/home/synthetic'
+    assert not {'USAI_API_KEY', 'GITHUB_TOKEN', 'GH_TOKEN', 'ACQ_SECRET_STORE_DIR'} & set(environment)
+
+
+def test_inference_presence_call_gets_allowlisted_environment(monkeypatch, tmp_path):
+    from scripts import release_host
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+    monkeypatch.setenv('USAI_API_KEY', 'synthetic-usai')
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs['env'])
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private')
+    assert all('USAI_API_KEY' not in environment for environment in seen)
+
+
+@pytest.mark.parametrize('failing', ['create', 'exec'])
+def test_inference_cleans_up_when_a_step_raises(monkeypatch, tmp_path, failing):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        if failing in argv:
+            raise KeyboardInterrupt
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    with pytest.raises(KeyboardInterrupt):
+        release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private')
+    assert calls[-1][-2] == 'rm'
+
+
+def test_inference_cleanup_failure_retries_and_blocks(monkeypatch, tmp_path, capsys):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        if 'rm' in argv:
+            raise RuntimeError('synthetic cleanup failure')
+        if 'exec' in argv:
+            return subprocess.CompletedProcess(
+                argv, 0, '{"type":"text","part":{"type":"text","text":"READY"}}\n', '')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
+    assert [argv[-2] for argv in calls if 'rm' in argv] == ['rm', 'rm']
+    assert 'removal not confirmed' in capsys.readouterr().out
+
+
+def test_inference_cleanup_interrupt_still_retries_and_reports(monkeypatch, tmp_path, capsys):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        if 'rm' in argv and len([c for c in calls if 'rm' in c]) == 1:
+            raise KeyboardInterrupt
+        if 'rm' in argv:
+            return subprocess.CompletedProcess(argv, 1, '', '')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    with pytest.raises(KeyboardInterrupt):
+        release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private')
+    assert [argv[-2] for argv in calls if 'rm' in argv] == ['rm', 'rm']
+    assert 'removal not confirmed' in capsys.readouterr().out
+
+
 @pytest.mark.skipif(sys.platform == 'win32', reason='POSIX descendant supervision')
 def test_timeout_bounds_descendant_with_inherited_pipes():
     import time

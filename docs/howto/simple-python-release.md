@@ -3,7 +3,7 @@ title: "Draft simple Python release workflow"
 description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
 status: draft
 tier: 3
-last_updated: "2026-12-12"
+last_updated: "2026-12-14"
 related_files: ["../adr/0081-simple-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/simple-python-release.yml", "../../scripts/release_host.py"]
 ---
 
@@ -54,6 +54,19 @@ be downloaded with the host command; they are not release qualification.
    Use the default MSB-only report for baseline acceptance and separate reports
    for optional SBX observations.
 
+    `--inference` is an opt-in **MSB-only** smoke check. It is unavailable in
+    non-interactive runs and asks the operator to type consent that names
+    `usai/claude-sonnet-5`, `api.gsa.usai.gov`, and the one real request it will
+    spend. Before creating its nonce sandbox, the installed candidate runs only
+    `acq secret has -g usai` against the operator's normal global secret store;
+    it never reads or displays a credential value. The isolated candidate then
+    resolves that entry normally and runs OpenCode with a tool-free prompt.
+    Captured inference output is never printed or copied into the report. Until
+    a strict JSON event parser accepts the observed schema, the advisory
+    `inference` result is `BLOCKED` with a fixed message. This advisory result
+    never changes the required MSB backend verdict. The nonce sandbox and its
+    private candidate state are removed after the attempt.
+
 4. Review the report and its limitations. Optionally add `--issue 742` to the
    command to submit only the safe report to the existing publication tracking
    issue. No raw subprocess output or credentials are submitted. Submission
@@ -86,8 +99,8 @@ and must not be used for a passing run.
 - Native current-package install, version/source identity, identical reinstall,
   owned-command removal, unrelated-file preservation and reinstall after removal.
 - One-command candidate download, install and existing real VMM/credential/mount
-  oracle. Inference is explicitly BLOCKED pending isolated state and credential
-  handling; no unisolated inference code is executed.
+  oracle. Optional MSB inference uses typed consent, a presence-only secret
+  predicate, isolated state, and strict non-disclosing event parsing.
 - Post-teardown MSB catalog and volume inspection in the same private state,
   before its deletion. Only the nonce sandbox/canary and their derived volume
   prefixes are tested. Results are reported as `backend_resource_cleanup`, not

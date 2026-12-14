@@ -20,6 +20,13 @@ from .release_msb_cleanup import resource_cleanup
 from .release_oracle import load
 from .release_progress import run
 
+INFERENCE_MODEL = 'usai/claude-sonnet-5'
+INFERENCE_DESTINATION = 'api.gsa.usai.gov'
+INFERENCE_CONSENT = (
+    'I consent to spend one real request to usai/claude-sonnet-5 at api.gsa.usai.gov'
+)
+INFERENCE_BLOCKED = 'BLOCKED: inference JSON event schema was not observed; no inference pass is claimed.'
+
 
 def native_platform() -> str:
     found = {('Linux', 'x86_64'): 'linux-x86_64', ('Linux', 'aarch64'): 'linux-aarch64',
@@ -219,8 +226,139 @@ def retained_msb_state(output: str) -> str | None:
 
 
 def outcome(results: dict) -> str:
-    values = [value for checks in results.values() for value in checks.values()]
+    # Inference is opt-in evidence only. It must never change the required MSB
+    # backend verdict, including when its event protocol changes.
+    values = [value for checks in results.values() for key, value in checks.items()
+              if key != 'inference']
     return 'FAIL' if 'FAIL' in values else ('BLOCKED' if 'BLOCKED' in values else 'PASS')
+
+
+def inference_event_observed(output: str) -> bool:
+    """Accept only one text event whose text is exactly the requested reply.
+
+    This deliberately rejects raw text, JSON arrays, extra fields and unknown
+    event types.  Captured output is private and must never be reported.
+    """
+    if not isinstance(output, str) or not output or len(output) > 65536:
+        return False
+    events = output.splitlines()
+    if len(events) != 1:
+        return False
+
+    def object_without_duplicates(pairs):
+        value = {}
+        for key, item in pairs:
+            if key in value:
+                raise ValueError('duplicate JSON object member')
+            value[key] = item
+        return value
+
+    for line in events:
+        try:
+            event = json.loads(line, object_pairs_hook=object_without_duplicates)
+        except (ValueError, RecursionError):
+            return False
+        if not (isinstance(event, dict) and set(event) == {'type', 'part'}
+                and event['type'] == 'text' and isinstance(event['part'], dict)
+                and set(event['part']) == {'type', 'text'}
+                and event['part']['type'] == 'text'
+                and event['part']['text'] == 'READY'):
+            return False
+    return True
+
+
+def inference_consent() -> None:
+    """Require an explicit interactive acknowledgement before spending a request."""
+    if not sys.stdin.isatty():
+        raise ValueError('inference requires interactive typed consent; non-interactive execution is blocked')
+    answer = input(
+        f'Type this exact consent to spend one real request to {INFERENCE_MODEL} at '
+        f'{INFERENCE_DESTINATION}:\n{INFERENCE_CONSENT}\n> '
+    )
+    if answer != INFERENCE_CONSENT:
+        raise ValueError('inference consent was not provided exactly; no request was sent')
+
+
+INFERENCE_ENV_ALLOWLIST = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE',
+                           'TMPDIR', 'TERM', 'XDG_DATA_HOME', 'SystemRoot', 'USERPROFILE',
+                           'LOCALAPPDATA')
+
+
+def inference_base_environment() -> dict[str, str]:
+    """Pass only fixed non-credential variables to the candidate.
+
+    Credentials are never taken from the inherited environment: the candidate
+    resolves the user's existing global entry from its own secret store.
+    """
+    return {key: os.environ[key] for key in INFERENCE_ENV_ALLOWLIST if key in os.environ}
+
+
+def remove_inference_sandbox(command: list[str], name: str, environment: dict[str, str]) -> bool:
+    """Try twice to remove the nonce sandbox, even if an attempt is interrupted.
+
+    An interrupt during removal must not skip the second attempt or the
+    unconfirmed-removal notice. The first interrupt seen is re-raised after both
+    attempts so the operator's stop request is still honored.
+    """
+    pending: BaseException | None = None
+    for _ in range(2):
+        try:
+            cleanup = run([*command, '--backend', 'msb', 'rm', name],
+                          label='Remove isolated inference sandbox', timeout=120, env=environment)
+        except Exception:
+            continue
+        except BaseException as exc:
+            pending = pending or exc
+            continue
+        if not cleanup.returncode:
+            if pending is not None:
+                raise pending
+            return True
+    print(f'msb: inference sandbox removal not confirmed; inspect only {name}', flush=True)
+    if pending is not None:
+        raise pending
+    return False
+
+
+def inference_check(command: list[str], workspace: Path, private: Path) -> str:
+    """Run one isolated MSB inference without exposing output or credentials."""
+    inference_consent()
+    name = 'acq-release-inference-' + os.urandom(4).hex()
+    environment = inference_base_environment()
+    environment.update({
+        'ACQ_STATE_DIR': str(private / 'state'),
+        'ACQ_PROVENANCE_DIR': str(private / 'provenance'),
+        'XDG_STATE_HOME': str(private / 'xdg-state'),
+        'XDG_CONFIG_HOME': str(private / 'xdg-config'),
+    })
+    # Do not set ACQ_SECRET_STORE_DIR here. This invokes the installed
+    # candidate's existing presence-only CLI seam against the user's normal
+    # global entry; the host wrapper never receives or emits a secret value.
+    secret = run([*command, '--backend', 'msb', 'secret', 'has', '-g', 'usai'],
+                 label='Inference credential presence', timeout=30,
+                 env=inference_base_environment())
+    if secret.returncode:
+        return 'BLOCKED'
+    attempted_create = False
+    status = 'BLOCKED'
+    try:
+        attempted_create = True
+        create = run([*command, '--backend', 'msb', 'create', 'opencode', str(workspace),
+                      '--name', name], label='Create isolated inference sandbox', timeout=600,
+                     env=environment)
+        if not create.returncode:
+            result = run([*command, '--backend', 'msb', 'exec', name, '--', 'opencode', 'run',
+                          '--standalone', '--model', INFERENCE_MODEL, '--format', 'json',
+                          'Reply only with READY. Do not use tools or inspect files.'],
+                         label='Run one inference request', timeout=180, env=environment)
+            if result.returncode == 0 and inference_event_observed(result.stdout):
+                status = 'PASS'
+    finally:
+        # Also remove a partially-created nonce sandbox. Output remains captured
+        # and unreported regardless of the cleanup result.
+        if attempted_create and not remove_inference_sandbox(command, name, environment):
+            status = 'BLOCKED'
+    return status
 
 
 def oracle_reason(backend: str, result: subprocess.CompletedProcess) -> str:
@@ -496,6 +634,8 @@ def host(args) -> int:
         raise ValueError('offline execution requires independently trusted --manifest-sha256 from Stage A')
     if args.issue and not re.fullmatch(r'[1-9][0-9]*', args.issue):
         raise ValueError('submission requires an existing numeric issue')
+    if args.inference and args.backend and args.backend != ['msb']:
+        raise ValueError('inference is available only for the required MSB-only host run')
     args.output.parent.mkdir(parents=True, exist_ok=True)
     if args.output.exists():
         raise ValueError('report already exists; choose a new output path')
@@ -548,6 +688,10 @@ def host(args) -> int:
             print(f'{backend}: backend catalog/volume cleanup: {resource_status}; '
                   f'private state cleanup: {results[backend]["private_state_cleanup"]}', flush=True)
             results[backend]['inference'] = 'BLOCKED'
+            if args.inference and backend == 'msb':
+                status = inference_check(command, work, work / 'inference-private-state')
+                results[backend]['inference'] = status
+                print('msb: inference ' + (status if status == 'PASS' else INFERENCE_BLOCKED), flush=True)
         # This draft has no independent approved echo endpoint for substitution.
         # Inference proves usable authentication, not every credential control.
         for checks in results.values():
@@ -563,7 +707,7 @@ def host(args) -> int:
                   'check_diagnostics': check_diagnostics, 'outcome': verdict,
                   'limitations': ['No independent endpoint proof of credential substitution.',
                                   'Oracle teardown is best effort; cleanup must be confirmed independently.',
-                                  'Inference is not run until isolated credential/state handling is implemented.',
+                                   'Inference is advisory and only runs with explicit interactive consent.',
                                   'OS security prompts and policy acceptance require administrator review.']}
         with args.output.open('x', encoding='utf-8') as stream:
             stream.write(json.dumps(report, indent=2, sort_keys=True) + '\n')
@@ -598,6 +742,8 @@ def main() -> int:
     parser.add_argument('--installed', type=Path)
     parser.add_argument('--cli', default='')
     parser.add_argument('--retain-failed-msb-state', action='store_true')
+    parser.add_argument('--inference', action='store_true',
+                        help='with typed interactive consent, spend one MSB inference request')
     args = parser.parse_args()
     try:
         if args.mode == 'oracle':
