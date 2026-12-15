@@ -302,6 +302,7 @@ def outcome(results: dict) -> str:
 _KEY_NAMES = {'type', 'part', 'text', 'id', 'sessionID', 'messageID', 'timestamp', 'time',
               'snapshot', 'reason', 'tokens', 'cost', 'tool', 'callID', 'state', 'error',
               'name', 'data'}
+_PART_TYPES = {'step-start', 'step-finish', 'text', 'tool', 'reasoning', 'patch', 'file'}
 _EVENT_TYPES = {'text', 'step_start', 'step_finish', 'tool_use', 'error', 'reasoning'}
 
 
@@ -337,28 +338,51 @@ def inference_shape(output: str) -> str:
         inner = ''
         if isinstance(body, dict):
             inner = '/' + _key_summary(body)
-            if label == 'text' and body.get('text') == 'READY':
+            if body.get('type') in _PART_TYPES:
+                label += ':' + body['type']
+            if label.startswith('text') and body.get('text') == 'READY':
                 label += '=READY'
         parts.append(f'{label}[{keys}{inner}]')
     return ' '.join(parts) or 'empty'
 
 
-_EVENT_KEYS = {'type', 'part', 'sessionID', 'timestamp'}
-_PART_KEYS = {
-    'step_start': {'id', 'messageID', 'sessionID', 'type'},
-    'step_finish': {'id', 'messageID', 'sessionID', 'type', 'reason', 'cost', 'tokens'},
-    'text': {'id', 'messageID', 'sessionID', 'type', 'text', 'time'},
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+_PART_SCHEMA = {
+    'step_start': ('step-start', {'id': str, 'messageID': str, 'sessionID': str, 'type': str}),
+    'step_finish': ('step-finish', {'id': str, 'messageID': str, 'sessionID': str, 'type': str,
+                                    'reason': str, 'cost': _is_number, 'tokens': dict}),
+    'text': ('text', {'id': str, 'messageID': str, 'sessionID': str, 'type': str,
+                      'text': str, 'time': dict}),
 }
+_EVENT_SCHEMA = {'type': str, 'part': dict, 'sessionID': str, 'timestamp': _is_number}
+
+
+def _fields_match(mapping: dict, schema: dict) -> bool:
+    """Require exactly the observed members, each with its observed JSON type."""
+    if set(mapping) != set(schema):
+        return False
+    for key, kind in schema.items():
+        value = mapping[key]
+        if kind is str or kind is dict:
+            if not isinstance(value, kind):
+                return False
+        elif not kind(value):
+            return False
+    return True
 
 
 def inference_event_observed(output: str) -> bool:
     """Accept the observed OpenCode JSONL shape for the requested one-word reply.
 
-    The accepted stream is a few lifecycle events (``step_start``/``step_finish``)
-    around exactly one ``text`` event whose text is exactly the requested reply.
-    Any other event type (tool use, errors, reasoning), non-object lines, duplicate
-    members or a different reply is rejected. Captured output is private and must
-    never be reported.
+    The accepted stream is one to eight events: ``step_start`` and ``step_finish``
+    lifecycle events around exactly one ``text`` event whose text is exactly the
+    requested reply. Every event and part must have exactly the observed members
+    with the observed JSON types and the matching part type; anything else (tool
+    use, errors, reasoning, extra or missing members, duplicates, bad JSON) is
+    rejected. Captured output is private and must never be reported.
     """
     if not isinstance(output, str) or not output or len(output) > 65536:
         return False
@@ -380,15 +404,17 @@ def inference_event_observed(output: str) -> bool:
             event = json.loads(line, object_pairs_hook=object_without_duplicates)
         except (ValueError, RecursionError):
             return False
-        if not (isinstance(event, dict) and isinstance(event.get('part'), dict)
-                and set(event) <= _EVENT_KEYS and event.get('type') in _PART_KEYS
-                and set(event['part']) <= _PART_KEYS[event['type']]):
+        if not (isinstance(event, dict) and _fields_match(event, _EVENT_SCHEMA)
+                and event['type'] in _PART_SCHEMA):
             return False
-        if event['type'] != 'text':
-            continue
-        if not (event['part'].get('type') == 'text' and event['part'].get('text') == 'READY'):
+        part_type, part_schema = _PART_SCHEMA[event['type']]
+        part = event['part']
+        if not _fields_match(part, part_schema) or part['type'] != part_type:
             return False
-        replies += 1
+        if event['type'] == 'text':
+            if part['text'] != 'READY':
+                return False
+            replies += 1
     return replies == 1
 
 

@@ -318,14 +318,7 @@ def test_inference_is_advisory_to_required_msb_verdict():
                             'backend_resource_cleanup': 'PASS', 'inference': 'BLOCKED'}}) == 'PASS'
 
 
-def test_inference_event_parser_fails_closed():
-    from scripts.release_host import inference_event_observed
-    assert inference_event_observed('{"type":"text","part":{"type":"text","text":"READY"}}\n')
-    for output in ('', 'private output\n', '{"type":"step-start"}\n',
-                   '{"type":"text","part":{"type":"text","text":"READY"},"extra":true}\n',
-                   '{"type":"text","type":"text","part":{"type":"text","text":"READY"}}\n',
-                   '{"type":"text","part":{"type":"text","text":"READY","text":"READY"}}\n'):
-        assert not inference_event_observed(output)
+READY_EVENT = '{"type":"text","timestamp":2,"sessionID":"s","part":{"id":"q","messageID":"m","sessionID":"s","type":"text","text":"READY","time":{}}}'
 
 
 def test_inference_consent_blocks_noninteractive(monkeypatch):
@@ -394,7 +387,7 @@ def test_inference_uses_global_presence_and_private_candidate_state(monkeypatch,
             return subprocess.CompletedProcess(argv, 0, '', '')
         if 'exec' in argv:
             return subprocess.CompletedProcess(argv, 0,
-                '{"type":"text","part":{"type":"text","text":"READY"}}\n', '')
+                READY_EVENT + '\n', '')
         return subprocess.CompletedProcess(argv, 0, '', '')
 
     monkeypatch.setattr(release_host, 'run', fake_run)
@@ -424,16 +417,6 @@ def test_inference_removes_nonce_after_create_failure(monkeypatch, tmp_path):
     monkeypatch.setattr(release_host, 'run', fake_run)
     assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
     assert calls[-1][-2] == 'rm'
-
-
-def test_inference_parser_requires_the_exact_single_reply():
-    from scripts.release_host import inference_event_observed
-    ready = '{"type":"text","part":{"type":"text","text":"READY"}}'
-    assert inference_event_observed(ready + '\n')
-    for output in ('{"type":"text","part":{"type":"text","text":""}}\n',
-                   '{"type":"text","part":{"type":"text","text":"anything else"}}\n',
-                   ready + '\n' + ready + '\n'):
-        assert not inference_event_observed(output)
 
 
 def test_inference_environment_is_allowlisted(monkeypatch):
@@ -490,7 +473,7 @@ def test_inference_cleanup_failure_retries_and_blocks(monkeypatch, tmp_path, cap
             raise RuntimeError('synthetic cleanup failure')
         if 'exec' in argv:
             return subprocess.CompletedProcess(
-                argv, 0, '{"type":"text","part":{"type":"text","text":"READY"}}\n', '')
+                argv, 0, READY_EVENT + '\n', '')
         return subprocess.CompletedProcess(argv, 0, '', '')
     monkeypatch.setattr(release_host, 'run', fake_run)
     assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
@@ -1150,19 +1133,67 @@ def test_inference_shape_reports_structure_never_content():
     assert inference_shape('') == 'empty' and inference_shape(None) == 'unreadable'
 
 
+def _stream(**changes):
+    import copy
+    base = {
+        'start': {'type': 'step_start', 'timestamp': 1, 'sessionID': 's',
+                  'part': {'id': 'p', 'messageID': 'm', 'sessionID': 's', 'type': 'step-start'}},
+        'text': {'type': 'text', 'timestamp': 2, 'sessionID': 's',
+                 'part': {'id': 'q', 'messageID': 'm', 'sessionID': 's', 'type': 'text',
+                          'text': 'READY', 'time': {'start': 1}}},
+        'finish': {'type': 'step_finish', 'timestamp': 3, 'sessionID': 's',
+                   'part': {'id': 'r', 'messageID': 'm', 'sessionID': 's', 'type': 'step-finish',
+                            'reason': 'stop', 'cost': 0, 'tokens': {'input': 1}}},
+    }
+    base = copy.deepcopy(base)
+    for path, value in changes.items():
+        event, *keys = path.split('.')
+        target = base[event]
+        for key in keys[:-1]:
+            target = target[key]
+        if value is _DELETE:
+            del target[keys[-1]]
+        else:
+            target[keys[-1]] = value
+    return base
+
+
+_DELETE = object()
+
+
+def _lines(base, order=('start', 'text', 'finish')):
+    return '\n'.join(json.dumps(base[name]) for name in order) + '\n'
+
+
 def test_inference_parser_accepts_observed_opencode_event_stream():
     from scripts.release_host import inference_event_observed
-    start = '{"type":"step_start","timestamp":1,"sessionID":"s","part":{"id":"p","type":"step-start"}}'
-    ready = '{"type":"text","timestamp":2,"sessionID":"s","part":{"id":"q","type":"text","text":"READY","time":{}}}'
-    finish = '{"type":"step_finish","timestamp":3,"sessionID":"s","part":{"id":"r","type":"step-finish","cost":0}}'
-    assert inference_event_observed('\n'.join([start, ready, finish]) + '\n')
-    assert inference_event_observed(ready + '\n')
-    tool = '{"type":"tool_use","part":{"type":"tool"}}'
-    other = '{"type":"text","part":{"type":"text","text":"READY and more"}}'
-    extra_top = '{"type":"text","extra":1,"part":{"type":"text","text":"READY"}}'
-    extra_part = '{"type":"text","part":{"type":"text","text":"READY","extra":1}}'
-    for bad in (extra_top, extra_part, '\n'.join([start, finish]), '\n'.join([start, ready, ready, finish]),
-                '\n'.join([start, tool, ready]), '\n'.join([start, other, finish]),
-                '\n'.join([start, '[]', ready]), '\n'.join([start, 'not json', ready]),
-                '\n'.join([start] * 9 + [ready])):
-        assert not inference_event_observed(bad)
+    assert inference_event_observed(_lines(_stream()))
+    assert inference_event_observed(_lines(_stream(), ('text',)))
+
+
+@pytest.mark.parametrize('changes', [
+    {'text.part.text': ''}, {'text.part.text': 'READY and more'},
+    {'text.sessionID': False}, {'text.timestamp': []}, {'text.timestamp': True},
+    {'text.part.time': 'x'}, {'finish.part.tokens': []}, {'finish.part.cost': 'free'},
+    {'start.part': {}}, {'start.part.type': 'step-finish'}, {'finish.part.type': 'text'},
+    {'text.part.type': 'tool'}, {'start.part.id': _DELETE}, {'text.part.text': _DELETE},
+    {'text.extra': 1}, {'text.part.extra': 1}, {'finish.part.reason': 5},
+    {'start.type': 'tool_use'}, {'text.type': 'error'},
+])
+def test_inference_parser_rejects_forged_or_malformed_events(changes):
+    from scripts.release_host import inference_event_observed
+    assert not inference_event_observed(_lines(_stream(**changes)))
+
+
+def test_inference_parser_rejects_structure_and_count_violations():
+    from scripts.release_host import inference_event_observed
+    base = _stream()
+    assert not inference_event_observed(_lines(base, ('start', 'finish')))
+    assert not inference_event_observed(_lines(base, ('start', 'text', 'text', 'finish')))
+    assert not inference_event_observed(_lines(base, ('start',) * 8 + ('text',)))
+    assert not inference_event_observed(_lines(base) + '[]\n')
+    assert not inference_event_observed(_lines(base) + 'not json\n')
+    assert not inference_event_observed('')
+    duplicate = ('{"type":"text","type":"text","timestamp":2,"sessionID":"s","part":'
+                 '{"id":"q","messageID":"m","sessionID":"s","type":"text","text":"READY","time":{}}}')
+    assert not inference_event_observed(duplicate)
