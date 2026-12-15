@@ -99,6 +99,7 @@ NOT_INPUTS = {
     ".github/dependabot.yml", ".github/pull_request_template.md", ".github/release.yml",
     ".github/workflows/markdown-quality.yml", ".github/workflows/pr-lint.yml",
     ".github/workflows/simple-python-release.yml",  # Dispatch-only registration; Windows jobs do not read it.
+    ".github/workflows/python-release.yml",  # Dispatch-only registration; Windows jobs do not read it.
     # the dispatch-only macOS uninstall acceptance workflow and the scripts only it runs
     ".github/workflows/macos-uninstall-acceptance.yml", "scripts/test-uninstall-macos",
     "scripts/uninstall-acceptance-helper.py", "scripts/uninstall-acceptance-lib.sh",

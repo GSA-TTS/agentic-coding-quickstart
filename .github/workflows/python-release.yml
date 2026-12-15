@@ -1,0 +1,21 @@
+name: Python release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Python release version (reserved for implementation)
+        required: true
+        type: string
+      source_sha:
+        description: Full source SHA (reserved for implementation)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  registered:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Confirm dispatch registration only
+        run: |
+          echo 'Workflow registered. This seed does not build, test or publish.' >> "$GITHUB_STEP_SUMMARY"
