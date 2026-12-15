@@ -225,6 +225,19 @@ fresh_status() {
   fi
 }
 
+# fresh_status_settled: like fresh_status, but a transport error (ERR:...) is retried
+# a few times, because the first new connection after a cold start can be slow. An
+# HTTP status (any code) is a real answer and is returned at once.
+fresh_status_settled() {
+  local tries="${1:-4}" out="" i=0
+  while [ "$i" -lt "$tries" ]; do
+    out=$(fresh_status)
+    case "$out" in [0-9][0-9][0-9]) printf '%s' "$out"; return 0 ;; esac
+    i=$((i + 1)); sleep 5
+  done
+  printf '%s' "$out"
+}
+
 # curl_diag: informational cross-check only (never used for verdicts).
 curl_diag() {
   gx sh -c 'command -v curl >/dev/null 2>&1 || { echo "curl: not installed in guest"; exit 0; }
@@ -455,14 +468,25 @@ if [ -z "$SKIP_RESTART" ]; then
     start_all_clients
     wait_first_status "$GLOG" >/dev/null 2>&1
     r_persist=$(last_field 2 "$(guest_log "$GLOG")")
-    r_fresh=$(fresh_status)
+    r_fresh=$(fresh_status_settled)
     note "after restart: long-lived=${r_persist:-none} fresh=${r_fresh:-none}"
     if [ -n "$BUN_CMD" ]; then
       wait_first_status "$GLOG_BUN" >/dev/null 2>&1
       note "after restart: bun long-lived=$(last_field 2 "$(guest_log "$GLOG_BUN")")"
     fi
-    [ "$r_fresh" = "200" ] && ok "fresh connection authenticates after restart (the stored key is valid)" \
-      || bad "fresh connection still not authenticated after restart (fresh=${r_fresh:-none})" "your stored global key may be invalid or expired"
+    case "$r_fresh" in
+      200) ok "fresh connection authenticates after restart (the stored key is valid)" ;;
+      401|403) bad "fresh connection is rejected after restart (HTTP $r_fresh)" "your stored global key may be invalid or expired" ;;
+      *)
+        # A transport error says nothing about the key. If the long-lived client
+        # (restarted with the sandbox) authenticated, the key is fine and this is
+        # only the one-shot probe failing to connect.
+        if [ "$r_persist" = "200" ]; then
+          note "fresh check gave '${r_fresh:-none}' (no HTTP answer) but the restarted long-lived client got 200: the key is valid; this is the one-shot probe failing to connect, not an authentication problem"
+        else
+          bad "no HTTP answer after restart (fresh=${r_fresh:-none}, long-lived=${r_persist:-none})" "inconclusive: this is a connection problem, not evidence about the key; see $LOG.guesterr"
+        fi ;;
+    esac
   else
     bad "stop/start failed; skipping the re-check"
   fi
