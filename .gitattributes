@@ -24,6 +24,7 @@ scripts/install-provider-input-wheelhouse text eol=lf
 scripts/probe-macos-keychain-stdin text eol=lf
 scripts/probe-msb-posthoc-ports text eol=lf
 scripts/probe-msb-rotate-live text eol=lf
+scripts/probe-sbx-rotate-live text eol=lf
 scripts/qualify-msb-ro-mount text eol=lf
 scripts/rotate-apikey text eol=lf
 scripts/run-shellcheck text eol=lf

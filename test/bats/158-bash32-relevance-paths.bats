@@ -212,6 +212,7 @@ scripts/diagnose-tls-intercept
 scripts/probe-macos-keychain-stdin
 scripts/probe-msb-posthoc-ports
 scripts/probe-msb-rotate-live
+scripts/probe-sbx-rotate-live
 scripts/probe-msb-startup
 scripts/test-probe-msb-startup.py
 scripts/verify-git-https-secret-msb

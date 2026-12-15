@@ -105,9 +105,17 @@ A rotation can end running agent sessions, but only after an explicit yes, the
 default-yes ENTER at a terminal, or `--restart`. Scripts see no change in
 behavior and gain a field in the JSON.
 
-Other credentials bound the same way (a GitHub token) very likely have the same
-property on rotation; this ADR does not change them. Whether sbx has an analogous
-problem is untested. Neither is decided here; follow-up issues track them.
+sbx is not affected. `scripts/probe-sbx-rotate-live` rotated a custom secret
+(`sbx secret set-custom --placeholder --value-stdin`, sbx 0.56.0) while a
+keep-alive client held a connection open. The same TCP connection, identified by
+its local port, answered HTTP 401 before the rotation and HTTP 200 on its next
+request after it, with no restart. sbx's proxy replaces the placeholder on each
+request, where msb replaces it once per connection, so the restart this ADR
+offers is msb-only and sbx needs no equivalent.
+
+Other credentials bound the same way on msb (a GitHub token) very likely have the
+same property on rotation; this ADR does not change them, and that case is not
+measured.
 
 ## Links
 
@@ -121,6 +129,7 @@ problem is untested. Neither is decided here; follow-up issues track them.
 ## Verification
 
 `scripts/probe-msb-rotate-live` is the live check (needs a host that can run
-msb). Offline: `test/bats/77-usai-rotate.bats`,
+msb), and `scripts/probe-sbx-rotate-live` is its sbx counterpart (needs sbx 0.51
+or newer). Offline: `test/bats/77-usai-rotate.bats`,
 `py-acq/tests/test_rotation.py`, `py-acq/tests/test_start_restart.py`, and the
 vector `cli/usai-rotate-ok`.
