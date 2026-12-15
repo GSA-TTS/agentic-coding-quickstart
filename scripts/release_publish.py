@@ -76,8 +76,13 @@ def undraft(command: list[str], tag: str) -> dict:
     try:
         subprocess.run([*command, 'edit', tag, '--repo', REPOSITORY, '--draft=false',
                         '--prerelease', '--latest=false'], check=True, timeout=120)
-        return json.loads(subprocess.check_output([*command, 'view', tag, '--repo', REPOSITORY,
+        release = json.loads(subprocess.check_output([*command, 'view', tag, '--repo', REPOSITORY,
             '--json', 'isDraft,isPrerelease,url,targetCommitish'], text=True, timeout=60))
+        if not (isinstance(release, dict) and isinstance(release.get('isDraft'), bool)
+                and isinstance(release.get('isPrerelease'), bool)
+                and isinstance(release.get('url'), str)):
+            raise ValueError('unexpected release view schema')
+        return release
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         raise ValueError('verified release may already be public although confirmation failed '
                          f'({type(exc).__name__}); inspect {tag} remotely before any retry') from None

@@ -205,7 +205,8 @@ def test_downloaded_bundle_failure_keeps_release_draft(tmp_path, monkeypatch):
     assert not any(call[1:3] == ['release', 'edit'] for call in calls)
 
 
-@pytest.mark.parametrize('failure', ['edit', 'view-error', 'view-garbage', 'still-draft'])
+@pytest.mark.parametrize('failure', ['edit', 'view-error', 'view-garbage', 'view-empty-object',
+                                     'view-array', 'view-wrong-types', 'still-draft'])
 def test_undraft_failures_say_release_may_be_public(monkeypatch, failure):
     monkeypatch.setattr(publisher, 'REPOSITORY', 'owner/repo')
 
@@ -219,6 +220,12 @@ def test_undraft_failures_say_release_may_be_public(monkeypatch, failure):
             raise subprocess.CalledProcessError(1, argv)
         if failure == 'view-garbage':
             return 'not json'
+        if failure == 'view-empty-object':
+            return '{}'
+        if failure == 'view-array':
+            return '[]'
+        if failure == 'view-wrong-types':
+            return json.dumps({'isDraft': 'no', 'isPrerelease': 1, 'url': None})
         return json.dumps({'isDraft': True, 'isPrerelease': True, 'url': 'u', 'targetCommitish': 'x'})
     monkeypatch.setattr(publisher.subprocess, 'run', run)
     monkeypatch.setattr(publisher.subprocess, 'check_output', view)
