@@ -1275,3 +1275,22 @@ def test_restart_hints_quote_names_and_never_restart_an_option_shaped_name(
     assert doc["data"]["restart_failed"] == ["-dash"] and doc["data"]["restarted"] == []
     assert restarted == []  # never handed to the restart as an argument
     assert "not restarting '-dash' automatically" in err
+
+
+def test_a_partial_rotation_names_the_sandboxes_that_took_the_key_but_never_prompts_or_restarts(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    """As in Bash: until every sandbox has the key, nothing is offered, and even --restart restarts nothing."""
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    monkeypatch.setenv("ACQ_MSB_STUB_FAIL_ADD", "b")
+    prompts = _interactive(monkeypatch, True)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    doc = json.loads(out)
+    assert doc["error"]["restart_needed"] == ["a"]
+    assert "restarted" not in doc["error"]
+    assert prompts == [] and restarted == []
+    assert secretstore.resolve("usai") == NEW
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)

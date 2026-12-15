@@ -80,7 +80,8 @@ restart them.
   offered one. A sandbox with its own key, or a stopped one, is not. If msb
   cannot say what is running, every re-fed sandbox is named rather than none.
 - A rotation that re-fed only some sandboxes still names those that took the key
-  (they hold open sessions on the old one), without prompting or restarting.
+  (they hold open sessions on the old one), without prompting or restarting,
+  even with `--restart`: nothing is restarted until the rotation is complete.
 - The prompt and `--restart` apply only when msb is the backend the user named.
   A rotation run on sbx also re-feeds msb sandboxes; it names them and prints
   the `acq --backend msb restart NAME` command but never prompts or restarts on

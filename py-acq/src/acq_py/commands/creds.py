@@ -991,6 +991,11 @@ def _report_with_restart(results: list[dict], restart: bool, emit_json: bool, pr
     """Report the rotation and run (or offer) the restart; the rotation's own
     report is always printed, even when the restart phase raises or is interrupted."""
     targets = _restart_targets(results)
+    if any(r.get("not_refed") for r in results):
+        # A partial rotation only names the sandboxes that took the key (as Bash
+        # does): they hold open sessions on the old one, but nothing is asked or
+        # restarted until the rotation is complete.
+        prompt, restart = False, False
     fields: dict = {}
     restarted_ok = True
     rc = errors.EXIT_FAILURE
