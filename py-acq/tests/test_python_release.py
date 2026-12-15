@@ -275,6 +275,8 @@ def test_manifest_extra_fields_cannot_enter_report(tmp_path, monkeypatch):
 
 def test_submission_does_not_reread_mutable_report(tmp_path, monkeypatch):
     from scripts.release_host import submit
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda prompt: 'y')
     path = tmp_path / 'report.json'
     path.write_text('secret modified contents')
     observed = []
@@ -285,6 +287,97 @@ def test_submission_does_not_reread_mutable_report(tmp_path, monkeypatch):
     submit('742', path, report)
     assert 'secret modified contents' not in observed[0][-1]
     assert 'BLOCKED' in observed[0][-1]
+
+
+def test_submit_requires_interactive_consent(tmp_path, monkeypatch):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    with pytest.raises(ValueError, match='submission requires interactive consent; non-interactive'):
+        release_host.submit('742', tmp_path / 'report.json', {})
+
+
+def test_host_issue_requires_consent_before_host_tests(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    calls = []
+    monkeypatch.setattr(release_host, 'native_platform', lambda: 'linux-x86_64')
+    monkeypatch.setattr(release_host, 'retrieve', lambda *args: calls.append('retrieve'))
+    monkeypatch.setattr(release_host, 'install', lambda *args: calls.append('install'))
+    monkeypatch.setattr(release_host, 'run', lambda *args, **kwargs: calls.append('run'))
+    args = SimpleNamespace(issue='742', dist=None, output=tmp_path / 'new' / 'report.json')
+    with pytest.raises(ValueError, match='submission requires interactive consent; non-interactive'):
+        release_host.host(args)
+    assert calls == []
+    assert not args.output.parent.exists()
+
+
+@pytest.mark.parametrize('outcome,answer,posts', [
+    ('PASS', '', True), ('BLOCKED', '', False), ('FAIL', '', False),
+    ('BLOCKED', 'y', True), ('FAIL', ' YES ', True), ('PASS', 'n', False),
+    ('PASS', 'NO', False), ('PASS', 'maybe', False), ('BLOCKED', 'maybe', False)])
+def test_submission_consent_defaults_and_answers(tmp_path, monkeypatch, capsys, outcome, answer, posts):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    prompts = []
+    monkeypatch.setattr('builtins.input', lambda prompt: prompts.append(prompt) or answer)
+    monkeypatch.setattr(release_host, 'executable', lambda name: name)
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kw:
+                        calls.append((argv, kw)) or subprocess.CompletedProcess(argv, 0, stdout=''))
+    report = {'outcome': outcome, 'platform': 'linux-x86_64', 'candidate': {'run_id': '123'}}
+    assert release_host.submit('742', tmp_path / 'report.json', report) is None
+    assert bool(calls) is posts
+    assert prompts == ['Post this report to issue 742? [Y/n] ']
+    output = capsys.readouterr().out
+    assert release_host.REPOSITORY in output and 'issue: 742' in output
+    assert f'outcome: {outcome}' in output and 'platform: linux-x86_64' in output
+    assert 'run id: 123' in output
+    assert f"default: {'Yes' if outcome == 'PASS' else 'No'}" in output
+    if posts:
+        assert calls[0][1]['capture_output'] is True and calls[0][1]['text'] is True
+    else:
+        assert 'Report kept locally' in output
+        assert 'rerunning with --issue alone cannot resubmit it' in output
+        assert 'Do not rerun host tests' in output
+
+
+@pytest.mark.parametrize('stdout,valid', [
+    ('https://github.com/GSA-TTS/agentic-coding-quickstart/issues/742#issuecomment-123\n', True),
+    ('', False), (None, False), ('odd output', False),
+    ('https://github.com/other/repository/issues/742#issuecomment-123', False),
+    ('https://github.com/GSA-TTS/agentic-coding-quickstart.evil/issues/742#issuecomment-123', False),
+    ('http://github.com/GSA-TTS/agentic-coding-quickstart/issues/742#issuecomment-123', False)])
+def test_submission_comment_link(tmp_path, monkeypatch, capsys, stdout, valid):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda prompt: '')
+    monkeypatch.setattr(release_host, 'executable', lambda name: name)
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kw:
+                        subprocess.CompletedProcess(argv, 0, stdout=stdout))
+    report = {'outcome': 'PASS', 'platform': 'linux-x86_64', 'candidate': {'run_id': '123'}}
+    release_host.submit('742', tmp_path / 'report.json', report)
+    output = capsys.readouterr().out
+    if valid:
+        assert f'Add this comment link to the approval comment: {stdout.strip()}' in output
+    else:
+        assert 'Link the posted issue comment manually in the approval comment.' in output
+        assert 'Add this comment link' not in output
+
+
+def test_submission_failure_retains_report(tmp_path, monkeypatch):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda prompt: '')
+    monkeypatch.setattr(release_host, 'executable', lambda name: name)
+    monkeypatch.setattr(subprocess, 'run', lambda argv, **kw: subprocess.CompletedProcess(argv, 1))
+    path = tmp_path / 'report.json'
+    path.write_text('retained report')
+    report = {'outcome': 'PASS', 'platform': 'linux-x86_64', 'candidate': {'run_id': '123'}}
+    with pytest.raises(ValueError, match='report retained locally; comment submission failed, do not rerun host tests'):
+        release_host.submit('742', path, report)
+    assert path.read_text() == 'retained report'
 
 
 def test_failure_precedes_blocked():

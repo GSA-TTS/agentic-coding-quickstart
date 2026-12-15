@@ -77,9 +77,15 @@ be downloaded with the host command; they are not release qualification.
 
 4. Review the report and its limitations. Optionally add `--issue 742` to the
    command to submit only the safe report to the existing publication tracking
-   issue. No raw subprocess output or credentials are submitted. Submission
-   failure preserves the report; do not repeat successful host tests just to
-   resubmit it. Issue comments are review evidence, not machine authorization.
+   issue. Submission requires an interactive consent prompt after a short summary;
+   Enter posts a PASS report, but defaults to No for FAIL or BLOCKED. Explicit `y`
+   or `yes` posts; other nonempty answers decline. No raw subprocess output or
+   credentials are submitted. After posting, the command prints the comment link;
+   the administrator should paste it into the environment approval comment (link
+   manually if no URL was captured). Declining or submission failure preserves the
+   report for manual posting; `--issue` alone cannot resubmit it without repeating
+   host tests. Do not repeat successful host tests just to resubmit it.
+   Issue comments are review evidence, not machine authorization.
 5. In **Review deployments**, approve `python-release-approval` only when all
    required host checks passed for the candidate. Link reports and explain the
    platform selection in the optional approval comment. The approval attests to

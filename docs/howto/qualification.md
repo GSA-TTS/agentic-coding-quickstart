@@ -577,15 +577,15 @@ For each review:
 3. For `blocked`, arrange a real host run and submit transcript and ledger evidence. For
    `waived`, review reason and expiry, then remove, replace, or renew it through review.
 4. Maintainers request quarterly live requalification without releases; this is policy,
-   not an assignment or capacity claim. Every Python candidate still needs strict exact-
-   revision evaluation before tag or Release.
+   not an assignment or capacity claim. Python pipeline candidates follow the
+   ADR-0081 publication gates described below.
 
 This is **advisory candidate-owned evaluation**, not an independent trust boundary:
 a candidate can weaken its evaluator, matrix or ledger and obtain a green run.
 The retained rule-isolation test demonstrates that case. A reusable invocation
 checks out the caller's `github.sha`, not the reusable workflow's `@ref`.
-Publication policy and required provenance are defined by
-[ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md);
+For the Python release pipeline, publication policy is defined by
+[ADR-0081](../adr/0081-github-release-pipeline.md), superseding ADR-0062's gate dependency;
 the current qualification workflow neither authenticates live execution nor activates the ADR-0081 pipeline.
 
 When a backend is upgraded, change `accepted_backend_versions` in the same PR:
@@ -606,9 +606,13 @@ See [release gate setup](release-gate-setup.md).
 
 Do **not** require the Tier-3 job as a `main` PR status check: it does not run
 on PRs. An administrator must remove any existing requirement before merging
-this workflow change. The ADR-0081 pipeline must make a green invocation a dependency of
-tagging/publication; manual dispatch reports
-readiness but cannot itself authorize publication. The independent Bash route
+this workflow change. ADR-0081 supersedes the requirement for the Python release
+pipeline to invoke this gate and require green before tagging/publication. The
+replacement gates are Stage A's build-once candidate, Stage B's automated native
+acceptance plus external VMM host checks, and Stage C's approval on the protected
+environment. `tier3-release-gate.yml` remains available by manual dispatch and is
+not a dependency of publication; its reports cannot authorize publication.
+The independent Bash route
 remains unchanged. See
 [`release-gate-setup.md`](release-gate-setup.md).
 

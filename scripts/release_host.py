@@ -836,6 +836,8 @@ def host(args) -> int:
         raise ValueError('offline execution requires independently trusted --manifest-sha256 from Stage A')
     if args.issue and not re.fullmatch(r'[1-9][0-9]*', args.issue):
         raise ValueError('submission requires an existing numeric issue')
+    if args.issue:
+        submission_interactive()
     if args.inference and args.backend and args.backend != ['msb']:
         raise ValueError('inference is available only for the required MSB-only host run')
     args.output.parent.mkdir(parents=True, exist_ok=True)
@@ -921,17 +923,43 @@ def host(args) -> int:
     return {'PASS': 0, 'FAIL': 1, 'BLOCKED': 2}[verdict]
 
 
+def submission_interactive() -> None:
+    if not sys.stdin.isatty():
+        raise ValueError('submission requires interactive consent; non-interactive execution is blocked')
+
+
+def submission_consent(issue: str, report: dict) -> bool:
+    submission_interactive()
+    default = report['outcome'] == 'PASS'
+    print(f"Repository: {REPOSITORY}; issue: {issue}; outcome: {report['outcome']}; "
+          f"platform: {report['platform']}; run id: {report['candidate']['run_id']}; "
+          f"default: {'Yes' if default else 'No'}")
+    answer = input(f'Post this report to issue {issue}? [Y/n] ').strip().lower()
+    return default if not answer else answer in {'y', 'yes'}
+
+
 def submit(issue: str, path: Path, report: dict) -> None:
     if not re.fullmatch(r'[1-9][0-9]*', issue):
         raise ValueError('submission requires an existing numeric issue in the official repository')
+    if not submission_consent(issue, report):
+        print(f'Report kept locally at {path}; submission declined. Post the retained report manually '
+              'after fixing the problem; rerunning with --issue alone cannot resubmit it. '
+              'Do not rerun host tests just to post the report.')
+        return
     body = (f"External host acceptance: **{report['outcome']}**, {report['platform']}\n\n"
             f"Run: https://github.com/{REPOSITORY}/actions/runs/{report['candidate']['run_id']}\n\n"
             '<details><summary>Candidate-bound host report (not publication approval)</summary>\n\n'
             f'```json\n{json.dumps(report, indent=2, sort_keys=True)}\n```\n</details>\n')
     result = subprocess.run([executable('gh'), 'issue', 'comment', issue, '--repo', REPOSITORY,
-                             '--body', body], check=False, timeout=60)
+                             '--body', body], check=False, timeout=60, capture_output=True, text=True)
     if result.returncode:
         raise ValueError('report retained locally; comment submission failed, do not rerun host tests')
+    url = result.stdout.strip() if isinstance(result.stdout, str) else ''
+    if re.fullmatch(r'https://github\.com/' + re.escape(REPOSITORY)
+                    + r'/issues/[1-9][0-9]*#issuecomment-[0-9]+', url):
+        print(f'Add this comment link to the approval comment: {url}')
+    else:
+        print('Link the posted issue comment manually in the approval comment.')
 
 
 def main() -> int:

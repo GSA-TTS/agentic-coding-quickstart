@@ -123,8 +123,10 @@ latest selection. Refuse existing tags/releases and asset replacement; a failed
 attempt may leave a tag or draft for explicit reconciliation. Preserve original
 files and logs, never silently overwrite or retry partial publication. The final
 result includes the Release URL, source, version, hashes and acceptance summary.
-Retain the compact acceptance report as a versioned Release asset beyond Actions
-retention, bound to the tested package hashes and the workflow run.
+Retain the candidate-bound host report posted by `release_host --issue N` as an
+issue comment, carrying the run id and manifest SHA-256. The approver links that
+comment in the environment approval comment. Reports are review evidence, not
+machine authorization; issue comments outlast Actions artifact retention.
 
 ### Automated and external host acceptance
 
