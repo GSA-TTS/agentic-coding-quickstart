@@ -94,6 +94,29 @@ nonzero outcomes with an actionable explanation, never a silent or optimistic
 pass. A monitoring failure does not imply the remote run stopped; report its URL
 and require inspection before retrying.
 
+### Scripted environment approval
+
+An optional maintainer-host approval tool, `scripts/release_approve.py`, reduces
+manual evidence assembly without replacing human publication authority. It trusts
+only schema-1 external-host reports from repository writers (write, maintain or
+admin), bound to the selected run and verified candidate manifest SHA-256. The
+newest qualifying issue comment for each advertised platform supplies the review
+table; other comments are ignored with reasons. Reports remain human observations,
+not independent proof of execution.
+
+The tool requires an interactive reviewer eligible for the pending environment,
+and exact typed confirmation naming the verified candidate version. Refusal is
+the default for MISSING or BLOCKED platforms: proceeding requires a bounded,
+one-line typed reason, recorded with each unverified platform's status in the
+approval comment after neutralizing Markdown, mentions and HTML. A FAIL is never
+overridable and does not offer a reason prompt. There is no automatic approval.
+Its generated approval comment links reports and records candidate identity and
+the human's attestation, not raw report bodies. This makes deliberate unverified
+platform selection explicit without treating a failed check as a selection choice.
+The workflow's protected environment remains the publication gate, and the
+existing GitHub UI approval route remains valid. Workflow policy, installer
+defaults and the Stage C job are unchanged.
+
 ### Build once, accept the packages, then publish
 
 The workflow validates source and version, refuses existing version identities,

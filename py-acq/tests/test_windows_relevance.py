@@ -77,6 +77,7 @@ REQUIRED = {
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
     "scripts/check-sdk-preparation-mutations",  # Developer-only POSIX mutation runner.
+    "scripts/release_approve.py",  # Interactive maintainer tool; its stub tests are Linux-neutral.
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",
