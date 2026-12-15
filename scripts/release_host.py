@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import platform
 import re
@@ -347,7 +348,8 @@ def inference_shape(output: str) -> str:
 
 
 def _is_number(value) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and (not isinstance(value, float) or math.isfinite(value)))
 
 
 _PART_SCHEMA = {
@@ -398,10 +400,14 @@ def inference_event_observed(output: str) -> bool:
             value[key] = item
         return value
 
+    def reject_constant(name):
+        raise ValueError('non-standard JSON constant')
+
     replies = 0
     for line in lines:
         try:
-            event = json.loads(line, object_pairs_hook=object_without_duplicates)
+            event = json.loads(line, object_pairs_hook=object_without_duplicates,
+                               parse_constant=reject_constant)
         except (ValueError, RecursionError):
             return False
         if not (isinstance(event, dict) and _fields_match(event, _EVENT_SCHEMA)

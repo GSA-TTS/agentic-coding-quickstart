@@ -1185,6 +1185,15 @@ def test_inference_parser_rejects_forged_or_malformed_events(changes):
     assert not inference_event_observed(_lines(_stream(**changes)))
 
 
+@pytest.mark.parametrize('constant', ['NaN', 'Infinity', '-Infinity'])
+@pytest.mark.parametrize('field', ['"timestamp": 2', '"cost": 0'])
+def test_inference_parser_rejects_nonstandard_json_constants(constant, field):
+    from scripts.release_host import inference_event_observed
+    text = _lines(_stream())
+    assert field in text
+    assert not inference_event_observed(text.replace(field, field.split(':')[0] + ': ' + constant))
+
+
 def test_inference_parser_rejects_structure_and_count_violations():
     from scripts.release_host import inference_event_observed
     base = _stream()
