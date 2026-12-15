@@ -995,3 +995,283 @@ def test_zero_rotation_timeout_does_not_fail_every_sbx_call(monkeypatch, tmp_pat
     assert rc == 0, (out, err)
     assert doc["data"]["backends"] == [_res("sbx", ["a"], glob="updated")]
     assert "ignoring ACQ_ROTATE_TIMEOUT='0'" in err
+
+
+# --- a rotated key does not reach a connection a process already holds ---------
+# msb swaps the value in for NEW connections only; an agent that is already open
+# keeps its pooled connection (and the old key) until the sandbox restarts. The
+# restart is a full `acq restart`, so a kit daemon is never left dead.
+
+
+class _Restarts(list):
+    """The sandboxes `_restart_one` was asked to restart; each succeeds unless in ``fail``."""
+
+    def __init__(self):
+        super().__init__()
+        self.fail: set[str] = set()
+
+
+@pytest.fixture
+def restarted(monkeypatch):
+    from acq_py.commands import creds
+
+    calls = _Restarts()
+
+    def fake(name):
+        calls.append(name)
+        return name not in calls.fail
+
+    monkeypatch.setattr(creds, "_restart_one", fake)
+    return calls
+
+
+def _interactive(monkeypatch, answer):
+    """A terminal whose restart prompt is answered ``answer`` (the default when None)."""
+    from acq_py.commands import configure
+
+    monkeypatch.setattr(configure, "interactive", lambda emit_json: not emit_json)
+    prompts: list[tuple[str, bool]] = []
+
+    def confirm(term, prompt, default):
+        prompts.append((prompt, default))
+        return default if answer is None else answer
+
+    monkeypatch.setattr(configure, "confirm", confirm)
+    monkeypatch.setattr(configure, "Terminal", lambda: None)
+    return prompts
+
+
+def test_rotation_without_a_terminal_restarts_nothing_and_reports_what_needs_it(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    rc, doc, out, err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0, (out, err)
+    assert doc["data"]["restart_needed"] == ["a", "b"]  # the stopped sandbox is not listed
+    assert "restarted" not in doc["data"]
+    assert restarted == []
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)
+
+
+def test_rotation_human_output_names_the_sandboxes_and_the_restart_commands(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a")
+    rc, _doc, out, err = _rotate(capsys, monkeypatch, "msb", json_out=False)
+    assert rc == 0, err
+    assert "live for new connections in: a" in err
+    assert "keep the previous key" in err
+    assert "acq restart a" in err
+    assert restarted == []
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)
+
+
+def test_rotation_at_a_terminal_defaults_to_restarting_each_refed_sandbox(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    prompts = _interactive(monkeypatch, None)
+    rc, _doc, out, err = _rotate(capsys, monkeypatch, "msb", json_out=False)
+    assert rc == 0, err
+    assert prompts == [("Restart 2 sandbox(es) now?", True)]  # [Y/n]: a bare ENTER restarts
+    assert restarted == ["a", "b"]
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)
+
+
+def test_rotation_at_a_terminal_declined_restarts_nothing(monkeypatch, tmp_path, capsys, msb_children, restarted):
+    _msb_running(monkeypatch, tmp_path, "a")
+    _interactive(monkeypatch, False)
+    rc, _doc, _out, err = _rotate(capsys, monkeypatch, "msb", json_out=False)
+    assert rc == 0, err
+    assert restarted == []
+    assert "acq restart a" in err
+
+
+def test_restart_flag_restarts_unasked_and_reports_it_in_json(monkeypatch, tmp_path, capsys, msb_children, restarted):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 0, (out, err)
+    doc = json.loads(out)
+    assert doc["data"]["restarted"] == ["a", "b"] and doc["data"]["restart_failed"] == []
+    assert "restart_needed" not in doc["data"]
+    assert restarted == ["a", "b"]
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)
+
+
+def test_a_failed_restart_exits_1_but_keeps_the_key_and_names_the_sandbox(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    restarted.fail.add("a")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    doc = json.loads(out)
+    assert doc["data"]["restarted"] == ["b"] and doc["data"]["restart_failed"] == ["a"]
+    assert "acq restart a" in err
+    assert secretstore.resolve("usai") == NEW  # stored, and the sandbox takes it on its next start
+    assert restarted == ["a", "b"]  # one failure does not stop the others
+
+
+def test_only_sandboxes_that_took_the_new_key_are_offered_a_restart(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    secretstore.store(secretstore.key_for("usai", "b"), "S3NTINEL-b-own")  # b keeps its own key
+    rc, doc, out, err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0, (out, err)
+    assert doc["data"]["restart_needed"] == ["a"]
+
+
+def test_a_refed_nothing_rotation_offers_no_restart(monkeypatch, tmp_path, capsys, restarted):
+    _base(monkeypatch, tmp_path, msb_on=True, sbx_on=False)
+    _msb_catalog(tmp_path, {"idle": "stopped"})
+    secretstore.store(secretstore.key_for("usai"), OLD)
+    rc, doc, _out, _err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0
+    assert not {"restart_needed", "restarted", "restart_failed"} & set(doc["data"])
+    assert restarted == []
+
+
+def test_restart_flag_is_refused_on_sbx_before_anything_is_stored(monkeypatch, tmp_path, capsys, sbx_calls):
+    _sbx_rows(monkeypatch, tmp_path, _row("global", "ph-1"))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "sbx", "usai-rotate-api-key", "--restart", "--json"])
+    out, _err = capsys.readouterr()
+    assert rc == 2
+    assert json.loads(out)["error"]["code"] == errors.USAGE
+    assert secretstore.resolve("usai") == OLD
+    assert sbx_calls == []
+
+
+def test_the_restart_is_the_full_start_verb_so_kit_startup_is_rerun(monkeypatch):
+    """`_restart_one` must be the `restart` verb (stop, start, kit heal), not a bare stop/start."""
+    from acq_py.commands import creds, lifecycle
+
+    seen: list[tuple] = []
+    monkeypatch.setattr(lifecycle, "_start_verb", lambda *a: seen.append(a) or errors.EXIT_SUCCESS)
+    assert creds._restart_one("box") is True
+    assert seen == [("restart", "box", False, "msb")]
+
+
+def test_a_restart_that_raises_is_reported_for_that_sandbox_and_never_loses_the_rotation(
+    monkeypatch, tmp_path, capsys, msb_children
+):
+    """An error escaping the restart of one sandbox (a bad recorded state file, a lock timeout) must not
+    drop the rotation's own report or skip the other sandboxes: the key is already stored and re-fed."""
+    from acq_py import state
+    from acq_py.commands import lifecycle
+
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    seen: list[str] = []
+
+    def boom(command, name, emit_json, backend):
+        seen.append(name)
+        if name == "a":
+            raise state.StateSchemaError("unreadable record")
+        return errors.EXIT_SUCCESS
+
+    monkeypatch.setattr(lifecycle, "_start_verb", boom)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    doc = json.loads(out)  # still exactly one JSON document, and it says the key was rotated
+    assert doc["data"]["rotated"] is True
+    assert doc["data"]["restarted"] == ["b"] and doc["data"]["restart_failed"] == ["a"]
+    assert seen == ["a", "b"]
+    assert "restart of 'a' failed" in err
+    assert secretstore.resolve("usai") == NEW
+    _assert_never_leaked(tmp_path, [argv for argv, _ in msb_children], out, err)
+
+
+def test_an_interrupted_restart_still_prints_the_rotation_document(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    from acq_py.commands import creds
+
+    _msb_running(monkeypatch, tmp_path, "a")
+
+    def interrupt(*_a, **_k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(creds, "_restart_one", interrupt)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, _err = capsys.readouterr()
+    assert rc == 130  # the interrupt still ends the command
+    doc = json.loads(out)  # but the committed rotation is reported, with what still needs a restart
+    assert doc["data"]["rotated"] is True and doc["data"]["restart_needed"] == ["a"]
+
+
+def test_a_rotation_run_on_sbx_names_the_msb_sandboxes_it_refed_but_never_prompts_or_restarts(
+    monkeypatch, tmp_path, capsys, msb_children, sbx_calls, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", sbx_on=True)
+    monkeypatch.setenv("ACQ_SBX_STUB_CUSTOM_SECRETS", json.dumps([_row("global", "ph-1")]))
+    prompts = _interactive(monkeypatch, True)  # even a terminal that would answer yes
+    rc, _doc, _out, err = _rotate(capsys, monkeypatch, "sbx", json_out=False)
+    assert rc == 0, err
+    assert prompts == []  # the user named sbx: nothing is offered on another backend
+    assert restarted == []
+    assert "acq restart a" in err
+
+
+def _after_the_refeed(monkeypatch, effect):
+    """Run ``effect()`` once the locked re-feed has finished, before the restart is decided."""
+    from acq_py.commands import creds
+
+    real = creds._rotate_locked
+
+    def wrapped(*args, **kwargs):
+        result = real(*args, **kwargs)
+        effect()
+        return result
+
+    monkeypatch.setattr(creds, "_rotate_locked", wrapped)
+
+
+def test_a_re_fed_sandbox_that_has_stopped_since_is_not_offered_a_restart(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    _after_the_refeed(monkeypatch, lambda: _msb_catalog(tmp_path, {"a": "running", "b": "stopped", "idle": "stopped"}))
+    rc, doc, _out, _err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0
+    assert doc["data"]["backends"][0]["refed"] == ["a", "b"]
+    assert doc["data"]["restart_needed"] == ["a"]
+
+
+def test_if_msb_cannot_list_what_is_running_every_re_fed_sandbox_is_still_named(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+    _after_the_refeed(monkeypatch, lambda: monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "list"))
+    rc, doc, _out, _err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0
+    assert doc["data"]["restart_needed"] == ["a", "b"]
+
+
+def test_restart_hints_quote_names_and_never_restart_an_option_shaped_name(
+    monkeypatch, tmp_path, capsys, msb_children, restarted
+):
+    from acq_py.commands import creds
+
+    assert creds._cmd_name("plain") == "plain"
+    assert creds._cmd_name("a b") == "'a b'"
+    assert creds._cmd_name("x;y") == "'x;y'"
+    assert creds._cmd_name("$(id)") == "'$(id)'"
+    assert creds._cmd_name("-dash") == "-dash" or creds._cmd_name("-dash").startswith("'")
+
+    _msb_running(monkeypatch, tmp_path, "-dash")
+    monkeypatch.setattr(sys, "stdin", io.StringIO(NEW + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 1
+    doc = json.loads(out)
+    assert doc["data"]["restart_failed"] == ["-dash"] and doc["data"]["restarted"] == []
+    assert restarted == []  # never handed to the restart as an argument
+    assert "not restarting '-dash' automatically" in err
