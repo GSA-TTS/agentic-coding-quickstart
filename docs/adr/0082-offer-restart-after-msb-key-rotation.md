@@ -59,7 +59,8 @@ check cannot see this: it opens a new connection.
    `--restart` to do it unasked: chosen.
 4. Restart without the kit heal (stop, then start). Rejected: it leaves a kit
    daemon dead until the next attach.
-5. Drop the connections without a restart. No such control exists in msb today.
+5. Drop the connections without a restart. No such control exists in msb today;
+   it is requested upstream (see Links).
 
 ## Decision Outcome
 
@@ -111,6 +112,9 @@ problem is untested. Neither is decided here; follow-up issues track them.
 ## Links
 
 - Report and discussion: GSA-TTS/agentic-coding-quickstart#827.
+- Upstream request to document the limit and to close open connections on a live
+  rotation: superradcompany/microsandbox#2367. If msb gains a way to do that,
+  the restart this ADR offers can become a narrower step.
 - Related: ADR-0012 (backend-neutral rotation), ADR-0017 (kit startup replay on
   restart), ADR-0043 (explicit msb secret-update recovery).
 
