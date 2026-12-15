@@ -169,6 +169,9 @@ def test_remote_catalog_read_failure_is_not_an_empty_source(monkeypatch, tmp_pat
     kits.set_source(TEAM_REPO, FULL_REF, ".")
 
     class UnreadableTree:
+        def resolve(self):
+            return self
+
         def iterdir(self):
             raise PermissionError("unreadable collection")
 
@@ -214,6 +217,26 @@ def test_remote_catalog_provider_empty_and_unavailable(monkeypatch, tmp_path, ca
     assert source["discovery_status"] == "unreachable"
     assert source["error"]["message"] == "source unavailable"
     assert source["kits"] == []
+
+
+def test_remote_catalog_rejects_symlink_roots_and_manifests(monkeypatch, tmp_path, capsys):
+    from acq_py import kit_fetch
+
+    _env(monkeypatch, tmp_path)
+    kits.set_source(TEAM_REPO, FULL_REF, ".")
+    root = tmp_path / "catalog"
+    outside = tmp_path / "outside"
+    root.mkdir()
+    outside.mkdir()
+    (outside / "spec.yaml").write_text("kind: mixin\n")
+    (root / "escape").symlink_to(outside, target_is_directory=True)
+    linked = root / "linked-manifest"
+    linked.mkdir()
+    (linked / "spec.yaml").symlink_to(outside / "spec.yaml")
+    monkeypatch.setattr(kit_fetch, "fetch", lambda ref, backend: root)
+    rc, doc = _invoke(capsys, "kit", "ls", "--json")
+    assert rc == 0
+    assert doc["data"]["remote_sources"][0]["kits"] == []
 
 
 def test_kit_source_add_full_ref_persists_and_lists(monkeypatch, tmp_path, capsys):

@@ -3934,16 +3934,12 @@ EOF
 }
 
 # acq_kit_source_set REPO --ref REF [--dir DIR] — persist (or replace) one source.
-acq_kit_source_set() {
-  _acq_source_registry_mutate _acq_kit_source_set_locked "$@"
-}
-
-_acq_kit_source_set_locked() {
+acq_kit_source_set() (
   # Mutations operate on durable registrations, not invocation discovery.
   local ACQ_KIT_SOURCES=''
   if _acq_source_is_local "${1:-}"; then
     [ "$#" -eq 1 ] || { echo 'acq: local source add accepts only PATH; --ref, --dir and --allow-unpinned are remote options.' >&2; return 1; }
-    _acq_local_source_change add "$1"; return $?
+    _acq_source_registry_mutate _acq_local_source_change add "$1"; return $?
   fi
   local repo_arg="${1:-}" ref="" dir="" arg repo summary allow=""
   if [ "$#" -ge 1 ]; then shift; fi
@@ -3960,7 +3956,7 @@ _acq_kit_source_set_locked() {
         dir="$2"; shift 2
         ;;
       *)
-        echo "acq: kit-source add: unexpected argument '$arg'" >&2
+        printf 'acq: kit-source add: unexpected argument %q\n' "$arg" >&2
         echo "     usage: acq kit-source add REPO --ref REF [--dir DIR]" >&2
         return 1
         ;;
@@ -3975,6 +3971,13 @@ _acq_kit_source_set_locked() {
   [ -n "$dir" ] || dir=$(_acq_source_default_dir "$repo")
   # Validate the entry before persisting it (same rules the reader enforces).
   _acq_kit_source_parse_entry "${repo}@${ref}|${dir}" "kit-source add" >/dev/null || return 1
+  # Resolve remote HEAD before locking. The short transaction re-reads the registry
+  # before publication, so discovery cannot hold Windows's expiring config lease.
+  _acq_source_registry_mutate _acq_kit_source_set_locked "$repo" "$ref" "$dir"
+)
+
+_acq_kit_source_set_locked() {
+  local repo="$1" ref="$2" dir="$3" summary
   # An entry registered under another letter case is the same repository:
   # replace it rather than add a second entry.
   local existing drop="$repo"
@@ -4090,6 +4093,7 @@ acq_kit_source_provider_kits() {
     [ -f "$manifest" ] || continue
     kit="${manifest%/provider-input.json}"
     kit="${kit##*/}"
+    _acq_local_kit_name_ok "$kit" || continue
     printf '%s\t%s\t%s\t%s\n' "$kit" "$repo" "$ref" "$dir"
   done
   return 0

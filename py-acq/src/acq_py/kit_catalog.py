@@ -19,12 +19,14 @@ def remote_sources() -> list[dict]:
         row = {**source, "discovery_status": "reachable", "kits": []}
         ref = f"git+https://{repo}.git#ref={source['ref']}&dir={source['directory']}"
         try:
-            root = kit_fetch.fetch(ref, "msb")
+            root = kit_fetch.fetch(ref, "msb").resolve()
             row["kits"] = [
                 {"id": f"source/{repo}/{path.name}", "name": path.name,
                  "provider": (path / "provider-input.json").is_file()}
                 for path in sorted(root.iterdir())
-                if _NAME.fullmatch(path.name) and path.is_dir() and (path / "spec.yaml").is_file()
+                if _NAME.fullmatch(path.name) and not path.is_symlink() and path.is_dir()
+                and not (path / "spec.yaml").is_symlink() and (path / "spec.yaml").is_file()
+                and path.resolve().is_relative_to(root)
             ]
         except kit_fetch.KitFetchError as exc:
             row.update(discovery_status="unreachable",

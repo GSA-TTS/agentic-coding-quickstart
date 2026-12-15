@@ -199,6 +199,10 @@ EOF
   case "$token" in source/*|provider/*) ;; *) return 1 ;; esac
   key="${token#*/}"
   _acq_kit_source_repo_ok "${key%/*}" && _acq_local_kit_name_ok "${key##*/}" || return 1
+  case "$ref" in
+    '~'*) _acq_source_ref_valid "$ref" || return 1 ;;
+    *) _acq_source_hex_ref "$ref" || return 1 ;;
+  esac
   _acq_source_hex_ref "$commit" || return 1
   commit=$(_acq_ascii_lower "$commit")
   case "$dir" in ''|/*|*..*|*[!A-Za-z0-9._/-]*) return 1 ;; esac

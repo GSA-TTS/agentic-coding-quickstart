@@ -411,13 +411,14 @@ Use repo@~HEAD or repo@~branch in ACQ_KIT_SOURCES to explicitly allow a floating
 source. Floating uses warn; selected commits persist until `acq kit update`.
 Both configure and create-time pickers discover extra kits from trusted sources.
 Trust is per repository: trusting host/owner/one does not trust host/owner/two.
-The shipped default is the pinned control plane: `rm` refuses it (in any letter
-case), and its owner prefix stays on the backend allowlist.
+Removing the shipped default's discovery registration does not remove its pinned
+control-plane trust or owner prefix from the backend allowlist.
 `rm` also revokes the backend's owner-wide allowlist entry (sbx) unless another
 trusted source still needs it, and FAILS (leaving the source registered, with a
 recovery command) if the backend allowlist cannot be updated.
 
-`ls` also discovers provider kits; unreachable sources are reported explicitly.
+`ls` also discovers provider kits; an empty result may mean unreachable sources or
+sources publishing no providers. `kit list` distinguishes unavailable sources.
 
 Pick the provider kit acq uses by default with `acq configure`, or set
 `provider_kit: <source>/<kit>` in config.yaml (default:

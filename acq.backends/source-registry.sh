@@ -53,7 +53,7 @@ _acq_source_registry_mutate() (
   trap 'rc=$?; _acq_config_lock_release; exit "$rc"' EXIT
   local _ACQ_SOURCE_REGISTRY_LOCKED=1
   "$@" || rc=$?
-  _acq_config_lock_release
+  _acq_config_lock_release || :
   trap - EXIT
   return "$rc"
 )

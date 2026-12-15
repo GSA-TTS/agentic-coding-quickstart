@@ -52,12 +52,7 @@ teardown() { acq_teardown_stubs; }
     mkdir -p "$STUBDIR/collection$i"
     (
       local writer_status=0
-      # Trace fixture-only operations to distinguish mutation return values from
-      # lock cleanup and inherited harness traps in CI-only failures.
-      PS4='+ source-writer: '
-      set -x
       acq_kit_source_set "$STUBDIR/collection$i" || writer_status=$?
-      set +x
       printf '%s\n' "$writer_status" > "$STUBDIR/writer$i.status"
       # Keep operation and shell-exit evidence distinct; inherited test traps
       # can affect the latter after the registry operation has returned.
@@ -83,13 +78,7 @@ teardown() { acq_teardown_stubs; }
     printf 'final registered collections:\n' >&3
     _acq_source_registry_locals >&3
   fi
-  if [ "$failed" -ne 0 ]; then
-    for i in 1 2 3 4 5 6 7 8; do
-      printf 'writer %s bounded return-path trace:\n' "$i"
-      tail -n 80 "$STUBDIR/writer$i.log"
-    done
-    return 1
-  fi
+  [ "$failed" -eq 0 ] || { tail -n 20 "$STUBDIR"/writer*.log; return 1; }
   for i in 1 2 3 4 5 6 7 8; do
     run _acq_source_registry_locals
     assert_success
@@ -229,17 +218,63 @@ teardown() { acq_teardown_stubs; }
   export ACQ_MIGRATION_LOCK_TIMEOUT=30
   mkdir -p "$STUBDIR/remove-me" "$STUBDIR/add-me"
   acq_kit_source_set "$STUBDIR/remove-me"
-  acq_kit_source_rm "$STUBDIR/remove-me" > "$STUBDIR/removal.log" 2>&1 &
+  (
+    local rc=0
+    acq_kit_source_rm "$STUBDIR/remove-me" || rc=$?
+    printf '%s\n' "$rc" > "$STUBDIR/removal.status"
+    trap -p EXIT ERR DEBUG > "$STUBDIR/removal.traps"
+    exit "$rc"
+  ) > "$STUBDIR/removal.log" 2>&1 &
   local removal=$!
-  acq_kit_source_set "$STUBDIR/add-me" > "$STUBDIR/addition.log" 2>&1 &
+  (
+    local rc=0
+    acq_kit_source_set "$STUBDIR/add-me" || rc=$?
+    printf '%s\n' "$rc" > "$STUBDIR/addition.status"
+    trap -p EXIT ERR DEBUG > "$STUBDIR/addition.traps"
+    exit "$rc"
+  ) > "$STUBDIR/addition.log" 2>&1 &
   local addition=$!
-  local failed=0
-  wait "$removal" || failed=1
-  wait "$addition" || failed=1
-  if [ "$failed" -ne 0 ]; then cat "$STUBDIR/removal.log" "$STUBDIR/addition.log"; return 1; fi
+  local removal_status=0 addition_status=0
+  wait "$removal" || removal_status=$?
+  wait "$addition" || addition_status=$?
+  if [ "$removal_status" -ne 0 ] || [ "$addition_status" -ne 0 ]; then
+    printf 'removal wait=%s addition wait=%s\n' "$removal_status" "$addition_status"
+    cat "$STUBDIR/removal.status" "$STUBDIR/addition.status" \
+      "$STUBDIR/removal.traps" "$STUBDIR/addition.traps" \
+      "$STUBDIR/removal.log" "$STUBDIR/addition.log"
+    _acq_source_registry_locals
+    return 1
+  fi
   run _acq_source_registry_locals
   assert_success
   assert_output "$STUBDIR/add-me"
+}
+
+@test "source feedback: remote HEAD resolution runs outside the config lock" {
+  _acq_source_registration_ref() {
+    [ -z "${_ACQ_SOURCE_REGISTRY_LOCKED:-}" ] || return 1
+    [ ! -d "$(_acq_config_file).lock" ] || return 1
+    printf '%s\n' 1111111111111111111111111111111111111111
+  }
+  run acq_kit_source_set github.com/acme/new
+  assert_success
+  run acq_kit_sources_entries
+  assert_success
+  assert_line 'github.com/acme/new|1111111111111111111111111111111111111111|.'
+}
+
+@test "source feedback: provider names reject terminal and record control bytes" {
+  local fixture_root="$STUBDIR/provider-source" name
+  mkdir -p "$fixture_root/good"
+  touch "$fixture_root/good/provider-input.json"
+  for name in $'provider\033]0;REMOTE_TITLE\007' $'tab\tname' $'line\nname'; do
+    mkdir -p "$fixture_root/$name"
+    touch "$fixture_root/$name/provider-input.json"
+  done
+  _kit_discovery_run() { printf '%s\n' "$fixture_root"; }
+  run acq_kit_source_provider_kits github.com/acme/kits 1111111111111111111111111111111111111111 .
+  assert_success
+  assert_output $'good\tgithub.com/acme/kits\t1111111111111111111111111111111111111111\t.'
 }
 
 @test "source feedback: configure and doctor diagnose obsolete local directories without deleting them" {
