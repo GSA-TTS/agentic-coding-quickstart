@@ -1206,3 +1206,39 @@ def test_inference_parser_rejects_structure_and_count_violations():
     duplicate = ('{"type":"text","type":"text","timestamp":2,"sessionID":"s","part":'
                  '{"id":"q","messageID":"m","sessionID":"s","type":"text","text":"READY","time":{}}}')
     assert not inference_event_observed(duplicate)
+
+
+@pytest.mark.parametrize('bad', ['[]', '{}', '[1]', '{"a":1}', '5', 'true', 'null'])
+def test_inference_shape_tolerates_non_string_types_at_both_levels(bad):
+    from scripts.release_host import inference_shape
+    top = '{"type":%s,"part":{"type":"text","text":"x"}}\n' % bad
+    inner = '{"type":"text","part":{"type":%s,"text":"x"}}\n' % bad
+    for output in (top, inner):
+        shape = inference_shape(output)
+        assert shape.startswith(('other', 'text'))
+        assert '"a"' not in shape and '{' not in shape.split('[')[0]
+
+
+@pytest.mark.parametrize('bad', ['[]', '{}', '{"a":1}'])
+def test_inference_malformed_types_return_blocked_and_still_clean_up(monkeypatch, tmp_path, capsys, bad):
+    from scripts import release_host
+    calls = []
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+    output = '{"type":%s,"part":{"type":%s}}\n' % (bad, bad)
+
+    def fake_run(argv, **kwargs):
+        calls.append(argv)
+        if 'exec' in argv:
+            return subprocess.CompletedProcess(argv, 0, output, '')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
+    assert calls[-1][-2] == 'rm'
+    assert 'observed event shape' in capsys.readouterr().out
+
+
+def test_safe_inference_shape_never_raises(monkeypatch):
+    from scripts import release_host
+    monkeypatch.setattr(release_host, 'inference_shape',
+                        lambda output: (_ for _ in ()).throw(TypeError('boom')))
+    assert release_host.safe_inference_shape('x') == 'unreadable'

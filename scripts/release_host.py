@@ -313,6 +313,14 @@ def _key_summary(mapping: dict) -> str:
     return ','.join(known + ([f'other{other}'] if other else []))
 
 
+def safe_inference_shape(output: str) -> str:
+    """Diagnostics must never abort the host report, whatever the output holds."""
+    try:
+        return inference_shape(output)
+    except Exception:
+        return 'unreadable'
+
+
 def inference_shape(output: str) -> str:
     """Describe only the event structure of captured output; never any content.
 
@@ -333,14 +341,15 @@ def inference_shape(output: str) -> str:
             parts.append('non-object')
             continue
         kind = event.get('type')
-        label = kind if kind in _EVENT_TYPES else 'other'
+        label = kind if isinstance(kind, str) and kind in _EVENT_TYPES else 'other'
         keys = _key_summary(event)
         body = event.get('part')
         inner = ''
         if isinstance(body, dict):
             inner = '/' + _key_summary(body)
-            if body.get('type') in _PART_TYPES:
-                label += ':' + body['type']
+            part_type = body.get('type')
+            if isinstance(part_type, str) and part_type in _PART_TYPES:
+                label += ':' + part_type
             if label.startswith('text') and body.get('text') == 'READY':
                 label += '=READY'
         parts.append(f'{label}[{keys}{inner}]')
@@ -520,7 +529,7 @@ def inference_check(command: list[str], workspace: Path, private: Path) -> str:
                 status = 'PASS'
             else:
                 print(f'msb: inference exit {result.returncode}; observed event shape: '
-                      f'{inference_shape(result.stdout)}', flush=True)
+                      f'{safe_inference_shape(result.stdout)}', flush=True)
     finally:
         # Also remove a partially-created nonce sandbox. Output remains captured
         # and unreported regardless of the cleanup result.
