@@ -343,16 +343,27 @@ def inference_shape(output: str) -> str:
     return ' '.join(parts) or 'empty'
 
 
-def inference_event_observed(output: str) -> bool:
-    """Accept only one text event whose text is exactly the requested reply.
+_EVENT_KEYS = {'type', 'part', 'sessionID', 'timestamp'}
+_PART_KEYS = {
+    'step_start': {'id', 'messageID', 'sessionID', 'type'},
+    'step_finish': {'id', 'messageID', 'sessionID', 'type', 'reason', 'cost', 'tokens'},
+    'text': {'id', 'messageID', 'sessionID', 'type', 'text', 'time'},
+}
 
-    This deliberately rejects raw text, JSON arrays, extra fields and unknown
-    event types.  Captured output is private and must never be reported.
+
+def inference_event_observed(output: str) -> bool:
+    """Accept the observed OpenCode JSONL shape for the requested one-word reply.
+
+    The accepted stream is a few lifecycle events (``step_start``/``step_finish``)
+    around exactly one ``text`` event whose text is exactly the requested reply.
+    Any other event type (tool use, errors, reasoning), non-object lines, duplicate
+    members or a different reply is rejected. Captured output is private and must
+    never be reported.
     """
     if not isinstance(output, str) or not output or len(output) > 65536:
         return False
-    events = output.splitlines()
-    if len(events) != 1:
+    lines = output.splitlines()
+    if not 1 <= len(lines) <= 8:
         return False
 
     def object_without_duplicates(pairs):
@@ -363,18 +374,22 @@ def inference_event_observed(output: str) -> bool:
             value[key] = item
         return value
 
-    for line in events:
+    replies = 0
+    for line in lines:
         try:
             event = json.loads(line, object_pairs_hook=object_without_duplicates)
         except (ValueError, RecursionError):
             return False
-        if not (isinstance(event, dict) and set(event) == {'type', 'part'}
-                and event['type'] == 'text' and isinstance(event['part'], dict)
-                and set(event['part']) == {'type', 'text'}
-                and event['part']['type'] == 'text'
-                and event['part']['text'] == 'READY'):
+        if not (isinstance(event, dict) and isinstance(event.get('part'), dict)
+                and set(event) <= _EVENT_KEYS and event.get('type') in _PART_KEYS
+                and set(event['part']) <= _PART_KEYS[event['type']]):
             return False
-    return True
+        if event['type'] != 'text':
+            continue
+        if not (event['part'].get('type') == 'text' and event['part'].get('text') == 'READY'):
+            return False
+        replies += 1
+    return replies == 1
 
 
 def inference_consent() -> None:

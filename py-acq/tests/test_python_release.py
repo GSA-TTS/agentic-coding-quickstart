@@ -1148,3 +1148,21 @@ def test_inference_shape_reports_structure_never_content():
     for forbidden in ('SECRET', 'CREDENTIAL', 'private model text', 'weird', 'bad key'):
         assert forbidden not in shape
     assert inference_shape('') == 'empty' and inference_shape(None) == 'unreadable'
+
+
+def test_inference_parser_accepts_observed_opencode_event_stream():
+    from scripts.release_host import inference_event_observed
+    start = '{"type":"step_start","timestamp":1,"sessionID":"s","part":{"id":"p","type":"step-start"}}'
+    ready = '{"type":"text","timestamp":2,"sessionID":"s","part":{"id":"q","type":"text","text":"READY","time":{}}}'
+    finish = '{"type":"step_finish","timestamp":3,"sessionID":"s","part":{"id":"r","type":"step-finish","cost":0}}'
+    assert inference_event_observed('\n'.join([start, ready, finish]) + '\n')
+    assert inference_event_observed(ready + '\n')
+    tool = '{"type":"tool_use","part":{"type":"tool"}}'
+    other = '{"type":"text","part":{"type":"text","text":"READY and more"}}'
+    extra_top = '{"type":"text","extra":1,"part":{"type":"text","text":"READY"}}'
+    extra_part = '{"type":"text","part":{"type":"text","text":"READY","extra":1}}'
+    for bad in (extra_top, extra_part, '\n'.join([start, finish]), '\n'.join([start, ready, ready, finish]),
+                '\n'.join([start, tool, ready]), '\n'.join([start, other, finish]),
+                '\n'.join([start, '[]', ready]), '\n'.join([start, 'not json', ready]),
+                '\n'.join([start] * 9 + [ready])):
+        assert not inference_event_observed(bad)
