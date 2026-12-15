@@ -23,9 +23,6 @@ from .release_progress import run
 
 INFERENCE_MODEL = 'usai/claude-sonnet-5'
 INFERENCE_DESTINATION = 'api.gsa.usai.gov'
-INFERENCE_CONSENT = (
-    'I consent to spend one real request to usai/claude-sonnet-5 at api.gsa.usai.gov'
-)
 INFERENCE_BLOCKED = 'BLOCKED: inference JSON event schema was not observed; no inference pass is claimed.'
 
 
@@ -339,17 +336,14 @@ def inference_event_observed(output: str) -> bool:
 def inference_consent() -> None:
     """Require an explicit interactive acknowledgement before spending a request."""
     if not sys.stdin.isatty():
-        raise ValueError('inference requires interactive typed consent; non-interactive execution is blocked')
-    answer = input(
-        f'Type this exact consent to spend one real request to {INFERENCE_MODEL} at '
-        f'{INFERENCE_DESTINATION}:\n{INFERENCE_CONSENT}\n> '
-    )
-    if answer != INFERENCE_CONSENT:
-        raise ValueError('inference consent was not provided exactly; no request was sent')
+        raise ValueError('inference requires interactive consent; non-interactive execution is blocked')
+    answer = input(f'Spend one real request to {INFERENCE_MODEL} at {INFERENCE_DESTINATION}? [Y/n] ')
+    if answer.strip().lower() not in {'', 'y', 'yes'}:
+        raise ValueError('inference was declined; no request was sent')
 
 
 INFERENCE_ENV_ALLOWLIST = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE',
-                           'TMPDIR', 'TERM', 'XDG_DATA_HOME', 'SystemRoot', 'USERPROFILE',
+                           'TMPDIR', 'TERM', 'XDG_DATA_HOME', 'MSB_HOME', 'SystemRoot', 'USERPROFILE',
                            'LOCALAPPDATA')
 
 
@@ -393,6 +387,10 @@ def inference_check(command: list[str], workspace: Path, private: Path) -> str:
     """Run one isolated MSB inference without exposing output or credentials."""
     inference_consent()
     name = 'acq-release-inference-' + os.urandom(4).hex()
+    workspace = workspace / 'inference-workspace'
+    workspace.mkdir()
+    for child in ('state', 'provenance', 'xdg-state', 'xdg-config'):
+        (private / child).mkdir(parents=True, exist_ok=True)
     environment = inference_base_environment()
     environment.update({
         'ACQ_STATE_DIR': str(private / 'state'),
@@ -400,6 +398,9 @@ def inference_check(command: list[str], workspace: Path, private: Path) -> str:
         'XDG_STATE_HOME': str(private / 'xdg-state'),
         'XDG_CONFIG_HOME': str(private / 'xdg-config'),
     })
+    # MSB_HOME is deliberately not redirected: the nonce sandbox is created in the
+    # operator's real MSB home so the cached image is reused (a private home costs
+    # a ~2 GB pull). Only the generated nonce name is created and removed there.
     # Do not set ACQ_SECRET_STORE_DIR here. This invokes the installed
     # candidate's existing presence-only CLI seam against the user's normal
     # global entry; the host wrapper never receives or emits a secret value.
@@ -413,9 +414,13 @@ def inference_check(command: list[str], workspace: Path, private: Path) -> str:
     try:
         attempted_create = True
         create = run([*command, '--backend', 'msb', 'create', 'opencode', str(workspace),
-                      '--name', name], label='Create isolated inference sandbox', timeout=600,
-                     env=environment)
-        if not create.returncode:
+                      '--name', name, '--json'], label='Create isolated inference sandbox',
+                     timeout=600, env=environment)
+        if create.returncode:
+            diagnostic = create_error(['--backend', 'msb', 'create'], create)
+            print('msb: inference sandbox create failed: '
+                  + (diagnostic['category'] if diagnostic else 'unclassified failure'), flush=True)
+        else:
             result = run([*command, '--backend', 'msb', 'exec', name, '--', 'opencode', 'run',
                           '--standalone', '--model', INFERENCE_MODEL, '--format', 'json',
                           'Reply only with READY. Do not use tools or inspect files.'],
@@ -808,7 +813,7 @@ def main() -> int:
     parser.add_argument('--cli', default='')
     parser.add_argument('--retain-failed-msb-state', action='store_true')
     parser.add_argument('--inference', action='store_true',
-                        help='with typed interactive consent, spend one MSB inference request')
+                        help='with interactive [Y/n] consent, spend one MSB inference request')
     args = parser.parse_args()
     try:
         if args.mode == 'oracle':

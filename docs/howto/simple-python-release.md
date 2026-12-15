@@ -56,18 +56,20 @@ be downloaded with the host command; they are not release qualification.
 
     The approver command includes `--inference` so the advisory MSB smoke check
     is performed by default in this workflow. It remains opt-in for manually
-    constructed commands, is unavailable in non-interactive runs, and asks the
-    operator to type consent that names
-    `usai/claude-sonnet-5`, `api.gsa.usai.gov`, and the one real request it will
-    spend. Before creating its nonce sandbox, the installed candidate runs only
+    constructed commands, is unavailable in non-interactive runs, and asks a
+    `[Y/n]` question naming `usai/claude-sonnet-5`, `api.gsa.usai.gov` and the one
+    real request it will spend. Enter, `y` or `yes` proceeds; anything else declines.
+    Before creating its nonce sandbox, the installed candidate runs only
     `acq secret has -g usai` against the operator's normal global secret store;
     it never reads or displays a credential value. The isolated candidate then
     resolves that entry normally and runs OpenCode with a tool-free prompt.
     Captured inference output is never printed or copied into the report. Until
     a strict JSON event parser accepts the observed schema, the advisory
     `inference` result is `BLOCKED` with a fixed message. This advisory result
-    never changes the required MSB backend verdict. The nonce sandbox and its
-    private candidate state are removed after the attempt.
+    never changes the required MSB backend verdict. The nonce sandbox is created in
+    the operator's real MSB home (not a private one, so the cached image is
+    reused), and it and the private candidate state are removed after the attempt;
+    if removal is unconfirmed the nonce name is printed for manual cleanup.
 
 4. Review the report and its limitations. Optionally add `--issue 742` to the
    command to submit only the safe report to the existing publication tracking
@@ -101,7 +103,7 @@ and must not be used for a passing run.
 - Native current-package install, version/source identity, identical reinstall,
   owned-command removal, unrelated-file preservation and reinstall after removal.
 - One-command candidate download, install and existing real VMM/credential/mount
-  oracle. Optional MSB inference uses typed consent, a presence-only secret
+  oracle. Optional MSB inference uses a `[Y/n]` consent prompt, a presence-only secret
   predicate, isolated state, and strict non-disclosing event parsing.
 - Post-teardown MSB catalog and volume inspection in the same private state,
   before its deletion. Only the nonce sandbox/canary and their derived volume

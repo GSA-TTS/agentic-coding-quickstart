@@ -220,6 +220,54 @@ def test_inference_consent_blocks_noninteractive(monkeypatch):
         inference_consent()
 
 
+@pytest.mark.parametrize('answer,allowed', [('', True), ('y', True), ('YES', True),
+                                             ('n', False), ('no', False), ('maybe', False)])
+def test_inference_consent_prompt_is_y_n(monkeypatch, answer, allowed):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    prompts = []
+    monkeypatch.setattr('builtins.input', lambda prompt='': prompts.append(prompt) or answer)
+    if allowed:
+        release_host.inference_consent()
+    else:
+        with pytest.raises(ValueError, match='declined'):
+            release_host.inference_consent()
+    assert '[Y/n]' in prompts[0] and 'api.gsa.usai.gov' in prompts[0]
+
+
+def test_inference_keeps_real_msb_home_and_private_acq_state(monkeypatch, tmp_path):
+    from scripts import release_host
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+    monkeypatch.setenv('MSB_HOME', '/real/msb-home')
+    seen = []
+
+    def fake_run(argv, **kwargs):
+        seen.append((argv, kwargs['env']))
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    private = tmp_path / 'private'
+    release_host.inference_check(['candidate-acq'], tmp_path, private)
+    create_env = next(env for argv, env in seen if 'create' in argv)
+    assert create_env['MSB_HOME'] == '/real/msb-home'
+    assert create_env['ACQ_STATE_DIR'] == str(private / 'state')
+    assert (private / 'state').is_dir()
+
+
+def test_inference_create_failure_prints_only_fixed_category(monkeypatch, tmp_path, capsys):
+    from scripts import release_host
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+
+    def fake_run(argv, **kwargs):
+        if 'create' in argv:
+            return subprocess.CompletedProcess(
+                argv, 1, '{"error":{"code":"validation_failed","message":"/secret/path"}}', '')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', fake_run)
+    assert release_host.inference_check(['candidate-acq'], tmp_path, tmp_path / 'private') == 'BLOCKED'
+    out = capsys.readouterr().out
+    assert 'sandbox create validation failed' in out and '/secret/path' not in out
+
+
 def test_inference_uses_global_presence_and_private_candidate_state(monkeypatch, tmp_path):
     from scripts import release_host
     calls = []
@@ -377,7 +425,7 @@ def test_summary_renders_commands_without_execution(tmp_path):
     assert result.returncode == 0
     assert 'UNINTENDED_EXECUTION' not in summary.read_text()
     assert '`python -m scripts.release_host --run 123 --output host-acceptance.json --inference`' in summary.read_text()
-    assert 'requires typed interactive consent' in summary.read_text()
+    assert 'requires interactive consent' in summary.read_text()
 
 
 def test_recovery_rejects_arbitrary_content():

@@ -142,7 +142,7 @@ not simulated as release qualification. Credential substitution is MSB's trusted
 upstream behavior and is not a release gate (this deliberately narrows the
 required oracles in ADR-0062 for this pipeline); the live oracle still checks the
 guest sees only a placeholder. Live inference is an opt-in, advisory host check
-requiring typed operator consent and the operator's own existing global
+requiring interactive operator consent and the operator's own existing global
 credential; it never changes the required MSB verdict. Process-absence cleanup
 cannot be verified through any supported MSB API and is reported but advisory,
 while private-state and catalog/volume cleanup gate.
