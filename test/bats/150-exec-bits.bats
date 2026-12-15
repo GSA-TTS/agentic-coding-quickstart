@@ -45,6 +45,7 @@ scripts/gen-provenance
 scripts/install-provider-input-wheelhouse
 scripts/probe-msb-node-startup
 scripts/probe-msb-posthoc-ports
+scripts/probe-msb-rotate-live
 scripts/probe-msb-startup
 scripts/qualify-backend-cell
 scripts/refresh-kitbundle
