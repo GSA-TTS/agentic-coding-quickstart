@@ -1030,8 +1030,16 @@ Legacy untyped remote registrations retain their historical
 `integrations/isolation/acq-kits` directory when none was recorded. New typed
 registrations use the repository-root default. Discovery rejects symlink kit
 roots and bounds each fetch/scan to 60 seconds and a 128 MiB cache budget;
-`ACQ_DISCOVERY_TIMEOUT` accepts 1–300 seconds. Skill scans allow at most 4096
-files. Exceeding these limits reports unavailable or incomplete discovery.
+`ACQ_DISCOVERY_TIMEOUT` accepts 1–300 seconds (without leading zeroes). `kit list`,
+`kit source ls`, and skill inspection share that timeout across their discovery
+operations and reject more than 64 remote source records before fetching. Skill
+catalogs also reject more than 64 local collections. `kit list` and skill catalogs
+account fetched collection sizes against an aggregate 128 MiB budget; skill scans
+account input bytes before hashing against a separate aggregate 128 MiB budget
+and allow at most 4096 files per scan. Provider listing retains per-fetch cache
+bounds, not aggregate payload accounting. Exceeding these limits reports unavailable
+or incomplete discovery. These are inspection limits, not a general filesystem
+quota or a guarantee against concurrent replacement of source files.
 
 Discovery cache transfers omit Git's live `fsmonitor--daemon.ipc` sockets while
 preserving repository data. They do not stop the host daemon or change global

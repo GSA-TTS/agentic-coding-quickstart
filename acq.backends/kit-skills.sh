@@ -30,6 +30,20 @@ _acq_skills_scan() {
     fi
     ACQ_SKILL_SCAN+=("$file")
   done < "$listing"
+  local bytes
+  for file in ${ACQ_SKILL_SCAN[@]+"${ACQ_SKILL_SCAN[@]}"}; do
+    if [ -n "${_ACQ_INSPECTION_DEADLINE:-}" ] && [ "$SECONDS" -ge "$_ACQ_INSPECTION_DEADLINE" ]; then
+      rm -f -- "$listing"
+      echo 'acq: inspection exceeded its total time budget.' >&2; return 1
+    fi
+    bytes=$(wc -c < "$file") || { rm -f -- "$listing"; return 1; }
+    _ACQ_INSPECTION_BYTES=$((${_ACQ_INSPECTION_BYTES:-0} + bytes))
+    if [ "$_ACQ_INSPECTION_BYTES" -gt 134217728 ]; then
+      rm -f -- "$listing"
+      echo 'acq: skill inputs exceed the aggregate 128 MiB inspection budget.' >&2
+      return 1
+    fi
+  done
   rm -f -- "$listing" || return 1
 }
 
@@ -51,6 +65,7 @@ _acq_skills_collect_root() {
 _acq_skills_catalog() {
   local root kit entries repo ref dir
   _acq_local_kit_dirs || return 1
+  [ "${#ACQ_LOCAL_KIT_DIRS[@]}" -le 64 ] || { echo 'acq: inspection exceeds the 64-source limit.' >&2; return 1; }
   for root in "${ACQ_LOCAL_KIT_DIRS[@]}"; do
     for kit in "$root"/*; do
       [ -d "$kit" ] || continue
@@ -59,11 +74,13 @@ _acq_skills_catalog() {
     done
   done
   entries=$(acq_kit_sources_entries) || return 1
+  _kit_inspection_sources_ok "$entries" || return 1
   while IFS='|' read -r repo ref dir; do
     [ -n "$repo" ] || continue
     ref=$(_acq_source_use_ref "$repo" "$ref") || return 1
     if ! _acq_source_hex_ref "$ref"; then ref=$(_acq_source_commit "$repo" "$ref") || return 1; fi
     root=$(_acq_source_catalog_root "$repo" "$ref" "$dir") || return 1
+    _kit_inspection_payload "$root" || return 1
     for kit in "$root"/*; do
       _acq_source_kit_root_ok "$root" "$kit" || continue
       _acq_local_kit_name_ok "${kit##*/}" || continue
@@ -180,6 +197,8 @@ EOF
 
 acq_kit_skills() {
   local action="${1:-}" wanted='' sandbox='' hashes='' row
+  local _ACQ_INSPECTION_DEADLINE _ACQ_INSPECTION_BYTES=0 _ACQ_INSPECTION_KIB=0
+  _ACQ_INSPECTION_DEADLINE=$(_kit_inspection_deadline) || return 1
   [ "$#" -eq 0 ] || shift
   case "$action" in
     list|ls) [ "$#" -le 1 ] || { _acq_kit_skills_usage >&2; return 2; }; sandbox="${1:-}" ;;

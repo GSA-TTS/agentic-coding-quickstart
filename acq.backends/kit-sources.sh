@@ -117,7 +117,10 @@ _acq_source_kit_root_ok() {
 # Listing includes providers as available content, without changing selection.
 acq_remote_kits_list() {
   local entries repo ref dir root spec kit found
+  local _ACQ_INSPECTION_DEADLINE _ACQ_INSPECTION_KIB=0
+  _ACQ_INSPECTION_DEADLINE=$(_kit_inspection_deadline) || return 1
   entries=$(acq_kit_sources_entries) || return 1
+  _kit_inspection_sources_ok "$entries" || return 1
   while IFS='|' read -r repo ref dir; do
     [ -n "$repo" ] || continue
     _acq_kit_source_is_control_plane "$repo" && continue
@@ -127,6 +130,7 @@ acq_remote_kits_list() {
       echo "acq: warning: kit source '$repo' unavailable for discovery." >&2
       continue
     fi
+    _kit_inspection_payload "$root" || return 1
     found=0
     for spec in "$root"/*/spec.yaml; do
       _acq_source_kit_root_ok "$root" "${spec%/spec.yaml}" || continue

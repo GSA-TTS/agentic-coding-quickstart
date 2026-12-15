@@ -113,11 +113,47 @@ _kit_anon_protocols() {
 # Informational discovery has a wall-clock and cache budget, including children
 # of Git/helpers. Job control gives the worker a dedicated process group on Bash
 # 3.2 without requiring GNU timeout (not shipped on macOS).
+_kit_inspection_deadline() {
+  local seconds="${ACQ_DISCOVERY_TIMEOUT:-60}"
+  case "$seconds" in ''|*[!0-9]*|0|0*) echo 'acq: invalid discovery timeout.' >&2; return 1 ;; esac
+  [ "${#seconds}" -le 3 ] && [ "$seconds" -le 300 ] || return 1
+  printf '%s\n' "$((SECONDS + seconds))"
+}
+
+# Count records before discovery begins; do not fetch an unbounded source list.
+_kit_inspection_sources_ok() {
+  local entries="$1" count=0 entry
+  while IFS= read -r entry; do
+    [ -n "$entry" ] || continue
+    count=$((count+1))
+    [ "$count" -le 64 ] || {
+      echo 'acq: inspection exceeds the 64-source limit.' >&2; return 1;
+    }
+  done <<EOF
+$entries
+EOF
+}
+
+_kit_inspection_payload() {
+  local bytes
+  bytes=$(du -sk "$1" 2>/dev/null) || return 1
+  bytes="${bytes%%[[:space:]]*}"
+  _ACQ_INSPECTION_KIB=$((${_ACQ_INSPECTION_KIB:-0} + bytes))
+  [ "$_ACQ_INSPECTION_KIB" -le 131072 ] || {
+    echo 'acq: sources exceed the aggregate 128 MiB inspection budget.' >&2; return 1;
+  }
+}
+
 _kit_discovery_run() (
   local root="$1" seconds="${ACQ_DISCOVERY_TIMEOUT:-60}" worker timer monitor rc=0 stage parent reuse="${_ACQ_KIT_FETCH_ROOT:-}"
   shift
-  case "$seconds" in ''|*[!0-9]*|0) echo 'acq: invalid discovery timeout.' >&2; return 1 ;; esac
+  case "$seconds" in ''|*[!0-9]*|0|0*) echo 'acq: invalid discovery timeout.' >&2; return 1 ;; esac
   [ "${#seconds}" -le 3 ] && [ "$seconds" -le 300 ] || return 1
+  if [ -n "${_ACQ_INSPECTION_DEADLINE:-}" ]; then
+    local remaining=$((_ACQ_INSPECTION_DEADLINE - SECONDS))
+    [ "$remaining" -gt 0 ] || { echo 'acq: inspection exceeded its total time budget.' >&2; return 1; }
+    [ "$remaining" -ge "$seconds" ] || seconds="$remaining"
+  fi
   parent=$(_kit_tmp_dir) || return 1
   if [ "$1" = kit_translate_fetch ]; then
     parent="${root%/*}"
@@ -152,6 +188,13 @@ _kit_discovery_run() (
     exit "$rc"
   ) &
   worker=$!
+  _kit_discovery_watchers
+  set +m
+  wait "$worker" || rc=$?
+  return "$rc"
+)
+
+_kit_discovery_watchers() {
   (
     command sleep "$seconds"
     echo 'acq: discovery exceeded its time budget.' >&2
@@ -168,10 +211,7 @@ _kit_discovery_run() (
     done
   ) &
   monitor=$!
-  set +m
-  wait "$worker" || rc=$?
-  return "$rc"
-)
+}
 
 # Never expose a partial copy under a verified-source key. Failed or interrupted
 # copies may leave scratch storage, but it is not eligible for source lookup.

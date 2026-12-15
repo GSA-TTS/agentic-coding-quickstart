@@ -4103,8 +4103,11 @@ acq_kit_source_provider_kits() {
 # publishes (discovery is best-effort; see acq_kit_source_provider_kits).
 acq_kit_source_ls() {
   local entries repo ref dir pinned kits kit ksource kref printed discovered=""
+  local _ACQ_INSPECTION_DEADLINE
+  _ACQ_INSPECTION_DEADLINE=$(_kit_inspection_deadline) || return 1
   _acq_local_sources_ls || return 1
   entries=$(acq_kit_sources_entries) || return 1
+  _kit_inspection_sources_ok "$entries" || return 1
   printf '%-52s %-12s %s\n' SOURCE REF KITS-DIR
   while IFS='|' read -r repo ref dir; do
     [ -n "$repo" ] || continue
