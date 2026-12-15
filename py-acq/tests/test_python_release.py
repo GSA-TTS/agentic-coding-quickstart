@@ -205,6 +205,30 @@ def test_downloaded_bundle_failure_keeps_release_draft(tmp_path, monkeypatch):
     assert not any(call[1:3] == ['release', 'edit'] for call in calls)
 
 
+@pytest.mark.parametrize('failure', ['edit', 'view-error', 'view-garbage', 'still-draft'])
+def test_undraft_failures_say_release_may_be_public(monkeypatch, failure):
+    monkeypatch.setattr(publisher, 'REPOSITORY', 'owner/repo')
+
+    def run(argv, **kwargs):
+        if failure == 'edit':
+            raise subprocess.TimeoutExpired(argv, 1)
+        return subprocess.CompletedProcess(argv, 0)
+
+    def view(argv, **kwargs):
+        if failure == 'view-error':
+            raise subprocess.CalledProcessError(1, argv)
+        if failure == 'view-garbage':
+            return 'not json'
+        return json.dumps({'isDraft': True, 'isPrerelease': True, 'url': 'u', 'targetCommitish': 'x'})
+    monkeypatch.setattr(publisher.subprocess, 'run', run)
+    monkeypatch.setattr(publisher.subprocess, 'check_output', view)
+    if failure == 'still-draft':
+        assert publisher.undraft(['gh', 'release'], 'v5.0.0-rc.1')['isDraft']
+        return
+    with pytest.raises(ValueError, match='may already be public'):
+        publisher.undraft(['gh', 'release'], 'v5.0.0-rc.1')
+
+
 @pytest.mark.parametrize('ref,ancestor,expected', [
     ('refs/heads/main', True, 'release'), ('refs/heads/main', False, 'test'),
     ('refs/heads/feature', True, 'test'), ('refs/heads/feature', False, 'test')])

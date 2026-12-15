@@ -67,6 +67,22 @@ def downloaded_assets(command: list[str], tag: str, expected: str) -> None:
         verify(directory, expected)
 
 
+def undraft(command: list[str], tag: str) -> dict:
+    """Un-draft the fully verified release and report its real remote state.
+
+    A client-side failure here can follow a remote success, so the message says
+    the release may already be public instead of implying it is still a draft.
+    """
+    try:
+        subprocess.run([*command, 'edit', tag, '--repo', REPOSITORY, '--draft=false',
+                        '--prerelease', '--latest=false'], check=True, timeout=120)
+        return json.loads(subprocess.check_output([*command, 'view', tag, '--repo', REPOSITORY,
+            '--json', 'isDraft,isPrerelease,url,targetCommitish'], text=True, timeout=60))
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise ValueError('verified release may already be public although confirmation failed '
+                         f'({type(exc).__name__}); inspect {tag} remotely before any retry') from None
+
+
 def publish(dist: Path, expected: str) -> None:
     candidate = verify(dist, expected)
     if (os.environ.get('GITHUB_REPOSITORY'), os.environ.get('GITHUB_REF'),
@@ -82,10 +98,7 @@ def publish(dist: Path, expected: str) -> None:
         sign_checksums(dist, bundle)
         command = create_and_upload(tag, candidate, dist, bundle)
         downloaded_assets(command, tag, expected)
-    subprocess.run([*command, 'edit', tag, '--repo', REPOSITORY, '--draft=false',
-                    '--prerelease', '--latest=false'], check=True, timeout=120)
-    release = json.loads(subprocess.check_output([*command, 'view', tag, '--repo', REPOSITORY,
-        '--json', 'isDraft,isPrerelease,url,targetCommitish'], text=True, timeout=60))
+    release = undraft(command, tag)
     if release['isDraft'] or not release['isPrerelease']:
         raise ValueError('cannot confirm published prerelease; inspect remote state before retry')
     print(f"Published {release['url']} from {candidate['source_sha']}; manifest {digest(dist / MANIFEST)}")
