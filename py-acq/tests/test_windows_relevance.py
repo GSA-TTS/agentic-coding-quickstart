@@ -56,7 +56,7 @@ REQUIRED = {
     "scripts/release_installers.py", "scripts/release_oracle.py", "scripts/release_progress.py",
     "scripts/release_msb_cleanup.py",
     "scripts/release_publish.py", "scripts/release_tools.py",
-    ".github/workflows/simple-python-release.yml",
+    ".github/workflows/python-release.yml",
     "qualification", "docs/qualification-ledger.json",
     "test/bats/06-windows-install.bats", "test/bats/55-version.bats",
     "test/bats/117-msys-path-forms.bats",

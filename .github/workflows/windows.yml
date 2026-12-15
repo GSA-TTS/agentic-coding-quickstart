@@ -136,7 +136,7 @@ jobs:
             'scripts/release_progress.py' \
             'scripts/release_publish.py' \
             'scripts/release_tools.py' \
-            '.github/workflows/simple-python-release.yml' \
+            '.github/workflows/python-release.yml' \
             'qualification' \
             'docs/qualification-ledger.json' \
             'test/bats/06-windows-install.bats' \

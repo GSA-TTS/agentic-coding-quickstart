@@ -1,24 +1,24 @@
 ---
-title: "Draft simple Python release workflow"
+title: "Python release workflow"
 description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
-status: draft
+status: canonical
 tier: 3
-last_updated: "2026-12-14"
-related_files: ["../adr/0081-simple-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/simple-python-release.yml", "../../scripts/release_host.py"]
+last_updated: "2026-12-15"
+related_files: ["../adr/0081-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/python-release.yml", "../../scripts/release_host.py"]
 ---
 
-# Draft simple Python release workflow
+# Python release workflow
 
-This local implementation draft follows [ADR-0081](../adr/0081-simple-github-release-pipeline.md).
-It is **not an activated release pipeline**. Bash releases and installer defaults
-remain unchanged. Do not activate the Python pipeline while evaluating this draft.
+This active workflow follows [ADR-0081](../adr/0081-github-release-pipeline.md).
+Merging its activation change enables Python prerelease publication. Bash releases
+and installer defaults remain unchanged.
 
-## Intended operator experience
+## Release operator experience
 
 ### Testing without merging
 
-Once the seed workflow exists on main, select this feature branch in Actions
-and provide the same version/source inputs. No mode switch is needed: only a
+Select a feature branch in Actions and provide the same version/source inputs.
+No mode switch is needed: only a
 main-dispatched workflow with a source reachable from main selects release mode.
 All other combinations run nonpublishing tests, with read-only package jobs and
 no publication environment, tag, Release or provenance-attestation writes.
@@ -26,7 +26,7 @@ Branch runs may build either branch sources or main ancestors. Source ancestry
 alone never authorizes a branch-edited workflow to publish. Test artifacts can
 be downloaded with the host command; they are not release qualification.
 
-1. Dispatch **Simple Python release** on main with a full accepted source SHA
+1. Dispatch **Python release** on main with a full accepted source SHA
    and `5.0.0-rc.N` version. This starts builds, not publication authorization.
 2. Stage A builds packages once. Stage B performs feasible native automated
    checks. The run provides external-host instructions and waits for Stage C
@@ -95,7 +95,7 @@ print logs. Inspect MSB logs locally, redact before sharing, then delete the
 retained private state manually. This diagnostic mode is not acceptance evidence
 and must not be used for a passing run.
 
-## Implemented draft boundaries
+## Pipeline guarantees and limitations
 
 - Enumerated, same-run candidate identity and hash verification.
 - Generated version/archive-hash-bound Python preview installers; stable source
@@ -111,27 +111,26 @@ and must not be used for a passing run.
   proof of host process absence.
 - Safe compact host report, optional ordinary issue-comment submission and
   progress at intervals below 30 seconds.
-- Protected-environment publication job, draft upload, downloaded-byte verification
-  and non-latest preview publication implementation.
+- Protected-environment publication job, draft upload, downloaded-byte verification,
+  Sigstore keyless checksum signing, and non-latest preview publication.
+- The administrator has configured `python-release-approval` with required
+  reviewers and main-only deployments. The repository variable
+  `ENABLE_PYTHON_RELEASE=true` permits only the guarded main release path.
+- Stage C signs `SHA256SUMS` keylessly and verifies both its local and downloaded
+  bundle before a draft release is published. The candidate asset manifest remains
+  unchanged; `SHA256SUMS.sigstore.json` is an additional Release asset.
 
-**The workflow's publication step deliberately fails closed.** This is not a
-completed or qualified pipeline. The remaining activation work is tracked under
-GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
+Known limitations, which are not publication blockers:
 
-- Configure mandatory administrator reviewers, main-only environment deployment
-  and disallow approval bypass; verify reviewer/actor authorization and choose
-  numeric actor IDs. Merely naming an environment does not require review.
-- Select and implement required signing policy and custody. This draft calls the
-  existing unsigned fixture builder; it is not signed release acceptance.
 - Extend native automated acceptance to actual differing-version upgrade,
-  recorded-version back-out, uninstall, preservation and adversarial extraction
-  and unsupported-host tests using the finalized candidate packages.
+  recorded-version back-out, uninstall, preservation, adversarial extraction and
+  unsupported-host breadth using finalized candidate packages.
 - Credential substitution is **not** a release gate. MSB's swap-on-the-wire
   injection is trusted upstream behavior; the existing live oracle already checks
   that the guest sees a placeholder and not the real value. The manual verifier
   `scripts/verify-git-https-secret-msb` remains available for periodic checks.
 - Review host isolation/cleanup, Windows policy prompts, backend version checks,
-  change-sensitive live selection and quarterly currency before activation.
+  change-sensitive live selection and quarterly currency.
   The current reused oracle has best-effort teardown, not a verified process
   absence check. The host wrapper preserves observed virtualization PASS and
   separately checks removal of POSIX MSB's private state directory. The
@@ -139,10 +138,25 @@ GSA-TTS/agentic-coding-quickstart#738 and GSA-TTS/agentic-coding-quickstart#742:
   no supported process-absence API; private-state and catalog/volume cleanup are
   gating.
   Recovery output contains only validated nonce identifiers.
-- Retain the complete automated/external acceptance summary as a Release asset.
-- Make qualification policy and release guides consistent with the implemented
-  pipeline.
 
-Never change a red result to green by removing the draft guard. Resolve the
-requirements and re-review first. No repository settings or release state have
-been changed by this draft.
+Platform binaries are deliberately unsigned: this release uses Sigstore keyless
+signing only. Authenticode and Developer ID/notarization are separate future
+decisions, not implied by this pipeline.
+
+## Verify a published release
+
+Download `SHA256SUMS` and `SHA256SUMS.sigstore.json`, then use the exact workflow
+identity rather than a broad identity pattern:
+
+```sh
+cosign verify-blob --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity 'https://github.com/GSA-TTS/agentic-coding-quickstart/.github/workflows/python-release.yml@refs/heads/main' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
+sha256sum --check SHA256SUMS
+```
+
+Verify GitHub build provenance for a downloaded asset as well:
+
+```sh
+gh attestation verify ASSET --repo GSA-TTS/agentic-coding-quickstart
+```

@@ -4,8 +4,8 @@ description: "Phase 1 frozen Release assets, independently pinned approval evide
 status: superseded
 tier: 2
 date: 2026-12-01
-last_updated: "2026-12-14"
-superseded_by: ["docs/adr/0081-simple-github-release-pipeline.md"]
+last_updated: "2026-12-15"
+superseded_by: ["docs/adr/0081-github-release-pipeline.md"]
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (approver)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "CM-5", "SA-11", "SI-7", "SR-3"]
@@ -17,7 +17,7 @@ related_files: ["docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/adr/0
 
 # ADR-0075: Freeze Python preview bytes before separately authorized publication
 
-> **Superseded (2026-12-14):** [ADR-0081](0081-simple-github-release-pipeline.md)
+> **Superseded (2026-12-14):** [ADR-0081](0081-github-release-pipeline.md)
 > replaces this never-used publisher design with the simple single-run release
 > pipeline. Approving and merging the pull request that carries both changes
 > affirms this supersession. The implementation described below is historical

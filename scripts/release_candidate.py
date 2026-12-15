@@ -14,7 +14,7 @@ from .release_tools import executable
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = 'GSA-TTS/agentic-coding-quickstart'
-WORKFLOW = '.github/workflows/simple-python-release.yml'
+WORKFLOW = '.github/workflows/python-release.yml'
 MANIFEST = 'release-candidate.json'
 
 

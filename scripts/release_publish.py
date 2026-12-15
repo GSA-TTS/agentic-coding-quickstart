@@ -7,10 +7,17 @@ import json
 import os
 import subprocess
 import re
+import tempfile
 from pathlib import Path
 
 from .release_tools import executable
 from .release_candidate import MANIFEST, REPOSITORY, digest, verify
+
+IDENTITY = (
+    'https://github.com/GSA-TTS/agentic-coding-quickstart/'
+    '.github/workflows/python-release.yml@refs/heads/main'
+)
+ISSUER = 'https://token.actions.githubusercontent.com'
 
 
 def github_absent(endpoint: str) -> None:
@@ -24,6 +31,42 @@ def github_absent(endpoint: str) -> None:
 
 
 
+def verify_signature(checksums: Path, bundle: Path) -> None:
+    subprocess.run([executable('cosign'), 'verify-blob', '--bundle', str(bundle),
+                    '--certificate-identity', IDENTITY, '--certificate-oidc-issuer', ISSUER,
+                    str(checksums)], check=True, timeout=120)
+
+
+def sign_checksums(dist: Path, bundle: Path) -> None:
+    subprocess.run([executable('cosign'), 'sign-blob', '--yes', '--bundle', str(bundle),
+                    str(dist / 'SHA256SUMS')], check=True, timeout=120)
+    verify_signature(dist / 'SHA256SUMS', bundle)
+
+
+def create_and_upload(tag: str, candidate: dict, dist: Path, bundle: Path) -> list[str]:
+    command = [executable('gh'), 'release']
+    subprocess.run([*command, 'create', tag, '--repo', REPOSITORY, '--target',
+                    candidate['source_sha'], '--draft', '--prerelease', '--latest=false',
+                    '--generate-notes'], check=True, timeout=120)
+    files = [str(dist / name) for name in sorted(candidate['assets'])]
+    files += [str(dist / MANIFEST), str(bundle)]
+    subprocess.run([*command, 'upload', tag, *files, '--repo', REPOSITORY], check=True, timeout=300)
+    return command
+
+
+def downloaded_assets(command: list[str], tag: str, expected: str) -> None:
+    with tempfile.TemporaryDirectory(prefix='acq-published-') as tmp:
+        directory = Path(tmp)
+        subprocess.run([*command, 'download', tag, '--repo', REPOSITORY, '--dir', tmp],
+                       check=True, timeout=300)
+        bundle = directory / 'SHA256SUMS.sigstore.json'
+        if not bundle.is_file():
+            raise ValueError('published signature bundle is missing')
+        verify_signature(directory / 'SHA256SUMS', bundle)
+        bundle.unlink()
+        verify(directory, expected)
+
+
 def publish(dist: Path, expected: str) -> None:
     candidate = verify(dist, expected)
     if (os.environ.get('GITHUB_REPOSITORY'), os.environ.get('GITHUB_REF'),
@@ -34,19 +77,11 @@ def publish(dist: Path, expected: str) -> None:
     tag = f"v{candidate['version']}"
     github_absent(f'repos/{REPOSITORY}/git/ref/tags/{tag}')
     github_absent(f'repos/{REPOSITORY}/releases/tags/{tag}')
-    command = [executable('gh'), 'release']
-    subprocess.run([*command, 'create', tag, '--repo', REPOSITORY, '--target',
-                    candidate['source_sha'], '--draft', '--prerelease', '--latest=false',
-                    '--generate-notes'], check=True, timeout=120)
-    files = [str(dist / name) for name in sorted(candidate['assets'])]
-    files += [str(dist / MANIFEST)]
-    subprocess.run([*command, 'upload', tag, *files, '--repo', REPOSITORY], check=True, timeout=300)
-    # Verify downloaded Release bytes, not just asset sizes or upload exit status.
-    import tempfile
-    with tempfile.TemporaryDirectory(prefix='acq-published-') as tmp:
-        subprocess.run([*command, 'download', tag, '--repo', REPOSITORY, '--dir', tmp],
-                       check=True, timeout=300)
-        verify(Path(tmp), expected)
+    with tempfile.TemporaryDirectory(prefix='acq-signature-') as tmp:
+        bundle = Path(tmp) / 'SHA256SUMS.sigstore.json'
+        sign_checksums(dist, bundle)
+        command = create_and_upload(tag, candidate, dist, bundle)
+        downloaded_assets(command, tag, expected)
     subprocess.run([*command, 'edit', tag, '--repo', REPOSITORY, '--draft=false',
                     '--prerelease', '--latest=false'], check=True, timeout=120)
     release = json.loads(subprocess.check_output([*command, 'view', tag, '--repo', REPOSITORY,

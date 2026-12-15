@@ -3,7 +3,7 @@ title: "Release Gate Setup (maintainer)"
 description: "Independent Bash stable wiring and administrator prerequisites for the ADR-0081 Python release pipeline"
 status: canonical
 tier: 3
-last_updated: "2026-12-14"
+last_updated: "2026-12-15"
 audience: "maintainers"
 keywords: ["release", "release-please", "tier-3", "gate", "required check", "token"]
 related_files: ["docs/howto/qualification.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", ".github/workflows/release.yml", ".github/workflows/build-assets.yml", ".github/workflows/tier3-release-gate.yml", ".github/CODEOWNERS"]
@@ -13,11 +13,10 @@ review_cycle: "quarterly"
 
 # Release Gate Setup (maintainer)
 
-> **Replacement draft:** [Simple Python release](simple-python-release.md)
-> documents the local ADR-0081 implementation draft: automated build/acceptance,
-> external VMM-host command and required Stage C administrator approval. It is
-> deliberately nonpublishing pending review and activation prerequisites. Existing
-> policy and Bash routing remain unchanged.
+> **Python release pipeline:** [Python release](python-release.md) documents the
+> ADR-0081 pipeline: automated build/acceptance, external VMM-host command and
+> required Stage C administrator approval, then Sigstore-signed publication.
+> Bash routing remains unchanged.
 
 [ADR-0053](../adr/0053-opt-in-python-prerelease-channel.md) separates ordinary
 Bash stable 4.x releases from manually authorized Python `v5.0.0-rc.N` previews.

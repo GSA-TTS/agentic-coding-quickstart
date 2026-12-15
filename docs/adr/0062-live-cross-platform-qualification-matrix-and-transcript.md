@@ -4,7 +4,7 @@ description: "Qualification evidence and trust boundary for Python release readi
 tier: 1
 status: accepted
 date: 2026-11-02
-last_updated: 2026-12-14
+last_updated: "2026-12-15"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["CA-2", "CA-7", "SA-11"]
@@ -16,11 +16,12 @@ supersedes: []
 
 # ADR-0062: Live cross-platform qualification matrix and transcript
 
-> **Proposed pipeline replacement:** [ADR-0081](0081-simple-github-release-pipeline.md)
-> proposes automated package acceptance followed by one-command external VMM
-> checks and required administrator publication approval. Its local implementation
-> is not activated. This record's current policy remains operative; real observation
-> and safe transcript handling remain requirements of the proposed replacement.
+> **Release pipeline:** [ADR-0081](0081-github-release-pipeline.md) approves
+> automated package acceptance followed by one-command external VMM checks and
+> required administrator publication approval. For that pipeline it deliberately
+> narrows the required oracles (credential substitution is not a gate; inference
+> and process-absence cleanup are advisory). This record's policy otherwise remains
+> operative; real observation and safe transcript handling remain requirements.
 
 ## Context and Problem Statement
 

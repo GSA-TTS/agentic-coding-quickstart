@@ -3,7 +3,7 @@ title: "Cross-Platform Qualification How-To (Tier-3)"
 description: "How to run the six ADR-0062 Tier-3 qualification oracles and record honest PASS/FAIL/BLOCKED transcripts on macOS, Linux and Windows x64 hosts"
 status: canonical
 tier: 3
-last_updated: "2026-12-14"
+last_updated: "2026-12-15"
 audience: "developers"
 keywords: ["qualification", "tier-3", "transcript", "msb", "sbx", "oracle", "adr-0062", "matrix"]
 related_files: ["docs/howto/release-gate-setup.md", "docs/adr/0062-live-cross-platform-qualification-matrix-and-transcript.md", "qualification/README.md", "docs/qualification-ledger.json", ".github/workflows/tier3-release-gate.yml", ".github/workflows/qualification-currency.yml", "scripts/qualify-backend-cell", "scripts/qualify-msb-ro-mount", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0035-host-authoritative-sandbox-config.md", "docs/adr/0059-configuration-and-state-migration-behavior.md"]
@@ -13,7 +13,7 @@ review_cycle: "quarterly"
 
 # Cross-Platform Qualification How-To (Tier-3)
 
-> The [simple Python release draft](simple-python-release.md) adds a candidate-bound
+> The [Python release pipeline](python-release.md) adds a candidate-bound
 > external VMM-host command before administrator publication approval. It does not
 > yet replace this runbook or establish complete live qualification. For that
 > pipeline, credential substitution is trusted MSB behavior and not a gate (see
@@ -599,8 +599,8 @@ recorded.
 
 ADR-0053 scopes this evidence to Python publication, not independent Bash 4.x
 releases. The stable `release.yml` PR/tag/asset route does not call the Python
-gate or builder. The ADR-0081 draft release pipeline remains unactivated and must enforce
-current accepted-main evidence and exact staged-byte approval.
+gate or builder. The ADR-0081 release pipeline enforces accepted-main source, exact staged bytes
+and administrator approval before publication.
 The nonpublishing builder's `rc.0` fixtures are not publishable qualification.
 See [release gate setup](release-gate-setup.md).
 

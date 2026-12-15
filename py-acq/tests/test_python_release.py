@@ -116,9 +116,93 @@ def test_workflow_required_approval_no_legacy_protocol():
     assert 'frozen_run' not in (ROOT / candidate.WORKFLOW).read_text()
     assert jobs['build']['permissions'] == {'contents': 'read'}
     assert jobs['acceptance']['permissions'] == {'contents': 'read'}
-    assert jobs['publish']['steps'][1]['run'].endswith('exit 1\n')
+    assert jobs['publish']['permissions'] == {
+        'contents': 'write', 'actions': 'read', 'id-token': 'write',
+    }
+    assert all('Refuse publication' not in step.get('name', '') for step in jobs['publish']['steps'])
+    assert any(step.get('uses', '').startswith('sigstore/cosign-installer@')
+               for step in jobs['publish']['steps'])
     assert "github.ref == 'refs/heads/main'" in jobs['publish']['if']
     assert jobs['candidate']['permissions'] == {'contents': 'read'}
+    assert 'id-token' not in jobs['test-complete'].get('permissions', {})
+    guarded = "needs.validate.outputs.mode == 'release' && github.ref == 'refs/heads/main'"
+    for name in ('attest', 'publish'):
+        assert guarded in jobs[name]['if']
+    for name, job in jobs.items():
+        if name not in {'attest', 'publish'}:
+            granted = job.get('permissions') or {}
+            assert isinstance(granted, dict)
+            assert granted.get('id-token') != 'write' and granted.get('contents') != 'write', name
+    assert jobs['attest']['permissions'] == {
+        'contents': 'read', 'id-token': 'write', 'attestations': 'write'}
+
+
+def _publish_environment(monkeypatch):
+    monkeypatch.setenv('GITHUB_REPOSITORY', candidate.REPOSITORY)
+    monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+    monkeypatch.setenv('GITHUB_RUN_ID', '123')
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '1')
+
+
+def test_publish_signs_and_verifies_before_draft_creation(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    _publish_environment(monkeypatch)
+    calls = []
+    monkeypatch.setattr(publisher, 'github_absent', lambda endpoint: None)
+    monkeypatch.setattr(publisher, 'executable', lambda name: name)
+    monkeypatch.setattr(publisher, 'downloaded_assets', lambda *args: calls.append(['downloaded']))
+    monkeypatch.setattr(publisher.subprocess, 'run', lambda argv, **kwargs:
+                        calls.append(argv) or subprocess.CompletedProcess(argv, 0))
+    monkeypatch.setattr(publisher.subprocess, 'check_output', lambda *args, **kwargs:
+                        json.dumps({'isDraft': False, 'isPrerelease': True,
+                                    'url': 'https://example.invalid/release', 'targetCommitish': 'a' * 40}))
+    publisher.publish(dist, candidate.digest(dist / candidate.MANIFEST))
+    sign = next(i for i, call in enumerate(calls) if 'sign-blob' in call)
+    verify = next(i for i, call in enumerate(calls) if 'verify-blob' in call)
+    draft = next(i for i, call in enumerate(calls) if call[1:3] == ['release', 'create'])
+    upload = next(call for call in calls if len(call) > 2 and call[1:3] == ['release', 'upload'])
+    assert sign < verify < draft
+    assert '--certificate-identity' in calls[verify]
+    assert calls[verify][calls[verify].index('--certificate-identity') + 1] == publisher.IDENTITY
+    assert calls[verify][calls[verify].index('--certificate-oidc-issuer') + 1] == publisher.ISSUER
+    assert any(path.endswith('SHA256SUMS.sigstore.json') for path in upload)
+
+
+@pytest.mark.parametrize('failing', ['sign-blob', 'verify-blob'])
+def test_signing_failure_prevents_release_creation(tmp_path, monkeypatch, failing):
+    dist = make_candidate(tmp_path, monkeypatch)
+    candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    _publish_environment(monkeypatch)
+    calls = []
+    monkeypatch.setattr(publisher, 'github_absent', lambda endpoint: None)
+    monkeypatch.setattr(publisher, 'executable', lambda name: name)
+    def fail(argv, **kwargs):
+        calls.append(argv)
+        if failing in argv:
+            raise subprocess.CalledProcessError(1, argv)
+        return subprocess.CompletedProcess(argv, 0)
+    monkeypatch.setattr(publisher.subprocess, 'run', fail)
+    with pytest.raises(subprocess.CalledProcessError):
+        publisher.publish(dist, candidate.digest(dist / candidate.MANIFEST))
+    assert not any(call[1:3] == ['release', 'create'] for call in calls)
+
+
+def test_downloaded_bundle_failure_keeps_release_draft(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    _publish_environment(monkeypatch)
+    calls = []
+    monkeypatch.setattr(publisher, 'github_absent', lambda endpoint: None)
+    monkeypatch.setattr(publisher, 'executable', lambda name: name)
+    monkeypatch.setattr(publisher, 'downloaded_assets', lambda *args:
+                        (_ for _ in ()).throw(subprocess.CalledProcessError(1, ['cosign'])))
+    monkeypatch.setattr(publisher.subprocess, 'run', lambda argv, **kwargs:
+                        calls.append(argv) or subprocess.CompletedProcess(argv, 0))
+    with pytest.raises(subprocess.CalledProcessError):
+        publisher.publish(dist, candidate.digest(dist / candidate.MANIFEST))
+    assert any(call[1:3] == ['release', 'create'] for call in calls)
+    assert not any(call[1:3] == ['release', 'edit'] for call in calls)
 
 
 @pytest.mark.parametrize('ref,ancestor,expected', [
@@ -1018,3 +1102,18 @@ def test_publish_collision_check_refuses_existing_or_ambiguous_identity(monkeypa
     monkeypatch.setattr(release_publish.subprocess, 'run', lambda *args, **kwargs: result)
     with pytest.raises(ValueError):
         release_publish.github_absent('repos/example/tag')
+
+
+def test_inference_shape_reports_structure_never_content():
+    from scripts.release_host import inference_shape
+    output = ('{"type":"step_start","sessionID":"SECRET-ID","part":{"type":"step-start","id":"x"}}\n'
+              '{"type":"text","part":{"type":"text","text":"READY","time":{"a":1}}}\n'
+              '{"type":"text","part":{"type":"text","text":"private model text"}}\n'
+              'not json\n[1]\n'
+              '{"type":"weird/\\u00e9","bad key":"SECRET","SECRET_TOKEN":"x","part":{"SECRET path":1,"CREDENTIAL":"y"}}\n')
+    shape = inference_shape(output)
+    assert 'text=READY' in shape and 'step_start' in shape and 'non-json' in shape
+    assert 'other' in shape
+    for forbidden in ('SECRET', 'CREDENTIAL', 'private model text', 'weird', 'bad key'):
+        assert forbidden not in shape
+    assert inference_shape('') == 'empty' and inference_shape(None) == 'unreadable'

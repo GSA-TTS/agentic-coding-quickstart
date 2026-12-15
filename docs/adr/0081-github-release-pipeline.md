@@ -4,7 +4,7 @@ description: "Build once, verify packages and VMM-host behavior, then publish to
 status: approved
 tier: 2
 date: 2026-12-12
-last_updated: "2026-12-14"
+last_updated: "2026-12-15"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (reviewer)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "SA-11", "SI-7", "SR-3"]
@@ -27,8 +27,9 @@ maintainers must be able to explain and operate the safeguards.
 Use GitHub Actions, GitHub Releases and native package acceptance for the Python
 release pipeline, initially for explicit previews and later for stable releases
 after the separately approved default flip. The independent stable Bash release
-line remains unchanged. This decision does not authorize publication, change
-repository settings or flip installer defaults by itself.
+line remains unchanged. Merging the implementation activates preview publication
+through the configured protected environment and repository variable; it does not
+flip installer defaults.
 
 ## Considered options
 
@@ -69,15 +70,11 @@ one host-check command for remaining virtualization-dependent acceptance.
 An administrator or agent runs that command on each platform required for the
 change. Stage C approval attests that relevant host checks passed for these exact
 packages and authorizes publication; passing a host check alone does not.
-An administrator-configured release environment requires approval and restricts
-deployment to main; an explicit maintainer authorization check restricts dispatch actors,
-since workflow dispatch permission alone is broader than release authority.
-Use a small explicit allowlist of GitHub numeric user IDs in the protected
-workflow definition, checked against the initiating and rerunning actors before
-privileged jobs. This needs no team-membership token or separately maintained
-per-release configuration. Changes to the allowlist, workflow and permissions
-retain protected-branch review. Publication approval is mandatory. Requiring a
-different person from the dispatch actor is a separate organizational choice.
+The administrator-configured `python-release-approval` environment requires
+review and restricts deployment to main. The repository variable
+`ENABLE_PYTHON_RELEASE=true` permits the guarded release path. Publication
+approval is mandatory; requiring a different person from the dispatch actor is
+a separate organizational choice.
 
 The VMM-host command handles candidate download and identity verification,
 installation and applicable real backend checks, plus optional advisory inference.
@@ -111,9 +108,13 @@ host tests use separately scoped test credentials and isolated machines; no
 untrusted PR runs on privileged release hosts. The publish job depends on all
 required automated acceptance results and protected-environment approval after
 external VMM acceptance, downloads only the selected same-run artifacts and
-verifies their identities and expected hashes. It never rebuilds, repackages or
-signs tested files. Scoped publication and attestation permissions remain separate
-from ordinary checks; provenance identifies origin, not approval or correctness.
+verifies their identities and expected hashes. It never rebuilds or repackages
+tested files. Stage C keylessly signs the already-verified `SHA256SUMS` manifest
+with Sigstore OIDC, verifies that bundle before draft creation, then verifies the
+downloaded bundle before undrafting. The bundle is an additional Release asset,
+not a candidate asset or manifest-schema change. Scoped publication, OIDC and
+attestation permissions remain separate from ordinary checks; provenance
+identifies origin, not approval or correctness.
 
 Publication creates the version tag at the selected source SHA, uploads the exact
 files to a draft Release, checks the complete asset set and publishes it with
@@ -222,7 +223,9 @@ nor a versioned Release URL is an independently authenticated immutable root.
 Accept moving stable discovery for interactive setup; retain exact pins for
 automation and qualification. Provide download/inspect and standard independent
 provenance/signature verification guidance for users needing stronger assurance.
-Platform signing policy under ADR-0068 remains distinct from GitHub provenance.
+The Stage C Sigstore signature is the selected release signature. Authenticode
+and Developer ID/notarization are not performed for these platform binaries;
+platform signing remains a separate future decision under ADR-0068.
 
 Benefits are one VMM-host check command per relevant host, ordinary artifacts and
 permissions, fewer manual failure points and one user setup command per platform.
@@ -236,18 +239,11 @@ and supplier management; they are not an ATO claim.
 
 ## Transition and open decisions
 
-Keep this proposal and its implementation PR draft until the pipeline is operable
-and reviewed. Activation requires consistent release/qualification guidance,
-reviewed workflow permissions and demonstrated native installation and host
-acceptance. Remove unused Python publication code as part of implementation;
-the merged publisher has not been used to make a release. Maintain only one
-publisher for the Python channel. Keep Bash releases independent until explicitly
-approved migration; accepting this ADR alone does not flip defaults.
-
-Before activation, maintainers must select supported native runner hosts and
-their owners, required platform-signing policy and release-actor authorization.
-Those setup decisions are activation prerequisites. A future interactive version
-manager is optional and not a release blocker.
+The merged workflow is the single publisher for Python previews; it has not yet
+made a release. Keep Bash releases independent until an explicit default-change
+decision. A future interactive version manager is optional and not a release
+blocker. Broader differing-version upgrade, back-out, uninstall and
+unsupported-host acceptance remains a known limitation, not a publication block.
 
 ## Links / tracking
 
@@ -256,4 +252,4 @@ manager is optional and not a release blocker.
   [signing](0068-release-signing-scaffolding.md) and
   [release setup](../howto/release-gate-setup.md).
 
-AI-assisted proposal by OpenCode; human review and activation remain required.
+AI-assisted implementation; human review remains required.

@@ -2,6 +2,7 @@
 title: "Legacy Bash/Bats test-suite classification inventory"
 status: current
 date: 2026-11-03
+last_updated: "2026-12-15"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "CA-2", "CA-7", "SI-2"]
@@ -305,7 +306,7 @@ probing, and `run()` stdin detachment are covered again in `05-install.bats` and
 | `06`: verifies WHP; probes WHP via the API; installs Git for Windows via WinGet; msb WinGet id configurable and version-checked; msb version policy in lockstep with `install.sh`; msb version parser suffix policy | 6 | retire | **WinGet obsolete; WHP API probe and `msb` version policy re-covered.** `install.ps1` no longer runs WinGet; WHP API probing (`WHvGetCapability`) and `msb` version-policy probing are re-covered in `06-windows-install.bats`. |
 | `06`: atomically verifies and publishes the embedded validator runtime | 1 | retire | **Superseded.** The runtime ships inside the release zip, which is verified whole ("verifies the zip against SHA256SUMS before writing"). |
 | `06`: launcher provides the validator runtime to Git Bash; converts Windows paths before the Git Bash handoff; rejects the WSL bash shim; `acq.cmd` delegates without an execution-policy bypass | 4 | preserve | The code ships (`acq.ps1`, `acq.cmd`). `py-acq/tests/test_windows_launchers.py` covers argv forwarding and restoring `ACQ_PROVIDER_INPUT_DATA_DIR`, not these guards: **gap G21**. |
-| `06`: legacy publisher workflow publishes Windows preview assets; wheelhouse tar path matches the upload path; wheelhouse tar extracts into a platform subdir | 3 | retire | **Historical publisher detail (ADR-0057):** the never-used publisher was retired under ADR-0081. The current simple release pipeline retains its own package acceptance coverage. |
+| `06`: legacy publisher workflow publishes Windows preview assets; wheelhouse tar path matches the upload path; wheelhouse tar extracts into a platform subdir | 3 | retire | **Historical publisher detail (ADR-0057):** the never-used publisher was retired under ADR-0081. The current Python release pipeline retains its own package acceptance coverage. |
 | `06`: wheelhouse `SHA256SUMS` never hashes itself; `install-provider-input-wheelhouse` installs into the platform subdir; `setup-provider-input-validator` wheelhouse paths match | 3 | re-express | Still-shipping behaviour with no remaining test: **gap G22**. |
 
 ---

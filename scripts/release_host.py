@@ -299,6 +299,50 @@ def outcome(results: dict) -> str:
     return 'BLOCKED' if missing or 'BLOCKED' in values else 'PASS'
 
 
+_KEY_NAMES = {'type', 'part', 'text', 'id', 'sessionID', 'messageID', 'timestamp', 'time',
+              'snapshot', 'reason', 'tokens', 'cost', 'tool', 'callID', 'state', 'error',
+              'name', 'data'}
+_EVENT_TYPES = {'text', 'step_start', 'step_finish', 'tool_use', 'error', 'reasoning'}
+
+
+def _key_summary(mapping: dict) -> str:
+    known = sorted(key for key in mapping if key in _KEY_NAMES)
+    other = len(mapping) - len(known)
+    return ','.join(known + ([f'other{other}'] if other else []))
+
+
+def inference_shape(output: str) -> str:
+    """Describe only the event structure of captured output; never any content.
+
+    Reports event types and key names only from fixed vocabularies (anything else
+    is counted as "other"), plus whether some text event is exactly the requested
+    reply. Values, unknown member names, paths, ids and model text are never included.
+    """
+    if not isinstance(output, str) or len(output) > 262144:
+        return 'unreadable'
+    parts = []
+    for line in output.splitlines()[:20]:
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            parts.append('non-json')
+            continue
+        if not isinstance(event, dict):
+            parts.append('non-object')
+            continue
+        kind = event.get('type')
+        label = kind if kind in _EVENT_TYPES else 'other'
+        keys = _key_summary(event)
+        body = event.get('part')
+        inner = ''
+        if isinstance(body, dict):
+            inner = '/' + _key_summary(body)
+            if label == 'text' and body.get('text') == 'READY':
+                label += '=READY'
+        parts.append(f'{label}[{keys}{inner}]')
+    return ' '.join(parts) or 'empty'
+
+
 def inference_event_observed(output: str) -> bool:
     """Accept only one text event whose text is exactly the requested reply.
 
@@ -427,6 +471,9 @@ def inference_check(command: list[str], workspace: Path, private: Path) -> str:
                          label='Run one inference request', timeout=180, env=environment)
             if result.returncode == 0 and inference_event_observed(result.stdout):
                 status = 'PASS'
+            else:
+                print(f'msb: inference exit {result.returncode}; observed event shape: '
+                      f'{inference_shape(result.stdout)}', flush=True)
     finally:
         # Also remove a partially-created nonce sandbox. Output remains captured
         # and unreported regardless of the cleanup result.
