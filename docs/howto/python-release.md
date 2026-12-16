@@ -3,7 +3,7 @@ title: "Python release workflow"
 description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
 status: canonical
 tier: 3
-last_updated: "2026-12-15"
+last_updated: "2026-12-16"
 related_files: ["../adr/0081-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/python-release.yml", "../../scripts/release_host.py"]
 ---
 
@@ -63,9 +63,13 @@ be downloaded with the host command; they are not release qualification.
     `acq secret has -g usai` against the operator's normal global secret store;
     it never reads or displays a credential value. The isolated candidate then
     resolves that entry normally and runs OpenCode with a tool-free prompt.
-    Captured inference output is never printed or copied into the report. Until
-    a strict JSON event parser accepts the observed schema, the advisory
-    `inference` result is `BLOCKED` with a fixed message. This advisory result
+    Captured inference output is never printed or copied into the report. The
+    strict JSON event parser accepts only the observed schema with exactly one
+    `READY` text reply and permitted lifecycle events; a successful command and
+    accepted stream can report advisory `inference: PASS`. Refusal, unavailable
+    execution or rejected output reports `BLOCKED`; expected refusal or execution
+    errors still preserve required results after final candidate byte checks.
+    Operator interrupts remain interrupts. This advisory result
     never changes the required MSB backend verdict. The nonce sandbox is created in
     the operator's real MSB home (not a private one, so the cached image is
     reused), and it and the private candidate state are removed after the attempt;
@@ -133,7 +137,10 @@ Known limitations, which are not publication blockers:
   change-sensitive live selection and quarterly currency.
   The current reused oracle has best-effort teardown, not a verified process
   absence check. The host wrapper preserves observed virtualization PASS and
-  separately checks removal of POSIX MSB's private state directory. The
+  separately checks removal of POSIX MSB's private state directory. On Windows,
+  where MSB's home is not redirected, it checks removal of the oracle's isolated
+  ACQ directories, including its credential store. It does not claim removal of
+  unobserved credentials from shared backend state. The
   `cleanup` (process absence) field stays BLOCKED and advisory because MSB offers
   no supported process-absence API; private-state and catalog/volume cleanup are
   gating.
