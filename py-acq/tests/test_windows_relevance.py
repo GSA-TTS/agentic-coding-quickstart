@@ -52,13 +52,11 @@ REQUIRED = {
     "scripts/test-acq-lib.sh", "scripts/refresh-kitbundle",
     "scripts/pytest_shard.py",
     "scripts/pytest_platform_selection.py",
-    # Publisher contract tests import the helpers and read the npm templates/workflow.
-    "scripts/preview_candidate.py", "scripts/preview_collisions.py",
-    "scripts/preview_packaging.py", "scripts/preview_publish_gate.py",
-    "scripts/preview_publisher.py", "scripts/preview_provenance.py", "scripts/preview_routes.py",
-    "scripts/preview_tap.py", "scripts/preview_tools.py", "scripts/preview_evaluation.py",
-    "scripts/preview-npm-install.cjs", "scripts/preview-npm",
-    ".github/workflows/python-preview.yml",
+    "scripts/release_acceptance.py", "scripts/release_candidate.py", "scripts/release_host.py",
+    "scripts/release_installers.py", "scripts/release_oracle.py", "scripts/release_progress.py",
+    "scripts/release_msb_cleanup.py",
+    "scripts/release_publish.py", "scripts/release_tools.py",
+    ".github/workflows/python-release.yml",
     "qualification", "docs/qualification-ledger.json",
     "test/bats/06-windows-install.bats", "test/bats/55-version.bats",
     "test/bats/117-msys-path-forms.bats",
@@ -79,6 +77,7 @@ REQUIRED = {
 # (docs/qualification-ledger.json is listed; the rest of docs/ is prose).
 NOT_INPUTS = {
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
+    "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",
@@ -98,8 +97,6 @@ NOT_INPUTS = {
     ".github/ISSUE_TEMPLATE/", ".github/linters/", ".github/keys/",
     ".github/dependabot.yml", ".github/pull_request_template.md", ".github/release.yml",
     ".github/workflows/markdown-quality.yml", ".github/workflows/pr-lint.yml",
-    ".github/workflows/simple-python-release.yml",  # Dispatch-only registration; Windows jobs do not read it.
-    ".github/workflows/python-release.yml",  # Dispatch-only registration; Windows jobs do not read it.
     # the dispatch-only macOS uninstall acceptance workflow and the scripts only it runs
     ".github/workflows/macos-uninstall-acceptance.yml", "scripts/test-uninstall-macos",
     "scripts/uninstall-acceptance-helper.py", "scripts/uninstall-acceptance-lib.sh",

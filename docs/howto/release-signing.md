@@ -1,9 +1,9 @@
 ---
 title: "Release signing setup"
-description: "Inactive preview signing scaffold and separately approved publication prerequisites"
+description: "Active Sigstore keyless signing for Python releases and separate platform-signing guidance"
 status: canonical
 tier: 2
-last_updated: "2026-11-30"
+last_updated: "2026-12-15"
 audience: "maintainers"
 keywords: ["release", "signing", "sigstore", "cosign", "authenticode", "codesign", "notarization"]
 related_files: [".github/workflows/release.yml", ".github/workflows/build-assets.yml", "docs/adr/0068-release-signing-scaffolding.md", "docs/howto/release-gate-setup.md"]
@@ -13,45 +13,42 @@ review_cycle: "quarterly"
 
 # Release signing setup
 
-ADR-0068 records an optional signing scaffold. ADR-0053 now separates the
+ADR-0068 records signing choices. ADR-0053 separates the
 stable Bash workflow from the Python builder: `release.yml` no longer calls
-the preview signing scaffold or a Sigstore publisher. `build-assets.yml`
+the preview signing scaffold or the ADR-0081 release pipeline. `build-assets.yml`
 retains optional Windows/macOS signing steps for separately authorized trusted
 calls, but produces nonpublished fixture artifacts. No signing or publication
-activation is authorized by this guide or the bounded M1 separation.
-
-The following is an activation reference for a future separately reviewed
-preview publisher, not instructions to set variables/secrets now. That publisher
-must require explicit `5.0.0-rc.N`, accepted-main source, exact hashes and current
-evidence before releasing bytes. Never put credential values in source or logs.
+activation is authorized for the independent Bash release workflow by this guide.
+The active ADR-0081 Python pipeline requires explicit `5.0.0-rc.N`, an
+accepted-main source, exact hashes, and environment approval. Never put
+credential values in source or logs.
 
 ## Sigstore keyless (every platform)
 
-The removed historical publish scaffold used variable `ENABLE_COSIGN_SIGNING`,
-GitHub's OIDC identity (`id-token: write`) and cosign v3.1.4 to sign
+The Python publish job uses GitHub's OIDC identity (`id-token: write`) and
+cosign v3.1.4 to sign
 `SHA256SUMS`, publishing `SHA256SUMS.sigstore.json`. The checksums enumerate all
 payload assets, including standalone validator wheelhouses, and therefore covered
 their bytes transitively. Supplier digest pins protect runtime inputs; GitHub
-attestations cover published files. The stable workflow currently attests its
-Bash assets but does not create this Sigstore bundle; a preview publisher must
-reintroduce and verify its own reviewed signing identity before activation.
+attestations cover published files. The Python publisher verifies the local
+bundle before creating a draft and verifies the downloaded bundle before
+undrafting it.
 
 Verify the workflow identity and issuer, then verify the payload checksums:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-  --certificate-identity-regexp '^https://github.com/OWNER/REPO/\.github/workflows/release\.yml@refs/heads/main$' \
+  --certificate-identity 'https://github.com/GSA-TTS/agentic-coding-quickstart/.github/workflows/python-release.yml@refs/heads/main' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum --check SHA256SUMS
 ```
 
-Replace OWNER/REPO with the trusted repository, escaping regex metacharacters.
-Use the exact expected triggering workflow ref; the release workflow runs on
-`main` while its reusable builder checks out the release tag. Do not accept an
-unrestricted identity regex. GitHub attestations can also be checked with
-`gh attestation verify FILE --repo OWNER/REPO` for each downloaded file.
+This is an exact identity match, not a regex. Do not accept an unrestricted
+identity pattern. GitHub attestations can also be checked with
+`gh attestation verify FILE --repo GSA-TTS/agentic-coding-quickstart` for each
+downloaded asset.
 
-## Windows Authenticode
+## Windows Authenticode (future separate decision)
 
 Set variable `ENABLE_WINDOWS_SIGNING` to `true` and create all these secrets:
 
@@ -96,7 +93,7 @@ Get-AuthenticodeSignature ./acq.ps1 | Format-List Status,SignerCertificate
 Require `Valid` and the expected publisher certificate. Signing does not override
 fleet AppLocker or WDAC policy.
 
-## macOS Developer ID and notarization
+## macOS Developer ID and notarization (future separate decision)
 
 Set variable `ENABLE_MACOS_SIGNING` to `true` and create all these secrets:
 
