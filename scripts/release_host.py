@@ -934,7 +934,10 @@ def submission_consent(issue: str, report: dict) -> bool:
     print(f"Repository: {REPOSITORY}; issue: {issue}; outcome: {report['outcome']}; "
           f"platform: {report['platform']}; run id: {report['candidate']['run_id']}; "
           f"default: {'Yes' if default else 'No'}")
-    answer = input(f'Post this report to issue {issue}? [Y/n] ').strip().lower()
+    try:
+        answer = input(f'Post this report to issue {issue}? [Y/n] ').strip().lower()
+    except EOFError:
+        return False
     return default if not answer else answer in {'y', 'yes'}
 
 

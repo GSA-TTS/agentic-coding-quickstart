@@ -93,7 +93,7 @@ be downloaded with the host command; they are not release qualification.
    not authorize publication.
    Alternatively, from the reviewed tooling checkout on the maintainer's host,
    use `python3 -m scripts.release_approve --run RUN_ID --issue N`. This optional
-   interactive route verifies the candidate, lists the newest candidate-bound
+   interactive route verifies the candidate, lists the newest matching host
    reports from repository writers, and asks you to type `publish <version>`
    exactly. MISSING or BLOCKED platforms refuse by default: to proceed, first
    supply a one-line reason (at most 300 characters, no control characters), then
@@ -103,6 +103,13 @@ be downloaded with the host command; they are not release qualification.
    same environment approval with report links and your attestation; it does not
    bypass reviewer eligibility or change the workflow gate. The official
    repository is the default and the only accepted `--repo` value.
+   It prints the run attempt, pending environment id, manifest hash, version,
+   source SHA and platform table, then rechecks them after exact confirmation
+   (no surrounding whitespace is accepted). Any change requires restarting the
+   tool with fresh confirmation. The recheck narrows but cannot eliminate the
+   window because the approval API accepts no candidate or attempt precondition:
+   do not rerun or edit the reporting issue while approving. This is a convenience
+   around the same environment approval, not a stronger gate.
 
 GitHub provides an optional approval comment, **not a custom evidence form**.
 See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).

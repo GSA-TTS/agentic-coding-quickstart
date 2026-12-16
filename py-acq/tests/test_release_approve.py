@@ -19,12 +19,12 @@ host = importlib.import_module('scripts.release_host')
 
 @pytest.fixture
 def approve_stub(monkeypatch):
-    identity = {'version': '5.0.0-rc.1', 'source_sha': 'a' * 40, 'run_id': '123'}
+    identity = {'version': '5.0.0-rc.1', 'source_sha': 'a' * 40, 'run_id': '123', 'run_attempt': '1'}
     state = SimpleNamespace(
         identity=identity, hash='b' * 64, calls=[], posts=[], answer='publish 5.0.0-rc.1',
         permissions={}, post_failure=False, post_timeout=False, reason='',
         metadata={'id': 123, 'path': candidate.WORKFLOW, 'head_branch': 'main',
-                  'event': 'workflow_dispatch'},
+                  'event': 'workflow_dispatch', 'run_attempt': 1, 'status': 'waiting'},
         pending=[{'environment': {'id': 42, 'name': approval.ENVIRONMENT},
                   'current_user_can_approve': True}], comments=[], prompts=[])
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
@@ -212,7 +212,10 @@ def test_approve_newest_qualifying_comment_wins(approve_stub, capsys):
 
 
 @pytest.mark.parametrize('answer', ['', 'y', 'yes', 'publish 5.0.0-rc.2', 'publish  5.0.0-rc.1',
-                                  'PUBLISH 5.0.0-rc.1', 'publish\t5.0.0-rc.1'])
+                                  'PUBLISH 5.0.0-rc.1', 'publish\t5.0.0-rc.1',
+                                  ' publish 5.0.0-rc.1', 'publish 5.0.0-rc.1 ',
+                                  'publish 5.0.0-rc.1\t', 'publish 5.0.0-rc.1\r',
+                                  ' publish 5.0.0-rc.1 \n'])
 def test_approve_exact_confirmation_declines(approve_stub, answer, capsys):
     approve_stub.answer = answer
     assert run_approve() == 0
@@ -282,7 +285,7 @@ def test_approve_reason_still_requires_exact_phrase(approve_stub):
 
 
 def test_approve_post_exact_body_and_safe_comment(approve_stub, capsys, monkeypatch):
-    approve_stub.answer = ' publish 5.0.0-rc.1 \n'
+    approve_stub.answer = 'publish 5.0.0-rc.1'
     approve_stub.pending.append({'environment': {'id': 99, 'name': 'other'}})
     monkeypatch.setenv('GITHUB_TOKEN', 'ghp_SYNTHETIC_NOT_A_REAL_TOKEN')
     approve_stub.metadata['response_header'] = 'ghp_SYNTHETIC_NOT_A_REAL_TOKEN'
@@ -301,6 +304,48 @@ def test_approve_post_exact_body_and_safe_comment(approve_stub, capsys, monkeypa
     output = capsys.readouterr()
     assert 'ghp_SYNTHETIC_NOT_A_REAL_TOKEN' not in output.out + output.err + comment
     assert 'Approval POST response:' in output.out and 'Watch: gh run watch 123' in output.out
+    assert 'Run attempt: 1; status: waiting; pending environment id: 42' in output.out
+    assert len(approve_stub.posts) == 1
+    assert sum(argv[2].endswith('/comments') for argv, _ in approve_stub.calls) == 2
+
+
+@pytest.mark.parametrize('change,expected', [
+    ('run_attempt', 'run_attempt'), ('status', 'status'), ('hash', 'manifest_sha256'),
+    ('environment', 'environment_id'), ('no_pending', 'pending deployment'),
+    ('not_approvable', 'cannot approve'), ('edit_report', 'table'), ('add_report', 'table'),
+    ('version', 'version'), ('source', 'source_sha'),
+])
+def test_approve_recheck_changes_refuse(approve_stub, monkeypatch, capsys, change, expected):
+    def answer(prompt):
+        assert prompt.startswith('Type publish')
+        if change == 'run_attempt':
+            approve_stub.metadata['run_attempt'] = 2
+        elif change == 'status':
+            approve_stub.metadata['status'] = 'in_progress'
+        elif change == 'hash':
+            approve_stub.hash = 'c' * 64
+        elif change == 'environment':
+            approve_stub.pending[0]['environment']['id'] = 43
+        elif change == 'no_pending':
+            approve_stub.pending = []
+        elif change == 'not_approvable':
+            approve_stub.pending[0]['current_user_can_approve'] = False
+        elif change == 'edit_report':
+            alter_report(approve_stub.comments[0], outcome='BLOCKED')
+        elif change == 'add_report':
+            approve_stub.comments.append(report_comment(
+                approve_stub, approval.REQUIRED_PLATFORMS[0], 20,
+                created='2026-12-15T13:00:00Z'))
+        elif change == 'version':
+            approve_stub.identity['version'] = '5.0.0-rc.2'
+        else:
+            approve_stub.identity['source_sha'] = 'c' * 40
+        return 'publish 5.0.0-rc.1'
+    monkeypatch.setattr('builtins.input', answer)
+    assert run_approve() == 2
+    assert not approve_stub.posts
+    error = capsys.readouterr().err
+    assert expected in error and 'fresh typed confirmation' in error
 
 
 @pytest.mark.parametrize('failure', ['nonzero', 'timeout'])

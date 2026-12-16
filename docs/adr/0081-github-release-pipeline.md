@@ -117,6 +117,13 @@ The workflow's protected environment remains the publication gate, and the
 existing GitHub UI approval route remains valid. Workflow policy, installer
 defaults and the Stage C job are unchanged.
 
+The tool prints the run attempt, pending environment id, candidate identity and
+platform table, then rechecks them after confirmation before submitting approval.
+Any change requires restarting with fresh typed confirmation. This narrows but
+cannot eliminate the race window: the approval API accepts no candidate or attempt
+precondition. Do not rerun the workflow or edit the reporting issue while approving.
+The tool is a convenience around the same environment approval, not a stronger gate.
+
 ### Build once, accept the packages, then publish
 
 The workflow validates source and version, refuses existing version identities,

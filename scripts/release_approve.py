@@ -1,4 +1,4 @@
-"""Interactive, candidate-bound Stage C environment approval (ADR-0081)."""
+"""Interactive Stage C environment approval with evidence rechecks (ADR-0081)."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def api(endpoint: str, *, paginate: bool = False, body: dict | None = None):
         raise ValueError(message) from exc
 
 
-def pending_environment(repo: str, run_id: str) -> int:
+def pending_environment(repo: str, run_id: str) -> dict:
     metadata = api(f'repos/{repo}/actions/runs/{run_id}')
     if not isinstance(metadata, dict) or (
         str(metadata.get('id')), metadata.get('path'), metadata.get('head_branch'),
@@ -71,7 +71,12 @@ def pending_environment(repo: str, run_id: str) -> int:
     identifier = matches[0]['environment'].get('id')
     if type(identifier) is not int or identifier < 1:
         raise ValueError('invalid approval environment id')
-    return identifier
+    attempt, status = metadata.get('run_attempt'), metadata.get('status')
+    if type(attempt) is not int or attempt < 1 or status not in (
+        'queued', 'in_progress', 'waiting', 'pending', 'requested', 'completed',
+    ):
+        raise ValueError('invalid run attempt or status')
+    return {'run_attempt': str(attempt), 'status': status, 'environment_id': identifier}
 
 
 def verified_candidate(run_id: str) -> tuple[dict, str]:
@@ -221,9 +226,42 @@ def reason_comment(reason: str, unverified: str) -> str:
 def approval_comment(candidate: dict, manifest_hash: str, table: str,
                      reason: str = '', unverified: str = '') -> str:
     return (f"Publish {candidate['version']}\nSource SHA: {candidate['source_sha']}\n"
-            f'Manifest SHA-256: {manifest_hash}\n\n{table}\n\n'
+            f"Run attempt: {candidate['run_attempt']}\nManifest SHA-256: {manifest_hash}\n\n{table}\n\n"
             'This approval is the attestation of the human at the keyboard.'
             + reason_comment(reason, unverified))
+
+
+def approval_snapshot(args) -> tuple[dict, dict]:
+    snapshot = pending_environment(args.repo, args.run)
+    candidate, manifest_hash = verified_candidate(args.run)
+    if candidate['run_attempt'] != snapshot['run_attempt']:
+        raise ValueError('run_attempt changed during candidate retrieval; restart the tool with fresh confirmation')
+    selected = reports(args.repo, args.issue, candidate, manifest_hash)
+    snapshot.update(manifest_sha256=manifest_hash, version=candidate['version'],
+                    source_sha=candidate['source_sha'],
+                    table=platform_table(args.repo, args.issue, selected))
+    return snapshot, selected
+
+
+def require_unchanged(before: dict, after: dict) -> None:
+    changed = [key for key in after if before[key] != after[key]]
+    if changed:
+        raise ValueError('approval snapshot changed: ' + ', '.join(changed)
+                         + '; restart the tool with fresh typed confirmation; nothing written')
+
+
+def recheck(args, snapshot: dict) -> None:
+    try:
+        current = pending_environment(args.repo, args.run)
+    except (ValueError, TypeError) as exc:
+        raise ValueError(f'pending deployment or run changed: {exc}; restart the tool with fresh typed confirmation') from exc
+    require_unchanged(snapshot, current)
+    candidate, manifest_hash = verified_candidate(args.run)
+    require_unchanged(snapshot, {'run_attempt': candidate['run_attempt'],
+                               'manifest_sha256': manifest_hash, 'version': candidate['version'],
+                               'source_sha': candidate['source_sha']})
+    selected = reports(args.repo, args.issue, candidate, manifest_hash)
+    require_unchanged(snapshot, {'table': platform_table(args.repo, args.issue, selected)})
 
 
 def approve(args) -> int:
@@ -233,12 +271,10 @@ def approve(args) -> int:
         raise ValueError('positive numeric run and issue IDs required')
     if not sys.stdin.isatty():
         raise ValueError('approval requires an interactive TTY')
-    environment_id = pending_environment(args.repo, args.run)
-    candidate, manifest_hash = verified_candidate(args.run)
-    selected = reports(args.repo, args.issue, candidate, manifest_hash)
-    table = platform_table(args.repo, args.issue, selected)
-    print(f"Version: {candidate['version']}; source SHA: {candidate['source_sha']}; "
-          f'manifest SHA-256: {manifest_hash}\n{table}')
+    snapshot, selected = approval_snapshot(args)
+    print(f"Run attempt: {snapshot['run_attempt']}; status: {snapshot['status']}; "
+          f"pending environment id: {snapshot['environment_id']}; version: {snapshot['version']}; "
+          f"source SHA: {snapshot['source_sha']}; manifest SHA-256: {snapshot['manifest_sha256']}\n{snapshot['table']}")
     allowed, reason_needed, text = may_proceed(selected)
     if not allowed:
         raise ValueError(text)
@@ -249,17 +285,18 @@ def approve(args) -> int:
         if not reason:
             print('Approval refused by default; no reason supplied, nothing written.')
             return 0
-    phrase = f"publish {candidate['version']}"
+    phrase = f"publish {snapshot['version']}"
     try:
-        confirmed = input(f'Type {phrase} to approve publication: ').strip() == phrase
+        confirmed = input(f'Type {phrase} to approve publication: ') == phrase
     except EOFError:
         confirmed = False
     if not confirmed:
         print('Approval declined; nothing written.')
         return 0
+    recheck(args, snapshot)
     response = api(f'repos/{args.repo}/actions/runs/{args.run}/pending_deployments', body={
-        'environment_ids': [environment_id], 'state': 'approved',
-        'comment': approval_comment(candidate, manifest_hash, table, reason, text),
+        'environment_ids': [snapshot['environment_id']], 'state': 'approved',
+        'comment': approval_comment(snapshot, snapshot['manifest_sha256'], snapshot['table'], reason, text),
     })
     # Only response shape is printed: GitHub payloads may contain arbitrary text.
     summary = f'{len(response)} deployment records' if isinstance(response, list) else 'JSON response received'

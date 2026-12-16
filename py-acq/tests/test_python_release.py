@@ -366,6 +366,22 @@ def test_submission_comment_link(tmp_path, monkeypatch, capsys, stdout, valid):
         assert 'Add this comment link' not in output
 
 
+def test_submission_eof_declines_and_keeps_report(tmp_path, monkeypatch, capsys):
+    from scripts import release_host
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
+    def eof(prompt):
+        raise EOFError
+    monkeypatch.setattr('builtins.input', eof)
+    calls = []
+    monkeypatch.setattr(subprocess, 'run', lambda *args, **kw: calls.append(args))
+    path = tmp_path / 'report.json'
+    path.write_text('retained report')
+    report = {'outcome': 'PASS', 'platform': 'linux-x86_64', 'candidate': {'run_id': '123'}}
+    release_host.submit('742', path, report)
+    assert not calls and path.read_text() == 'retained report'
+    assert 'Report kept locally' in capsys.readouterr().out
+
+
 def test_submission_failure_retains_report(tmp_path, monkeypatch):
     from scripts import release_host
     monkeypatch.setattr(sys.stdin, 'isatty', lambda: True)
