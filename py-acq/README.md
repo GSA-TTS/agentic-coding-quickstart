@@ -3,15 +3,17 @@ title: "acq-py — Python implementation of acq v1"
 description: "Implementation, usage, and verification of the Python acq wrapper"
 status: canonical
 tier: 2
-last_updated: "2026-12-08"
+last_updated: "2026-12-10"
 ---
 
 # acq-py — Python implementation of acq v1
 
 This directory is the Python implementation of the `acq` wrapper (ADR-0056).
-It implements every subcommand the Bash `acq help` lists and all documented
+It implements the shared subcommands and all documented
 `run`/`create` flags (`--clone` among them) on both backends (msb and sbx).
 Some intentional security and UX differences from Bash are documented; for
+example, bundled `kit skills` inspection and floating-source lifecycle are
+currently Bash-only. Python requires explicit immutable remote pins. For
 example, a kit outside the pinned built-in bundle is applied only when its ref
 is pinned to a full commit, and a local kit directory is copied into acq's
 private cache and checked there before it is applied. ADR-0065 and ADR-0066
@@ -529,10 +531,9 @@ Deliberate differences from Bash:
   from Python's own registries, and each binding carries its own layer. The
   human report marks a flag or env value with `[from X]`. Shared settings match
   Bash line for line, plus a Python note that extra and provider kits apply only
-  from the built-in bundle or pinned to a commit. Bash also reports
-  `local_kit_dirs`; Python does not currently implement that collection-discovery
-  setting and omits the line. The report parity test checks this specific
-  difference for both default and configured paths. Userinfo in a kit ref
+   from the built-in bundle or pinned to a commit. Bash local collections now use
+   the unified typed source registry; Python does not import this format and
+   reports that sources require explicit Python registration. Userinfo in a kit ref
   (`https://user:token@host`) is shown as `***@host`.
 * **Stricter failures.** A `config.yaml` write that fails exits 1 (Bash ignores
   it), a malformed `ACQ_PROVIDER_CREDENTIAL_BINDINGS` is `validation_failed`, and

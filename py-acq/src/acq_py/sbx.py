@@ -1592,7 +1592,7 @@ def _revoke_failed(repo: str, prefix: str, reason: str, desired: str | None = No
         errors.FAILURE,
         f"{reason}, so sbx kit.allowedSources still permits '{prefix}'; "
         f"kit source '{repo}' was not removed",
-        f"{fix}; then re-run: acq kit-source rm {repo}",
+        f"{fix}; then re-run: acq kit source rm {repo}",
     )
 
 

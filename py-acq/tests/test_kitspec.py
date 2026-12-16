@@ -205,6 +205,20 @@ def _scalar_difference_input(text: str, section: str) -> bool:
 # Hand-written hostile and edge-case specs.
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("field,label", [
+    ("path", "unsafe path"), ("source", "unsafe source"),
+    ("mode", "invalid mode"), ("phase", "unknown phase"),
+])
+@pytest.mark.parametrize("control", ["\t", "\x1b", "\x07", "\x7f"])
+def test_rejected_file_diagnostics_encode_control_bytes(tmp_path, field, label, control):
+    path = tmp_path / "spec.yaml"
+    contents = "files:\n  - path: valid\n" if field != "path" else "files:\n"
+    contents += f"  {'-' if field == 'path' else ' '} {field}: a{control}b\n"
+    path.write_text(contents)
+    spec = kitspec.load_spec(path)
+    assert not spec.files
+    assert spec.warnings["files"] == (f"kit-translate: skipping file with {label}: a?b",)
+
 EDGE_SPECS: dict[str, str] = {
     "files-validation": """\
 schemaVersion: "hybrid/v1"
@@ -767,7 +781,7 @@ def test_a_file_entry_with_an_unknown_phase_is_skipped():
     assert [(f.path, f.phase) for f in spec.files] == [("/home/agent/b", "initFiles"), ("/home/agent/c", "")]
     assert list(spec.warnings["files"]) == [
         "kit-translate: skipping file with unknown phase: boot",
-        "kit-translate: skipping file with unknown phase: init\tFiles",
+        "kit-translate: skipping file with unknown phase: init?Files",
     ]
     assert all(len(f.record().split("\t")) == 5 for f in spec.files)
 

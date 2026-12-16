@@ -10,6 +10,7 @@ from .. import (
     backends,
     envelope,
     errors,
+    kit_catalog,
     kit_fetch,
     kit_msb,
     kit_sbx,
@@ -38,6 +39,17 @@ def _print_kit_list_human(data: dict) -> None:
         print("Extra kits (ACQ_EXTRA_KITS):")
         for name in data["extra"]:
             print(f"  - {name}")
+    for source in data["remote_sources"]:
+        print(f"\nAvailable remote kits: {source['repository']} "
+              f"(ref={source['ref']}, dir={source['directory']})")
+        if source["discovery_status"] != "reachable":
+            print(f"  (unavailable: {source['error']['message']})")
+        elif not source["kits"]:
+            print("  (no kits discovered)")
+        else:
+            for kit in source["kits"]:
+                suffix = " (provider)" if kit["provider"] else ""
+                print(f"  - {kit['id']}{suffix}")
 
 
 def run_kit_list(emit_json: bool) -> int:
@@ -48,6 +60,7 @@ def run_kit_list(emit_json: bool) -> int:
         return common._operational_failure("kit list", errors.VALIDATION_FAILED, problem,
                                            kits.REMOTE_REF_REMEDIATION, emit_json)
     data = kits.kit_list_data()
+    data["remote_sources"] = kit_catalog.remote_sources()
     if emit_json:
         print(json.dumps(envelope.success("kit list", data)))
     else:
@@ -449,7 +462,7 @@ def _print_kit_source_ls_human(data: dict) -> None:
 def run_kit_source_ls(emit_json: bool) -> int:
     data = kits.kit_source_ls_data()
     if emit_json:
-        print(json.dumps(envelope.success("kit-source ls", data)))
+        print(json.dumps(envelope.success("kit source ls", data)))
     else:
         _print_kit_source_ls_human(data)
     return errors.EXIT_SUCCESS
@@ -459,13 +472,13 @@ def run_kit_source_add(parsed, emit_json: bool) -> int:
     repo = kits.normalize_repo(parsed.repo)
     if repo is None:
         return common._usage_failure(
-            "kit-source add",
+            "kit source add",
             f"invalid repository: {parsed.repo!r} (want host/owner/repo)",
             emit_json,
         )
     if kits.is_control_plane(repo):
         return common._operational_failure(
-            "kit-source add",
+            "kit source add",
             errors.VALIDATION_FAILED,
             "the built-in control-plane source is always trusted and cannot be re-added",
             "the control plane is the pinned trust anchor; add team/personal sources instead",
@@ -474,13 +487,13 @@ def run_kit_source_add(parsed, emit_json: bool) -> int:
     ref = parsed.ref
     if not ref:
         return common._usage_failure(
-            "kit-source add",
-            "kit-source add requires --ref <full-sha>",
+            "kit source add",
+            "kit source add requires --ref <full-sha>",
             emit_json,
         )
     if not kits.is_full_ref(ref):
         return common._operational_failure(
-            "kit-source add",
+            "kit source add",
             errors.KIT_REF_NOT_PINNED,
             f"kit source '{repo}' requires a full immutable ref (40/64-char SHA), got {ref!r}",
             "re-run with --ref <full-commit-sha>",
@@ -489,14 +502,14 @@ def run_kit_source_add(parsed, emit_json: bool) -> int:
     directory = kits.normalize_dir(parsed.dir)
     if directory is None:
         return common._usage_failure(
-            "kit-source add",
+            "kit source add",
             f"unsafe kit directory: {parsed.dir!r}",
             emit_json,
         )
     action = kits.set_source(repo, ref, directory)
     data = {"repository": repo, "ref": ref, "directory": directory, "action": action}
     if emit_json:
-        print(json.dumps(envelope.success("kit-source add", data)))
+        print(json.dumps(envelope.success("kit source add", data)))
     else:
         print(f"{action} kit source '{repo}' (@{ref}).")
     return errors.EXIT_SUCCESS
@@ -511,14 +524,14 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
     # validated here — the version floor and no-backend refusal do not apply.
     if backend_override is not None and backend_override not in backends.BACKENDS:
         return common._usage_failure(
-            "kit-source rm",
+            "kit source rm",
             f"unknown backend: {backend_override!r} (expected sbx or msb)",
             emit_json,
         )
     repo = kits.normalize_repo(parsed.repo)
     if repo is None:
         return common._usage_failure(
-            "kit-source rm",
+            "kit source rm",
             f"invalid repository: {parsed.repo!r} (want host/owner/repo)",
             emit_json,
         )
@@ -528,10 +541,10 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
     )
     if not registered:
         return common._operational_failure(
-            "kit-source rm",
+            "kit source rm",
             errors.KIT_SOURCE_NOT_FOUND,
             f"kit source '{repo}' is not registered",
-            "list trusted sources with 'acq kit-source ls'",
+            "list trusted sources with 'acq kit source ls'",
             emit_json,
         )
     # sbx-only: revoke the source from sbx's kit.allowedSources BEFORE the host
@@ -548,7 +561,7 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
     # When both backends are installed with no flag/env, auto-detect resolves msb,
     # so sbx's owner prefix is not revoked here — correct under the resolved-active-
     # backend scope, and it becomes revocable once kit-apply (ADR-0030) lands.
-    invalid = common._invalid_persisted_backend_failure(backend_override, "kit-source rm", emit_json)
+    invalid = common._invalid_persisted_backend_failure(backend_override, "kit source rm", emit_json)
     if invalid is not None:
         return invalid
     resolved = common._resolve_active_backend(backend_override)
@@ -556,11 +569,11 @@ def run_kit_source_rm(parsed, emit_json: bool, backend_override: str | None) -> 
         try:
             sbx.kit_source_revoked(repo)
         except sbx.SbxError as exc:
-            return common._operational_failure("kit-source rm", exc.code, exc.message, exc.remediation, emit_json)
+            return common._operational_failure("kit source rm", exc.code, exc.message, exc.remediation, emit_json)
     kits.remove_source(repo)
     data = {"repository": repo, "removed": True}
     if emit_json:
-        print(json.dumps(envelope.success("kit-source rm", data)))
+        print(json.dumps(envelope.success("kit source rm", data)))
     else:
         print(f"removed kit source '{repo}'.")
     return errors.EXIT_SUCCESS
