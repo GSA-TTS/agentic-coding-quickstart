@@ -1,4 +1,4 @@
-"""Edit-only, local 0.8.2 explicit-context SDK spike. Inert on import.
+"""Edit-only, local 0.8.4 explicit-context SDK spike. Inert on import.
 
 The caller owns a fresh process and immutable private two-package payload.
 See docs/explorations/python-sdk-transport.md for the trust boundary.
@@ -24,13 +24,13 @@ from typing import NoReturn
 
 from . import sdk_context_checks as checks
 
-VERSION = "0.8.2"
+VERSION = "0.8.4"
 MANIFEST = "sdk-manifest.json"
 PACKAGES = ("microsandbox", "microsandbox_core")
-DIST_INFO = "microsandbox-0.8.2.dist-info"
-CORE_DIST_INFO = "microsandbox_core-0.8.2.dist-info"
+DIST_INFO = "microsandbox-0.8.4.dist-info"
+CORE_DIST_INFO = "microsandbox_core-0.8.4.dist-info"
 ALLOWED_TOP_LEVEL = PACKAGES + (DIST_INFO, CORE_DIST_INFO)
-CORE_REQUIREMENT = "microsandbox-core==0.8.2"
+CORE_REQUIREMENT = "microsandbox-core==0.8.4"
 REQUIRED_FILES = (
     "microsandbox/__init__.py",
     "microsandbox_core/__init__.py",

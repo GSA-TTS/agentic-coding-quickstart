@@ -3,7 +3,7 @@ title: "Private SDK preparation packaging options"
 description: "Unselected offline SDK packaging options and qualification gates"
 status: draft
 tier: 2
-last_updated: "2026-12-01"
+last_updated: "2026-12-16"
 ---
 
 # Private SDK preparation packaging options
@@ -16,8 +16,8 @@ runtime pin, release activation, or native VM qualification is implied.
 | Bundle private SDK payload in every platform release | Single authenticated offline installation; payload and interpreter tested together | Larger releases; rebuild and review each platform archive when SDK/native components change |
 | Separately authenticated offline payload | Independent payload delivery and smaller base releases | Additional trusted manifest/signature distribution, compatibility policy and operator provisioning; absence must refuse, never download during launch |
 
-Both options require exact `microsandbox==0.8.2` and
-`microsandbox-core==0.8.2`, with no additional dependency closure silently accepted.
+Both options require exact `microsandbox==0.8.4` and
+`microsandbox-core==0.8.4`, with no additional dependency closure silently accepted.
 Resolve and review per-platform wheels before release; pin wheel SHA-256 hashes,
 authenticate the manifest independently of its payload, and verify every extracted
 file via `sdk_context_runtime.py`. Install offline into a private staging tree:
@@ -44,7 +44,7 @@ native tasks but is **not** proof that guest execution terminated.
 
 ## Evidence still missing; enforced refusal
 
-- The inspected 0.8.2 CLI JSON includes `name`, `created_at`, active configuration
+- The inspected 0.8.4 CLI JSON includes `name`, `created_at`, active configuration
   and storage, but not SDK database identity. The adapter requires matching native
   identity and home; missing identity refuses, never derives identity from name or
   timestamps. Supply an audited identity-bearing inspection contract before use.

@@ -94,11 +94,11 @@ def test_budgets_refuse_before_sdk_import(private, monkeypatch, budget):
 
 @pytest.mark.parametrize("sdk_meta,core_meta", [
     (
-        "Metadata-Version: 2.1\nName: microsandbox\nVersion: 0.8.2\n",
+        "Metadata-Version: 2.1\nName: microsandbox\nVersion: 0.8.4\n",
         CORE_METADATA,
     ),
     (
-        "Metadata-Version: 2.1\nName: microsandbox\nVersion: 0.8.2\n"
+        "Metadata-Version: 2.1\nName: microsandbox\nVersion: 0.8.4\n"
         "Requires-Dist: microsandbox-core==0.8.1\n",
         CORE_METADATA,
     ),
@@ -112,7 +112,7 @@ def test_budgets_refuse_before_sdk_import(private, monkeypatch, budget):
     ),
     (
         "Metadata-Version: 2.1\nName: microsandbox\nVersion: 0.8.1\n"
-        "Requires-Dist: microsandbox-core==0.8.2\n",
+        "Requires-Dist: microsandbox-core==0.8.4\n",
         CORE_METADATA,
     ),
     (
@@ -120,12 +120,12 @@ def test_budgets_refuse_before_sdk_import(private, monkeypatch, budget):
         "Metadata-Version: 2.1\nName: microsandbox-core\nVersion: 0.8.1\n",
     ),
     (
-        "Metadata-Version: 2.1\nName: unrelated\nVersion: 0.8.2\n",
+        "Metadata-Version: 2.1\nName: unrelated\nVersion: 0.8.4\n",
         CORE_METADATA,
     ),
     (
-        "Name: microsandbox\nName: microsandbox\nVersion: 0.8.2\n"
-        "Requires-Dist: microsandbox-core==0.8.2\n",
+        "Name: microsandbox\nName: microsandbox\nVersion: 0.8.4\n"
+        "Requires-Dist: microsandbox-core==0.8.4\n",
         CORE_METADATA,
     ),
 ])
@@ -138,11 +138,31 @@ def test_metadata_and_dependency_closure_exact(private, sdk_meta, core_meta):
     assert "microsandbox_core" not in sys.modules
 
 
+def test_previous_082_payload_version_refused_before_import(private):
+    # A fully coherent 0.8.2 payload (manifest, both dist-info names and METADATA,
+    # and the SDK's own reported version) would load if the runtime still pinned
+    # 0.8.2, so this fails when the pin is reverted.
+    root = Path(private.payload_root)
+    for old, new in ((runtime.DIST_INFO, "microsandbox-0.8.2.dist-info"),
+                     (runtime.CORE_DIST_INFO, "microsandbox_core-0.8.2.dist-info")):
+        (root / old).rename(root / new)
+    (root / "microsandbox-0.8.2.dist-info" / "METADATA").write_text(
+        SDK_METADATA.replace("0.8.4", "0.8.2"))
+    (root / "microsandbox_core-0.8.2.dist-info" / "METADATA").write_text(
+        CORE_METADATA.replace("0.8.4", "0.8.2"))
+    core_init = root / "microsandbox_core" / "__init__.py"
+    assert 'return "0.8.4"' in core_init.read_text()
+    core_init.write_text(core_init.read_text().replace('return "0.8.4"', 'return "0.8.2"'))
+    refused(replace(private, manifest_sha256=manifest(root, version="0.8.2")))
+    assert "microsandbox" not in sys.modules
+    assert "microsandbox_core" not in sys.modules
+
+
 def test_missing_core_dist_info_or_extra_dist_info_refused(private):
     root = Path(private.payload_root)
-    extra = root / "extra-0.8.2.dist-info"
+    extra = root / "extra-0.8.4.dist-info"
     extra.mkdir()
-    (extra / "METADATA").write_text("Name: extra\nVersion: 0.8.2\n")
+    (extra / "METADATA").write_text("Name: extra\nVersion: 0.8.4\n")
     refused(replace(private, manifest_sha256=manifest(root)))
     assert "microsandbox" not in sys.modules
     assert "microsandbox_core" not in sys.modules
@@ -159,8 +179,8 @@ def test_ambient_metadata_not_selected(private, tmp_path, monkeypatch):
         (dist / "METADATA").write_text(f"Name: {pkg_name}\nVersion: 9.9\n")
     monkeypatch.syspath_prepend(str(ambient))
     runtime.load_private_sdk_context(private)
-    assert importlib.metadata.version("microsandbox") == "0.8.2"
-    assert importlib.metadata.version("microsandbox-core") == "0.8.2"
+    assert importlib.metadata.version("microsandbox") == "0.8.4"
+    assert importlib.metadata.version("microsandbox-core") == "0.8.4"
 
 
 @pytest.mark.parametrize("target_pkg,suffix", [

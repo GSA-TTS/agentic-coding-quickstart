@@ -12,8 +12,8 @@ import pytest
 from acq_py import sdk_context_runtime as runtime
 
 # Non-ACQ names deliberately survive the repository's environment scrub.
-REAL_CONFIG = os.environ.get("PRIVATE_SDK082_PROBE_CONFIG", "")
-REAL_PYTHON = os.environ.get("PRIVATE_SDK082_PROBE_PYTHON", "")
+REAL_CONFIG = os.environ.get("PRIVATE_SDK084_PROBE_CONFIG", "")
+REAL_PYTHON = os.environ.get("PRIVATE_SDK084_PROBE_PYTHON", "")
 FAKE_CORE = '''"""FAKE microsandbox_core used only to test loader ordering and origin checks."""
 import os
 from types import SimpleNamespace
@@ -32,7 +32,7 @@ class LocalContext(Context):
         self.kind = ContextKind.LOCAL
         self.sandboxes = SimpleNamespace(context=self)
 def version():
-    return "0.8.2"
+    return "0.8.4"
 def resolve_runtime():
     return SimpleNamespace(msb_path=os.environ["MSB_PATH"],
                            libkrunfw_path=os.environ["MSB_LIBKRUNFW_PATH"])
@@ -60,17 +60,17 @@ __all__ = [
 SDK_METADATA = (
     "Metadata-Version: 2.1\n"
     "Name: microsandbox\n"
-    "Version: 0.8.2\n"
-    "Requires-Dist: microsandbox-core==0.8.2\n"
+    "Version: 0.8.4\n"
+    "Requires-Dist: microsandbox-core==0.8.4\n"
 )
 CORE_METADATA = (
     "Metadata-Version: 2.1\n"
     "Name: microsandbox-core\n"
-    "Version: 0.8.2\n"
+    "Version: 0.8.4\n"
 )
 
 
-def manifest(root, *, records=None, version="0.8.2"):
+def manifest(root, *, records=None, version="0.8.4"):
     if records is None:
         records = {}
         for path in root.rglob("*"):
