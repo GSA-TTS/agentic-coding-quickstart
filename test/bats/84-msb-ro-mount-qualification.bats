@@ -156,7 +156,7 @@ _assert_refused() { # NAME [MESSAGE_FRAGMENT]
 
 @test "gate: a version above the floor unlocks too" {
   local k="$STUBDIR/g2"; _ro_kit "$k"
-  _gate newer "$k" STUB_MSB_VERSION=0.7.9
+  _gate newer "$k" STUB_MSB_VERSION=0.8.4
   assert_success
   assert_regex "$(cat "$CALLS")" 'node /var/lib/acq/host/kit-files/'
 }

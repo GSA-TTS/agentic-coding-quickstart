@@ -787,6 +787,8 @@ def test_record_writes_use_unique_temp_names(monkeypatch, tmp_path):
 # ---------------------------------------------------------------------------
 
 def _capture_subprocess(monkeypatch, *, raise_timeout=False):
+    # Transport capture excludes the separate read-only version probe.
+    monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")
     calls: list[tuple[list[str], dict]] = []
 
     def fake_run(argv, **kwargs):

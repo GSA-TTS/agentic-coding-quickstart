@@ -293,7 +293,7 @@ def _ansi_code_page(monkeypatch):
 
 def _printing_backend(tmp_path, octal: str):
     binary = tmp_path / "backend"
-    binary.write_text(f"#!/bin/sh\nprintf '{octal}'\n", encoding="utf-8")
+    binary.write_text(f"#!/bin/sh\n[ \"$1\" = --version ] && {{ echo 'msb 0.8.4'; exit 0; }}\nprintf '{octal}'\n", encoding="utf-8")
     binary.chmod(0o755)
     return binary
 
