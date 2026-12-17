@@ -94,7 +94,9 @@ def test_cancellation_during_dispatch_never_redispatches(eventually_opens):
     async def scenario():
         handle = Handle([started(), exited(-9)])
         sandbox, state = Sandbox(handle, block=True), sdk.CleanupState()
-        task = asyncio.create_task(call(sandbox, state, cleanup_timeout=0.02))
+        # The budget only has to outlast the fake's immediate kill; the False case
+        # still expects the dispatch never to open, whatever the budget.
+        task = asyncio.create_task(call(sandbox, state, cleanup_timeout=0.5 if eventually_opens else 0.02))
         await sandbox.entered.wait()
         task.cancel("dispatch cancellation")
         if eventually_opens:

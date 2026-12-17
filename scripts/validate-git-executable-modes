@@ -70,6 +70,7 @@ acq-python
 scripts/assemble-release
 scripts/bats-shard
 scripts/build-uninstaller
+scripts/check-sdk-preparation-mutations
 scripts/diagnose-tls-intercept
 scripts/fetch-bash32-oci.py
 scripts/fix-exec-bits

@@ -1,4 +1,4 @@
-"""Local, unqualified microsandbox 0.7.16 preparation-only experiment.
+"""Local, unqualified microsandbox 0.8.2 preparation-only experiment.
 
 No resolver, lifecycle operations, credentials, HTTP or persistent evidence.
 See docs/explorations/python-sdk-transport.md for caller obligations and limits.
@@ -11,6 +11,7 @@ import importlib
 import importlib.metadata
 import math
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -22,6 +23,7 @@ from .runtime_preparation import (
     build_argv,
     parse_result,
 )
+from .sdk_context_runtime import LoadedSDKContext, require_loaded_context
 
 
 class TransportError(PreparationError):
@@ -30,6 +32,10 @@ class TransportError(PreparationError):
 
 class UncertainExecution(TransportError):
     """Caller must quarantine this attempt/instance, not retry or authorize reuse."""
+
+
+class ChangedInstance(UncertainExecution):
+    """Identity-bound SDK operation refused a replacement; never reconnect."""
 
 
 @dataclass
@@ -50,9 +56,69 @@ class CleanupState:
 def _sdk_types() -> tuple[Any, Any]:
     # Lazy by design: importing this experiment must not configure an SDK runtime.
     sdk = importlib.import_module("microsandbox")
-    if importlib.metadata.version("microsandbox") != "0.7.16":
-        raise TransportError("preinstalled microsandbox 0.7.16 required")
+    if importlib.metadata.version("microsandbox") != "0.8.2":
+        raise TransportError("private microsandbox 0.8.2 required")
     return sdk.Stdin, sdk.ExecEventType
+
+
+async def prepare_context(loaded: LoadedSDKContext, name: str, expected: InvocationIdentity,
+                          *, recheck: Callable[[], None], target_home: str,
+                          target_id: str, **kwargs: Any) -> PreparationResult:
+    """Connect once via get + ping (never auto-start), under caller's barrier.
+
+    The native id fences SDK operations; it is not the acq-held instance token.
+    Caller recheck validates that separate host authority before and after use.
+    """
+    disposition = kwargs["state"]
+    try:
+        require_loaded_context(loaded)
+        if (type(target_home) is not str or target_home != loaded.config.home
+                or type(target_id) is not str or not target_id):
+            raise ChangedInstance("target home or native identity unavailable or changed")
+        if type(name) is not str or re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", name) is None:
+            raise TransportError("invalid sandbox name")
+        recheck()
+        seconds = kwargs.get("timeout", 30.0)
+        _seconds(seconds)
+        deadline = asyncio.get_running_loop().time() + seconds
+        sandbox = await _connection(loaded.context.sandboxes.get(name), deadline)  # type: ignore[attr-defined]
+        native_id = sandbox.id
+        if sandbox.name != name or native_id != target_id:
+            raise ChangedInstance("changed sandbox instance refused")
+        await _connection(sandbox.ping(), deadline)
+        require_loaded_context(loaded)
+        recheck()
+        kwargs["timeout"] = deadline - asyncio.get_running_loop().time()
+        result = await prepare(sandbox, expected, **kwargs)
+        if sandbox.id != native_id:
+            raise ChangedInstance("changed sandbox instance refused")
+        require_loaded_context(loaded)
+        recheck()
+        return result
+    except Exception as error:
+        if type(error).__name__ == "SandboxReplacedError":
+            disposition.uncertain = True
+            raise ChangedInstance("changed sandbox instance refused") from None
+        if isinstance(error, ChangedInstance):
+            disposition.uncertain = True
+        if isinstance(error, PreparationError):
+            raise
+        raise TransportError("SDK context connection or preparation refused") from None
+
+
+async def _connection(awaitable: Any, deadline: float) -> Any:
+    """Bound observation, never wait for native cancellation acknowledgment.
+
+    Only a disposable, externally supervised process may execute this adapter.
+    Its process exit releases pending native tasks even if they resist cancel.
+    """
+    future = asyncio.ensure_future(awaitable)
+    try:
+        return await _until(future, deadline)
+    finally:
+        if not future.done():
+            future.cancel()
+            future.add_done_callback(_discard)
 
 
 def _seconds(value: float) -> None:
@@ -248,11 +314,17 @@ async def _execute(stream: _Stream, sandbox: Any, argv: tuple[str, ...],
         stream.state.uncertain = False
     except (Exception, asyncio.CancelledError) as primary:
         settled, later_cancel = await _settle(stream, cleanup_timeout)
+        replaced = type(primary).__name__ == "SandboxReplacedError"
+        if replaced:
+            stream.state.uncertain = True
         cancellation = primary if isinstance(primary, asyncio.CancelledError) else later_cancel
         if cancellation is not None:
-            if not settled:
+            if not settled or replaced:
                 raise cancellation from UncertainExecution("cancelled execution requires quarantine")
             raise cancellation from None
+        if type(primary).__name__ == "SandboxReplacedError":
+            stream.state.uncertain = True
+            raise ChangedInstance("changed sandbox instance refused") from None
         if not settled:
             raise UncertainExecution("execution requires quarantine; cleanup unverified") from None
         if isinstance(primary, TransportError):
@@ -266,7 +338,8 @@ async def prepare(sandbox: Any, expected: InvocationIdentity, *, state: CleanupS
                   artifact: str, provider_root: str, global_dir: str, base_config: str,
                   env: dict[str, str], timeout: float = 30.0,
                   cleanup_timeout: float = 2.0,
-                  max_output_bytes: int = MAX_OUTPUT_BYTES) -> PreparationResult:
+                  max_output_bytes: int = MAX_OUTPUT_BYTES,
+                  ca_bundle: str | None = None, usai: bool = True) -> PreparationResult:
     """Run once on a caller-owned connected Sandbox; never redispatch.
 
     Caller owns identity, lifecycle barrier, trusted paths, clean guest baseline,
@@ -287,11 +360,24 @@ async def prepare(sandbox: Any, expected: InvocationIdentity, *, state: CleanupS
     argv = build_argv(node=node, artifact=artifact, provider_root=provider_root,
                       global_dir=global_dir, base_config=base_config)
     clean_env = _environment(env)
+    if ca_bundle is not None:
+        from pathlib import PurePosixPath
+
+        from .msb_preparation import _CLEAN_LAUNCH, _INITIAL_ENV
+
+        if (type(usai) is not bool or type(ca_bundle) is not str
+                or re.fullmatch(r"/[A-Za-z0-9._/-]+", ca_bundle) is None
+                or PurePosixPath(ca_bundle).as_posix() != ca_bundle
+                or ".." in PurePosixPath(ca_bundle).parts):
+            raise TransportError("invalid approved guest CA path or provider selection")
+        argv = ("/bin/sh", "-c", _CLEAN_LAUNCH, "acq-preparation", ca_bundle,
+                "usai" if usai else "none", *argv)
+        clean_env = dict(entry.split("=", 1) for entry in _INITIAL_ENV)
     try:
         stdin_type, kinds = _sdk_types()
         stdin = stdin_type.null()
     except Exception:
-        raise TransportError("preinstalled microsandbox 0.7.16 types unavailable") from None
+        raise TransportError("private microsandbox 0.8.2 types unavailable") from None
     stream = _Stream(kinds, max_output_bytes, state)
     await _execute(stream, sandbox, argv, clean_env, stdin, timeout, cleanup_timeout)
     if stream.exited is None:  # Defensive: parse only an observed EXITED status.
