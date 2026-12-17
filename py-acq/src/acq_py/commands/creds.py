@@ -849,14 +849,15 @@ def _restart_targets(results: list[dict]) -> list[str]:
     are offered a restart: one that kept its own key did not take the new value,
     and ``acq restart`` would START one that has stopped since.
 
-    If msb cannot say what is running, every re-fed name is returned, so the
-    notice is never silently dropped."""
+    If msb cannot say what is running (it times out, fails, or cannot be
+    started), every re-fed name is returned, so the notice is never silently
+    dropped and the committed rotation report is never lost."""
     refed = [name for r in results if r["backend"] == "msb" for name in r["refed"]]
     if not refed:
         return []
     try:
         running = msb.running_names(timeout=timeouts.rotate_timeout_s())
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, msb.MsbError):
         running = None
     return refed if running is None else [name for name in refed if name in running]
 

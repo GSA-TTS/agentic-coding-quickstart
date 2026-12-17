@@ -1126,6 +1126,36 @@ def test_only_sandboxes_that_took_the_new_key_are_offered_a_restart(
     assert doc["data"]["restart_needed"] == ["a"]
 
 
+@pytest.mark.parametrize("failure", [
+    msb.MsbError(errors.BACKEND_NOT_FOUND, "msb could not be started", "install msb"),
+])
+def test_a_target_list_adapter_error_after_the_refeed_keeps_the_rotation_report(
+    monkeypatch, tmp_path, capsys, msb_children, restarted, failure
+):
+    """The key is already stored and re-fed when the running list is read, so an adapter error there
+    means "running state unknown": every re-fed name is named and the committed report is printed."""
+    _msb_running(monkeypatch, tmp_path, "a", "b")
+
+    def broken(**_kw):
+        raise failure
+
+    from acq_py.commands import creds
+
+    refeed = creds._rotate_refeed_all
+
+    def refeed_then_break(*args):
+        results = refeed(*args)
+        monkeypatch.setattr(msb, "running_names", broken)  # only the restart-target discovery sees it
+        return results
+
+    monkeypatch.setattr(creds, "_rotate_refeed_all", refeed_then_break)
+    rc, doc, out, err = _rotate(capsys, monkeypatch, "msb")
+    assert rc == 0, (out, err)
+    assert doc["data"]["rotated"] is True
+    assert doc["data"]["restart_needed"] == ["a", "b"]
+    assert restarted == []
+
+
 def test_a_refed_nothing_rotation_offers_no_restart(monkeypatch, tmp_path, capsys, restarted):
     _base(monkeypatch, tmp_path, msb_on=True, sbx_on=False)
     _msb_catalog(tmp_path, {"idle": "stopped"})

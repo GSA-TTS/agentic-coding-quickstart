@@ -8114,10 +8114,26 @@ acq_backend_rotate_key() {
   # sandbox), and that probe opens a NEW connection, so it cannot tell whether a
   # session that was already open has the new key. The restart offer covers that.
   echo "Key stored. It is checked against a sandbox the next time you attach to it." >&2
-  # A failed restart does not undo the rotation, and must not stop the dispatcher
-  # from propagating the key to the other backend; it is reported through
-  # _ACQ_ROTATE_RESTART_FAILED, which the dispatcher turns into the exit status.
-  _acq_msb_rotate_restart "$reffile" "$restart_mode" || _ACQ_ROTATE_RESTART_FAILED=1
+  # The restart is deferred to acq_backend_rotate_finish: the dispatcher still has
+  # to propagate the key to the other backend, and ending running sessions before
+  # it knows the whole rotation succeeded would be premature.
+  _ACQ_MSB_ROTATE_REFED_FILE="$reffile"
+  _ACQ_MSB_ROTATE_RESTART_MODE="$restart_mode"
+  return 0
+}
+
+# acq_backend_rotate_finish PROPAGATION_RC — the dispatcher's last step, after the
+# key has been propagated to the other backend. Only a rotation that completed
+# everywhere may restart (or prompt to restart) running sessions; after a partial
+# failure the re-fed sandboxes are named (hint) and nothing is stopped. A failed
+# restart does not undo the rotation; it is reported through
+# _ACQ_ROTATE_RESTART_FAILED, which the dispatcher turns into the exit status.
+acq_backend_rotate_finish() {
+  local prop_rc="${1:-0}" reffile="${_ACQ_MSB_ROTATE_REFED_FILE:-}" mode="${_ACQ_MSB_ROTATE_RESTART_MODE:-ask}"
+  _ACQ_MSB_ROTATE_REFED_FILE="" _ACQ_MSB_ROTATE_RESTART_MODE=""
+  [ -n "$reffile" ] || return 0
+  [ "$prop_rc" -eq 0 ] || mode=hint
+  _acq_msb_rotate_restart "$reffile" "$mode" || _ACQ_ROTATE_RESTART_FAILED=1
   rm -f "$reffile"
   return 0
 }

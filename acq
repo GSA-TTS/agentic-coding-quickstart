@@ -1717,7 +1717,14 @@ case "$subcommand" in
     done
     _ACQ_ROTATE_RESTART_FAILED=""
     acq_backend_rotate_key "$@"
-    acq_propagate_usai_rotation
+    _rot_prop_rc=0
+    acq_propagate_usai_rotation || _rot_prop_rc=$?
+    # The backend restarts running sessions only once the whole rotation has
+    # succeeded, so this runs after propagation and is told how it went.
+    if command -v acq_backend_rotate_finish >/dev/null 2>&1; then
+      acq_backend_rotate_finish "$_rot_prop_rc"
+    fi
+    [ "$_rot_prop_rc" -eq 0 ] || exit "$_rot_prop_rc"
     [ -z "$_ACQ_ROTATE_RESTART_FAILED" ] || exit 1
     ;;
 

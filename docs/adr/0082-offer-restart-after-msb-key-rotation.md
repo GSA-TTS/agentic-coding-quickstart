@@ -80,9 +80,15 @@ restart them.
 - Only sandboxes the rotation actually re-fed and that are still running are
   offered one. A sandbox with its own key, or a stopped one, is not. If msb
   cannot say what is running, every re-fed sandbox is named rather than none.
-- A rotation that re-fed only some sandboxes still names those that took the key
-  (they hold open sessions on the old one), without prompting or restarting,
-  even with `--restart`: nothing is restarted until the rotation is complete.
+- A rotation that did not complete everywhere (some sandbox was not re-fed, or
+  propagation to the other backend failed) still names the sandboxes that took
+  the key (they hold open sessions on the old one), without prompting or
+  restarting, even with `--restart`: nothing is restarted until the whole
+  rotation has succeeded. The Bash implementation therefore decides after
+  propagation, as the Python implementation does.
+- If msb cannot be asked what is running (it fails, times out, or cannot be
+  started), the committed rotation report is still printed and every re-fed
+  sandbox is named.
 - The prompt and `--restart` apply only when msb is the backend the user named.
   A rotation run on sbx also re-feeds msb sandboxes; it names them and prints
   the `acq --backend msb restart NAME` command but never prompts or restarts on

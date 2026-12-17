@@ -87,6 +87,7 @@ name-swapped:
   | Function | Purpose |
   |----------|---------|
   | `acq_backend_rotate_key` | Rotate the USAi API key using the backend's native secret mechanism; validate the new key; return non-zero on failure. |
+| `acq_backend_rotate_finish PROP_RC` | Optional. The dispatcher calls it after the key has been propagated to the other backend, with that propagation's exit status. msb uses it to offer or run the restart of the sandboxes it re-fed (ADR-0082), only when the whole rotation succeeded. |
   | `acq_backend_secret_propagate` | Re-apply an already-stored acq secret to affected sandboxes for that backend, no-oping when none are present. |
 
 - `acq usai-rotate-api-key` resolves the backend (already does), calls

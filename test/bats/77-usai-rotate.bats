@@ -310,6 +310,46 @@ msb_rotate_two_running() {
   assert [ -f "$STUBDIR/secrets/acq.usai" ]
 }
 
+@test "rotate(msb): a failed propagation to sbx names the re-fed sandboxes but never restarts or prompts them" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupa ****\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupb ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --restart
+  assert_failure
+  assert_output --partial 'live for new connections in: boxa boxb'
+  assert_output --partial 'acq restart boxa'
+  assert_output --partial 'acq restart boxb'
+  refute_output --partial 'now?'
+  refute_output --partial 'restarting '
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+  assert [ -f "$STUBDIR/secrets/acq.usai" ]
+}
+
+@test "rotate(msb): a failed propagation to sbx never prompts for a restart at a terminal" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupa ****\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupb ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_failure
+  assert_output --partial 'acq restart boxa'
+  refute_output --partial 'now?'
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+}
+
+@test "rotate(msb): the restart happens only after the key has been propagated to sbx" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY ph-existing ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --restart
+  assert_success
+  local log sbx_line stop_line
+  log=$(cat "$CALLS")
+  sbx_line=$(grep -n '^sbx secret set-custom' <<<"$log" | head -1 | cut -d: -f1)
+  stop_line=$(grep -n '^msb stop boxa$' <<<"$log" | head -1 | cut -d: -f1)
+  [ -n "$sbx_line" ] && [ -n "$stop_line" ]
+  [ "$sbx_line" -lt "$stop_line" ]
+}
+
 @test "rotate(msb): a re-fed sandbox that has stopped since is not offered a restart" {
   printf 'boxa\nboxb\n' > "$STUBDIR/.msb_sandbox_list"
   printf 'boxa\n' > "$STUBDIR/.msb_running_list"
