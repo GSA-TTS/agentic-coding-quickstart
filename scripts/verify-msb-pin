@@ -22,8 +22,8 @@
 #
 # WHAT IT CHECKS
 #
-#   1. pin          the upstream one-line installer cannot pin a version, and its
-#                   per-release copies are byte-identical (the trap acq avoids)
+#   1. selector     the upstream installer exposes exact-version selection;
+#                   a versioned asset URL alone does not select its target
 #   2. install      the pinned bundle verifies against the release checksum and
 #                   yields a working binary of the expected version
 #   3. strand       0.6.18 -> run blocked 0.7.x -> 0.6.18 reproduces
@@ -65,7 +65,7 @@ SCRIPT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 
 # Versions under test. Keep in lockstep with install.sh / acq.backends/msb.sh:
 # a drift here is a silently weaker test, not a failure.
-PINNED_VERSION="0.7.7"
+PINNED_VERSION="0.8.4"
 ROLLBACK_VERSION="0.6.18"
 BLOCKED_VERSION="0.7.2"
 FIXED_VERSION="0.7.3"
@@ -113,6 +113,24 @@ if [ "$DO_INSTALL" -eq 1 ]; then
   # shellcheck source=acq.backends/userdirs.sh
   . "$SCRIPT_DIR/acq.backends/userdirs.sh"
   resolve_install_targets || exit 2
+  # Refuse unknown/newer binaries before fetching or opening even isolated catalogs.
+  . "$SCRIPT_DIR/acq.backends/msb-version-policy.sh"
+  if command -v msb >/dev/null 2>&1; then
+    raw=$(msb --version) || exit 2
+    current=$(printf '%s\n' "$raw" | grep -oE '[0-9]+\.[0-9]+\.[0-9]+([+-][^[:space:]]*)?' | head -n1)
+    case "$current" in ''|*[-+]*) echo "Unknown or non-final MSB; refusing replacement. Read-only diagnostic: msb --version. Restore a matching backup or use upstream-supported recovery (ADR-0079)." >&2; exit 2 ;; esac
+    if _acq_msb_version_untested "$current"; then
+      _acq_msb_untested_diagnostic "$current"; exit 2
+    fi
+    # Known-defective historical binaries may move forward after consent, without
+    # opening their catalog. Unknown/newer homes must never be auto-downgraded.
+    if _acq_msb_version_blocked "$current"; then
+      echo "Known-defective migration release: exact forward installation requires stopped writers and a consistent backup; catalog was not opened." >&2
+    fi
+  elif [ -d "$REAL_HOME/db" ]; then
+    echo "Existing catalog without an active matching binary; refusing replacement. Restore a consistent backup with its matching binary or use upstream-supported recovery (ADR-0079)." >&2
+    exit 2
+  fi
 fi
 
 PASS=0; FAIL=0; BLOCKED=0
@@ -285,24 +303,17 @@ for pair in "$PINNED_VERSION:MSB_PINNED_VERSION" \
   fi
 done
 
-# --- 1. the upstream installer cannot pin ----------------------------------
+# --- 1. upstream exact-version selector (source inspection only) ------------
 
-info "1. upstream install.sh cannot pin a version"
-a="$SCRATCH/inst-pinned.sh"; b="$SCRATCH/inst-fixed.sh"
-if curl -fsSL "$RELEASE_BASE/v$PINNED_VERSION/install.sh" -o "$a" \
-   && curl -fsSL "$RELEASE_BASE/v$FIXED_VERSION/install.sh" -o "$b"; then
-  if [ "$(sha256_of "$a")" = "$(sha256_of "$b")" ]; then
-    ok "the v$PINNED_VERSION and v$FIXED_VERSION install.sh assets are byte-identical"
-    note "so a versioned asset URL is NOT a pin — it installs whatever is latest"
+info "1. upstream install.sh exact-version selector"
+a="$SCRATCH/inst-pinned.sh"
+if curl -fsSL "$RELEASE_BASE/v$PINNED_VERSION/install.sh" -o "$a"; then
+  if grep -q -- '--version VERSION' "$a" && grep -q 'MSB_INSTALL_VERSION' "$a" \
+     && grep -Fq '[ -z "$VERSION" ] || return 0' "$a"; then
+    ok "installer source exposes --version and MSB_INSTALL_VERSION, bypassing latest when selected"
+    note "source inspection only: downloaded installer is never executed"
   else
-    bad "install.sh assets now DIFFER between releases" \
-        "upstream may have fixed this; re-check whether acq still needs its own pinned install path"
-  fi
-  if grep -q 'releases/latest' "$a"; then
-    ok "the installer resolves its version from releases/latest at run time"
-  else
-    bad "the installer no longer reads releases/latest" \
-        "it may now support a version argument; if so acq could stop reimplementing this"
+    bad "upstream exact-version selector contract changed"
   fi
 else
   block "could not fetch the upstream install.sh assets (offline?)"
@@ -631,11 +642,12 @@ if [ "$DO_INSTALL" -eq 1 ]; then
   if [ -n "$existing" ]; then
     note "an msb is already active: $existing"
     note "this replaces the binary only; it does NOT migrate or roll back sandbox state"
-    note "if that msb already migrated your catalog, run 'msb self update' or"
-    note "'msb self downgrade $ROLLBACK_VERSION' with IT first (see install.sh)"
+    note "stop all writers and take a consistent MSB_HOME backup before first catalog access"
+    note "a binary rollback is not a state rollback; restore a matching backup or use"
+    note "the migrating binary's upstream-supported recovery (ADR-0079)"
   fi
 
-  printf '  install verified msb %s into %s? [y/N] ' "$PINNED_VERSION" "$real_home"
+  printf '  backup complete? install verified msb %s into %s? [y/N] ' "$PINNED_VERSION" "$real_home"
   if [ -t 0 ]; then read -r answer || answer=""; else answer=""; note "(no terminal; declining)"; fi
   case "$answer" in
     [yY]|[yY][eE][sS])

@@ -1,10 +1,11 @@
 ---
 title: "Freeze Python preview bytes before separately authorized publication"
 description: "Phase 1 frozen Release assets, independently pinned approval evidence and administrator-owned publication gates"
-status: proposed
+status: superseded
 tier: 2
 date: 2026-12-01
-last_updated: "2026-12-11"
+last_updated: "2026-12-15"
+superseded_by: ["docs/adr/0081-github-release-pipeline.md"]
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (approver)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "CM-5", "SA-11", "SI-7", "SR-3"]
@@ -15,6 +16,13 @@ related_files: ["docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/adr/0
 ---
 
 # ADR-0075: Freeze Python preview bytes before separately authorized publication
+
+> **Superseded (2026-12-14):** [ADR-0081](0081-github-release-pipeline.md)
+> replaces this never-used publisher design with the simple single-run release
+> pipeline. Approving and merging the pull request that carries both changes
+> affirms this supersession. The implementation described below is historical
+> only; its workflow, scripts, tests, and guide were retired without publishing
+> a release.
 
 ## Context and decision drivers
 
@@ -327,9 +335,10 @@ Bret Mogilefsky and Peter Burkholder must accept the narrow publication-only
 exception and name the custodian/independent reviewers for evidence and pinned
 values before activation. This proposed record tracks those remaining decisions.
 
-The same frozen bytes can later be pushed to `ghcr.io` in a separately sealed,
-digest-pinned envelope; see ADR-0080 for Phases 2–3. OCI layout, catalog and installer
-activation are not decided here and do not block Phase 1 on GHCR setup.
+An earlier, unmerged ADR-0080 proposed later OCI distribution of the same frozen
+bytes. That proposal was withdrawn in favor of ADR-0081's simpler Release-only
+direction. No OCI layout, catalog or installer activation was adopted; GHCR setup
+is not a prerequisite for this historical Phase 1 design.
 
 ## Links / tracking
 

@@ -1,12 +1,12 @@
 {
   "schema": 1,
   "id": "cli/run-kit-substrate-unknown",
-  "oracle": "ADR-0030 bring-your-own image contract: a kit on an overridden image whose substrate state is unverified fails closed with validation_failed (no half-provisioned sandbox)",
+  "oracle": "ADR-0030 bring-your-own image contract: shell with an explicit OpenCode kit refuses an unverified overridden substrate (no half-provisioned sandbox). ADR-0078 limits plain OpenCode sessions to the packaged image.",
   "tier": 1,
   "backend": null,
   "platform": "any",
   "invoke": {
-    "argv": ["{acq}", "--backend", "msb", "run", "opencode", ".", "--name", "oc-box", "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json"],
+    "argv": ["{acq}", "--backend", "msb", "run", "shell", ".", "--kit", "opencode", "--name", "oc-box", "--image", "docker.io/docker/sandbox-templates:shell-docker", "--json"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
       "ACQ_MSB_VERSION": "0.7.7",

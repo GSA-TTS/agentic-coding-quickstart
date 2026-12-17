@@ -13,7 +13,7 @@ from acq_py.commands import lifecycle
 @pytest.fixture(params=["msb", "sbx"])
 def backend(request, monkeypatch, tmp_path):
     backend = request.param
-    for name, version in (("msb", "0.7.11"), ("sbx", "0.51.0")):
+    for name, version in (("msb", "0.8.4"), ("sbx", "0.51.0")):
         monkeypatch.setenv(f"ACQ_{name.upper()}_BIN", "__stub__")
         monkeypatch.setenv(f"ACQ_{name.upper()}_VERSION", version)
         monkeypatch.setenv(f"ACQ_{name.upper()}_INSTALLED", "1")
@@ -146,15 +146,21 @@ def test_agent_tail_fresh_and_reattach(backend, monkeypatch, tmp_path, capsys, t
     calls = []
     adapter = msb if backend == "msb" else sbx
     monkeypatch.setattr(adapter, "_run_stream", lambda argv, **kw: calls.append(argv) or 17)
+    if backend == "msb":
+        # ADR-0078 deliberately refuses OpenCode harness tails before creation.
+        rc, doc, err = invoke(capsys, backend, "run", "opencode", primary,
+                              "--name", "box", "--", *tail)
+        assert rc == 1, (doc, err)
+        assert doc["error"]["code"] == "unsupported_capability"
+        assert calls == []
+        assert state.record_read(backend, "box") is None
+        return
     for args in (["opencode", primary, "--name", "box"], ["box"], ["opencode", primary, "--name", "box"]):
         rc, doc, err = invoke(capsys, backend, "run", *args, "--", *tail)
         assert rc == 17, (doc, err)
         argv = calls[-1]
-        if backend == "msb":
-            assert argv[argv.index("--") + 1:] == ["opencode", *tail]
-        else:
-            command = ["opencode", *tail] if tail[0].startswith("-") else tail
-            assert argv == ["run", "--name", "box", "shell", "--", "-lc", 'exec "$@"', "sh", *command]
+        command = ["opencode", *tail] if tail[0].startswith("-") else tail
+        assert argv == ["run", "--name", "box", "shell", "--", "-lc", 'exec "$@"', "sh", *command]
     assert "agent_args" not in state.record_read(backend, "box")
 
 

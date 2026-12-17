@@ -3,10 +3,12 @@ title: "Architecture decision records"
 description: "Index of numeric canonical decision records and their recorded status"
 status: canonical
 tier: 2
-last_updated: "2026-12-10"
+last_updated: "2026-12-15"
 ---
 
 # Architecture decision records
+
+- [ADR-0079: Exact MSB Admission Before Catalog Access](0079-exact-msb-admission-before-catalog-access.md) — proposed; native 0.8.4 unverified.
 
 All recorded decisions use numeric canonical identifiers. The
 [historical identifier crosswalk](HISTORICAL-IDS.md) resolves imported fork links.
@@ -15,7 +17,7 @@ establish upstream adoption. Corrections and amendments are part of the record.
 
 | ADR | Title | Status |
 |---|---|---|
-| [0075](0075-manual-python-preview-publisher.md) | Freeze Python preview bytes before separately authorized publication | proposed |
+| [0075](0075-manual-python-preview-publisher.md) | Freeze Python preview bytes before separately authorized publication | superseded by ADR-0081 |
 | [0077](0077-shard-precommit-and-scope-local-bats.md) | Shard pre-commit CI and scope local Bats feedback | proposed |
 | [0074](0074-separate-source-registration-from-builtin-trust.md) | Separate removable source registration from immutable built-in trust | proposed |
 | [0073](0073-parallel-python-quality-coverage.md) | Combine four whole-file coverage shards behind the existing quality gate | proposed |
@@ -83,3 +85,5 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0053](0053-opt-in-python-prerelease-channel.md) | Use an isolated Python prerelease channel while Bash remains the default | approved |
 | [0076](0076-credential-revisions-and-applied-bindings.md) | Use opaque credential revisions and per-instance applied-binding records | proposed |
 | [0082](0082-offer-restart-after-msb-key-rotation.md) | Offer a full restart after an msb key rotation, because open connections keep the old key | proposed |
+| [0081](0081-github-release-pipeline.md) | Use one automated pipeline for ACQ releases and installation | approved |
+| [0078](0078-fresh-only-terminal-preparation.md) | Fresh-only terminal preparation and MSB session admission | proposed |

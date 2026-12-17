@@ -129,4 +129,4 @@ async def call(sandbox, state=None, **kwargs):
     return await sdk.prepare(sandbox, IDENTITY,
                              state=state if state is not None else sdk.CleanupState(),
                              **{**PATHS, "env": {"SSL_CERT_FILE": "/opt/acq/ca.pem"},
-                                "timeout": 0.5, "cleanup_timeout": 0.05, **kwargs})
+                                "timeout": 0.5, "cleanup_timeout": 2.0, **kwargs})

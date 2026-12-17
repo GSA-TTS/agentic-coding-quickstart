@@ -4,7 +4,7 @@ description: "Approved Python preview decisions, with Bash remaining the default
 status: approved
 tier: 2
 date: 2026-11-25
-last_updated: "2026-11-30"
+last_updated: "2026-12-14"
 decision_makers: ["Peter (repository admin)", "Bret Mogilefsky", "William Zujkowski"]
 category: deployment
 nist_controls: ["CM-3", "CM-5", "SA-11", "SI-7", "SR-3", "AC-6"]
@@ -132,8 +132,8 @@ but release automation must not mistake its tags for stable Bash releases.
 Publishing from the rewrite branch would avoid waiting for the main merge,
 but could ship something different from the integrated code. A second
 release-please setup could automate previews, but adds competing release PRs
-and version updates. A manual publisher is simpler for a short preview period,
-at the cost of checking versions and release contents carefully each time.
+and version updates. ADR-0075's manual publisher was retired without use.
+ADR-0081 now proposes the single release pipeline with explicit version and byte checks.
 
 Separate commands and installation locations make returning to Bash easier,
 but add packaging work. They also do not make migration reversible: Python-only

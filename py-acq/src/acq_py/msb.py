@@ -251,6 +251,17 @@ def capability_record(version: str | None = None) -> dict:
     }
 
 
+def _guard_catalog_version(argv: list[str]) -> None:
+    """Check even direct adapter calls before opening a catalog (ADR-0079)."""
+    if argv == ["--version"]:
+        return
+    from . import backends
+
+    problem = backends.check_version(backends.BACKENDS["msb"])
+    if problem is not None:
+        raise MsbError(problem.code, problem.message, problem.remediation)
+
+
 def _run(
     argv: list[str],
     *,
@@ -289,6 +300,7 @@ def _run(
         )
     # A bounded call that times out on Windows also ends what msb started (an
     # msb server it auto-started, say): see hostexec.run_captured.
+    _guard_catalog_version(argv)
     try:
         return hostexec.run_captured([*msb_command(), *argv], timeout=timeout, input_text=input_text, env=env)
     except OSError as exc:
@@ -858,6 +870,7 @@ def _run_stream(argv: list[str], *, json_mode: bool) -> int:
     else:
         stdout = None
     try:
+        _guard_catalog_version(argv)
         return hostexec.run_foreground([*msb_command(), *argv], stdout=stdout)
     except OSError as exc:
         raise cli_unavailable() from exc

@@ -3,7 +3,7 @@ title: "M1 assembly review and decision boundaries"
 description: "Fixed-input audit, proposed ADR mapping and outstanding acceptance work for the opt-in candidate"
 status: draft
 tier: 2
-last_updated: "2026-12-08"
+last_updated: "2026-12-14"
 related_files: ["docs/adr/README.md", "docs/adr/0053-opt-in-python-prerelease-channel.md", "docs/howto/release-gate-setup.md", "scripts/validate-git-executable-modes", "test/bats/150-exec-bits.bats"]
 ---
 
@@ -81,8 +81,7 @@ Source inspection and focused offline tests support the M1 front doors:
   installer bodies retain brew/npm/clone or Windows Bash routes. Homebrew and
   npm preview activation authority/content were not established here.
 
-The bounded follow-up restores an independent stable Bash workflow; the Python
-publisher remains held. Intel macOS support/assets are explicitly excluded from
+The bounded follow-up restores an independent stable Bash workflow; the ADR-0081 Python release pipeline remains held. Intel macOS support/assets are explicitly excluded from
 both channels by the operator's clarified scope.
 
 | Surface | Observed mismatch or required proof |
@@ -90,7 +89,7 @@ both channels by the operator's clarified scope.
 | `.github/workflows/release.yml` | Restores stable Bash PR/tag/validator/assets jobs with administrator opt-in, main/4.x identity guards and no Python Tier-3/builder dependency. A separate tag phase prevents a merged major/RC manifest from bypassing the stable guard. |
 | `.github/workflows/build-assets.yml` | Unconditionally stages `package.json` version plus `-rc.0`, presently `4.2.1-rc.0`, even for signed calls. This is a nonpublished CI fixture, not the approved `5.0.0-rc.N` release identity. |
 | `scripts/assemble-release`, `scripts/gen-provenance`, `installer/assets.json` | Need one accepted source/version/channel identity and proof that every staged archive, runtime, checksum and receipt agrees. |
-| `release-please-config.json` | Stable automation no longer updates Python version files. Manual preview version/publisher ownership still needs a separately scoped strict input contract. |
+| `release-please-config.json` | Stable automation no longer updates Python version files. The ADR-0081 pipeline still needs a separately scoped strict input contract. |
 | Stable Homebrew/npm/Windows assets | Four-platform stable wheelhouses and Windows Bash/embedded-validator payload are restored and exercised with offline fixtures. Native acceptance and activation remain unproved; Intel Mac assets are not required. |
 
 The existing breaking integration title is historical intent, not a safe M1

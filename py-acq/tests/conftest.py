@@ -24,6 +24,11 @@ _existing = os.environ.get("PYTHONPATH")
 os.environ["PYTHONPATH"] = str(PY_ACQ_SRC) + (_sep + _existing if _existing else "")
 sys.path.insert(0, str(PY_ACQ_SRC))
 
+# CLI subprocesses retain their real entry point. Only the explicit bundled fake
+# selects this test-only historical foreground transport; production still refuses.
+_TESTS = Path(__file__).resolve().parent
+os.environ["PYTHONPATH"] = _sep.join((str(_TESTS / "subprocess_fixture"), str(_TESTS), os.environ["PYTHONPATH"]))
+
 # The checks against the real pinned Patterns tree (the kit egress allowlist and
 # the packaged kit bundle) need a checkout of Patterns at the pin, which CI
 # provides through ACQ_TEST_PATTERNS_REPO. Capture it before the ACQ_* scrub
@@ -157,6 +162,20 @@ def provider_key(request, isolate_user_dirs):
         [{"scope": "global", "env": "USAI_API_KEY", "placeholder": "sbx-cs-usai", "targets": ["api.gsa.usai.gov"]}]
     ))
     return TEST_USAI_KEY
+
+
+@pytest.fixture(autouse=True)
+def synthetic_msb_session(monkeypatch):
+    from acq_py import fresh_launch
+    from synthetic_session import install
+
+    # Register both original values for restoration before installing wrappers.
+    monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._acknowledge_foreground)
+    monkeypatch.setattr(fresh_launch.sdk_guest_preparation, "run_preparation",
+                        fresh_launch.sdk_guest_preparation.run_preparation)
+    original = fresh_launch._acknowledge_foreground
+    install()
+    return original
 
 
 @pytest.fixture(autouse=True)
