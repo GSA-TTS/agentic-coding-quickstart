@@ -3,10 +3,10 @@ title: "Agentic Coding Quickstart - Agent Rules"
 description: "Behavioral rules for AI coding agents operating with a sandboxing backend (SBX or MSB) + USAi"
 status: canonical
 tier: 1
-last_updated: "2026-12-04"
+last_updated: "2026-12-17"
 audience: "developers"
 keywords: ["AGENTS.md", "acq", "sbx", "msb", "usai", "sandbox", "agent-rules", "workspace"]
-related_files: ["docs/howto/acq.md", "docs/BACKEND_GUIDE.md", "docs/KNOWN_FAILURE_MODES.md", "docs/adr/0001-sbx-usai-agent-execution-architecture.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0038-local-bash32-test-runner.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
+related_files: ["docs/howto/acq.md", "docs/BACKEND_GUIDE.md", "docs/KNOWN_FAILURE_MODES.md", "SECURITY.md", "docs/adr/0001-sbx-usai-agent-execution-architecture.md", "docs/adr/0010-acq-pluggable-backends.md", "docs/adr/0011-msb-backend-and-neutral-kits.md", "docs/adr/0038-local-bash32-test-runner.md", "docs/adr/0039-bash32-ci-shard-matrix-and-interpreter-handoff.md"]
 load_priority: "always"
 review_cycle: "quarterly"
 ---
@@ -553,37 +553,47 @@ versions move. A pattern marked "works" is only trustworthy if it still runs.
 The agent SHOULD:
 - Re-verify documented backend patterns by **running the real flow (live, not mocked)** on the quarterly review cadence (or on demand when a pattern is in doubt)
 - Capture the actual output and compare it against the documented claim
-- When a pattern marked "works" no longer reproduces, record it in `docs/KNOWN_FAILURE_MODES.md` **and** open a tracking issue (per Failure Handling below)
+- When a pattern marked "works" no longer reproduces, record it in `docs/KNOWN_FAILURE_MODES.md` **and** open a tracking issue (per Failure Handling below); this does not apply to security findings, see Incident Response
 
 ---
 
 ## Incident Response
 
 If the agent discovers a potential security vulnerability:
-1. Stop the current task immediately
+1. Stop the current task immediately (except as provided under "Exception for unmerged code" below)
 2. Report the finding to the user
-3. Do NOT create a public issue for security vulnerabilities
-4. Document the finding in `docs/KNOWN_FAILURE_MODES.md` if appropriate (never for a security finding, since that file is public)
+3. Do NOT create a public issue for security vulnerabilities, and do not disclose a
+   security finding in any other public artifact (pull request title or body, comment,
+   commit message, branch name, discussion, or tracked doc), except as the exception below
+   expressly permits for a finding that exists only in an unmerged pull request. Do not push
+   a public fix, code comment, or test whose content would reveal such a finding; report it
+   to the user, who decides whether to use the private channel in `SECURITY.md`
+4. Never record a security finding in the public `docs/KNOWN_FAILURE_MODES.md`. For a finding
+   in landed code, tell the user to consider reporting it through the private channel in
+   `SECURITY.md`; the agent does not submit that report itself.
 
-**Exception for unmerged code**, once the playbook's AGENTS.md section 9.2.1 is in effect
-(the playbook change merges first; until then this paragraph grants nothing). A
-vulnerability that exists only in an open, unmerged pull request is still reported to the
-user immediately and still never filed as a public issue. It is in scope only when git or
-forge state shows that the code is not on any branch except the pull request's own head,
-not in a release, not deployed, not reachable through a preview deployment, a CI job that
-holds secrets, or a release branch, and the pull request's head is not in a fork. For an
-in-scope finding, the agent may propose a fix, and makes it in that pull request only after
-the user approves (Actions Requiring Approval) or has already authorized work on that pull
-request. Every public artifact it writes (commit message, PR title or body, branch name,
-review comment, test name, code comment) describes the change by what it does and not by
-how the old state could be exploited; step 4 above does not apply to such a finding, since
-that note would be public. If the agent cannot push to the pull request's branch, it
-reports the proposed fix to the user and stops. If it is unclear whether the code has
-landed, treat it as landed. A finding in landed code must not be disclosed in any public
-artifact, and if a public pull request's fix would reveal it, the agent does not push that
-fix publicly. Suspected compromise, an exposed credential, or active exploitation are
-always handled by steps 1 to 3 above. Where this file and the playbook differ, the
-stricter rule applies.
+Security findings are excluded from Periodic Re-Verification, Failure Handling, and Track
+Deferred Work below; this section governs them.
+
+**Exception for unmerged code.** The playbook's section 9.2.1, "Findings That Exist Only in
+an Unmerged Pull Request", applies only when that section is present in the universal
+contract governing this session; merging it upstream does not update a contract already
+loaded, and if the agent cannot tell whether it is present, it treats it as absent. Code is treated as
+landed unless every condition of that section is established from git or forge state. For a
+finding that meets every condition in that section, it overrides step 1's stop requirement
+only so the agent may continue review, propose a fix, and make a fix the user approved after
+the finding was reported. Immediate reporting and the public-issue ban remain. The plan
+approval in Agent Meta-Constraints and the commit and push approval in Actions Requiring
+Approval also remain, and Permitted Actions does not authorize edits to such a fix;
+permission to review does not authorize changes. Every other requirement of that section
+applies as written, including establishing scope from git or forge state, treating unclear
+scope as landed, describing changes only by what they do, reporting the finding and the
+proposed fix to the user and stopping when the agent cannot push, and handling incidents
+(suspected compromise, exposed credential, active exploitation) by stopping, reporting, and
+not remediating. A stricter security policy of this repository, namely `SECURITY.md` and any provision of
+this file other than step 1's stop requirement as limited above, takes precedence over that
+section, and the agent MUST tell the user
+when it applies.
 
 ---
 
@@ -709,7 +719,7 @@ If something fails:
 2. Capture the error
 3. Document the failure clearly
 4. Propose a minimal fix
-5. Update `docs/KNOWN_FAILURE_MODES.md` if it's a new pattern
+5. Update `docs/KNOWN_FAILURE_MODES.md` if it's a new pattern (not for security findings; see Incident Response)
 
 ### Track Deferred Work — Deferring Is Fine, Untracked Is Not
 
