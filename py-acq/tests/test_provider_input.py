@@ -720,7 +720,8 @@ def _recreatable(monkeypatch, tmp_path):
     catalog = tmp_path / "msb-home" / ".microsandbox" / "catalog.json"
     catalog.parent.mkdir(parents=True, exist_ok=True)
     catalog.write_text(json.dumps({"sec": "running"}), encoding="utf-8")
-    record = {"schema": 1, "name": "sec", "backend": "msb", "agent": "opencode", "workspace": str(tmp_path / "ws"),
+    # These provider/mount gates are backend-neutral, not fresh OpenCode admission.
+    record = {"schema": 1, "name": "sec", "backend": "msb", "agent": "shell", "workspace": str(tmp_path / "ws"),
               "ro_host_config": True}
     path = sys.modules["acq_py.state"].record_path("msb", "sec")
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -950,7 +951,7 @@ def test_discard_removes_a_generation_bash_made_read_only(tmp_path):
         assert not generation.exists()
     finally:
         if generation.exists():
-            for dirpath, dirnames, _f in os.walk(generation):
+            for dirpath, _dirnames, _f in os.walk(generation):
                 os.chmod(dirpath, 0o700)
 
 

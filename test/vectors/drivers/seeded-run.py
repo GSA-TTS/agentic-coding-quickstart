@@ -55,13 +55,13 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
 import stat
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
-
 
 _STUB_KNOB_RE = re.compile(r"ACQ_(?:MSB|SBX)_STUB_[A-Z0-9_]+")
 
@@ -178,14 +178,20 @@ def _fixture(step: dict, root: Path, env: dict, locked: list) -> str | None:
 def _run(steps: list, acq: list[str], value: bytes, root: Path, locked: list) -> int:
     env = dict(os.environ)
     workspace = None
+    if env.get("ACQ_VECTOR_FRESH_SESSION") == "1":
+        fixture = runpy.run_path(str(Path(__file__).with_name("fresh-session-fixture.py")))
+        fixture["configure"](root, env)
+        if not any(isinstance(step, dict) and ("git_repos" in step or "git_workspace" in step) for step in steps):
+            workspace = str(_git_repos({}, root, env))
     observed = None
     for step in steps:
         if isinstance(step, dict):
             workspace = _fixture(step, root, env, locked) or workspace
             continue
         args, feed, want = step
-        args = [workspace if a == "{workspace}" and workspace else a for a in args]
-        proc = subprocess.run([*acq, *args], input=value if feed else b"", capture_output=True, env=env)
+        args = [workspace if workspace and (a == "{workspace}" or
+                (a == "." and env.get("ACQ_VECTOR_FRESH_SESSION") == "1")) else a for a in args]
+        proc = subprocess.run([*acq, *args], input=value if feed else b"", capture_output=True, env=env, check=False)
         if value and (value in proc.stdout or value in proc.stderr):
             print("seeded-run: the secret value appeared in acq output", file=sys.stderr)
             return 1
@@ -208,7 +214,10 @@ def main(argv: list[str]) -> int:
         return 2
     value = sys.stdin.buffer.read()
     locked: list[tuple[Path, int]] = []
-    with tempfile.TemporaryDirectory(prefix="seeded-run-") as tmp:
+    # Fresh CA validation checks every ancestor; use a trusted checkout rather
+    # than /tmp. The production validator still rejects unsafe checkout paths.
+    base = Path(__file__).resolve().parents[3] if os.environ.get("ACQ_VECTOR_FRESH_SESSION") == "1" else None
+    with tempfile.TemporaryDirectory(prefix="seeded-run-", dir=base) as tmp:
         try:
             return _run(steps, acq, value, Path(tmp), locked)
         finally:

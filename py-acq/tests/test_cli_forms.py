@@ -146,15 +146,21 @@ def test_agent_tail_fresh_and_reattach(backend, monkeypatch, tmp_path, capsys, t
     calls = []
     adapter = msb if backend == "msb" else sbx
     monkeypatch.setattr(adapter, "_run_stream", lambda argv, **kw: calls.append(argv) or 17)
+    if backend == "msb":
+        # ADR-0078 deliberately refuses OpenCode harness tails before creation.
+        rc, doc, err = invoke(capsys, backend, "run", "opencode", primary,
+                              "--name", "box", "--", *tail)
+        assert rc == 1, (doc, err)
+        assert doc["error"]["code"] == "unsupported_capability"
+        assert calls == []
+        assert state.record_read(backend, "box") is None
+        return
     for args in (["opencode", primary, "--name", "box"], ["box"], ["opencode", primary, "--name", "box"]):
         rc, doc, err = invoke(capsys, backend, "run", *args, "--", *tail)
         assert rc == 17, (doc, err)
         argv = calls[-1]
-        if backend == "msb":
-            assert argv[argv.index("--") + 1:] == ["opencode", *tail]
-        else:
-            command = ["opencode", *tail] if tail[0].startswith("-") else tail
-            assert argv == ["run", "--name", "box", "shell", "--", "-lc", 'exec "$@"', "sh", *command]
+        command = ["opencode", *tail] if tail[0].startswith("-") else tail
+        assert argv == ["run", "--name", "box", "shell", "--", "-lc", 'exec "$@"', "sh", *command]
     assert "agent_args" not in state.record_read(backend, "box")
 
 

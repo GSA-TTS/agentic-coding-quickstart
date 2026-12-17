@@ -17,6 +17,15 @@ catalog = Path(os.environ["READINESS_CATALOG"])
 status = catalog.read_text()
 with open(os.environ["READINESS_LOG"], "a") as log:
     log.write(json.dumps(args) + "\n")
+from acq_py import _stub_msb
+handled = _stub_msb._fresh_control(args, {"box": "running"})
+if handled is not None:
+    sys.exit(handled)
+command = args[args.index("--") + 1:] if "--" in args else []
+if len(command) > 3 and command[3].startswith("acq-launch-"):
+    _stub_msb._fixture_write("fresh-instances", {"box": {
+        "boot": "boot_" + "b" * 32, "created_at": "strict-instance"}})
+    sys.exit(_stub_msb._fresh_exec("box", args[1:args.index("--")], command))
 if args == ["--version"]:
     print("msb 0.8.4")
 elif args[:1] == ["list"]:
@@ -38,7 +47,8 @@ elif args[:1] == ["exec"]:
 elif args[:1] == ["inspect"]:
     mount = {"guest": "/var/lib/acq/host", "host": os.environ["READINESS_HOST_CONFIG"],
              "type": "Bind", "options": {"readonly": True}}
-    print(json.dumps({"active_config": {"mounts": [mount]}}))
+    print(json.dumps({"name": "box", "created_at": "strict-instance",
+                      "active_config": {"mounts": [mount]}}))
 elif args == ["start", "box"]:
     catalog.write_text("running")
 else:
@@ -77,9 +87,10 @@ def run_session(verb, json_mode):
 @pytest.mark.parametrize("verb", ["exec", "shell"])
 @pytest.mark.parametrize("json_mode", [False, True])
 @pytest.mark.parametrize("ro_required", [False, True])
-def test_stopped_session_refuses_before_any_guest_probe(readiness_backend, verb, json_mode, ro_required):
+@pytest.mark.parametrize("agent", ["shell", "opencode"])
+def test_stopped_session_refuses_before_any_guest_probe(readiness_backend, verb, json_mode, ro_required, agent):
     _, log = readiness_backend
-    state.record_write("msb", "box", agent="shell", workspace="/work", ro_host_config=ro_required)
+    state.record_write("msb", "box", agent=agent, workspace="/work", ro_host_config=ro_required)
     proc = run_session(verb, json_mode)
     assert proc.returncode == 1
     output = proc.stdout + proc.stderr
@@ -161,5 +172,5 @@ def test_running_guest_still_requires_confirmed_trust(readiness_backend, monkeyp
     assert proc.returncode == 1
     assert json.loads(proc.stdout)["error"]["code"] == "security_exception"
     calls = [json.loads(line) for line in log.read_text().splitlines()]
-    execs = [call for call in calls if call[0] == "exec"]
+    execs = [call for call in calls if call[0] == "exec" and "--help" not in call]
     assert len(execs) == 2  # trust probes only; no preparation or user session
