@@ -1,4 +1,4 @@
-"""Private 0.8.2 explicit-context loader fixtures use FAKE two-package modules.
+"""Private 0.8.4 explicit-context loader fixtures use FAKE two-package modules.
 
 Run only in the workspace sandbox. The optional real-wheel probe loads both
 packages and constructs LocalContext without opening the SQLite catalog or
@@ -49,8 +49,8 @@ def test_fake_load_is_idempotent_local_context_and_does_not_mutate_environment_o
     assert Path(loaded.core.__file__).is_relative_to(
         Path(private.payload_root) / "microsandbox_core"
     )
-    assert importlib.metadata.version("microsandbox") == "0.8.2"
-    assert importlib.metadata.version("microsandbox-core") == "0.8.2"
+    assert importlib.metadata.version("microsandbox") == "0.8.4"
+    assert importlib.metadata.version("microsandbox-core") == "0.8.4"
     refused(replace(private, home=private.home + "-different"))
     assert runtime.load_private_sdk_context(private) is loaded
 
@@ -154,8 +154,8 @@ def run_probe(config, executable):
                             input=request, capture_output=True, timeout=30,
                             env=child_environment(config), check=False)
     assert len(result.stdout) <= 1024 and len(result.stderr) <= 4096
-    assert result.returncode == 0, "isolated 0.8.2 load-only context probe refused"
-    assert json.loads(result.stdout) == {"ok": True, "version": "0.8.2", "context": "local"}
+    assert result.returncode == 0, "isolated 0.8.4 load-only context probe refused"
+    assert json.loads(result.stdout) == {"ok": True, "version": "0.8.4", "context": "local"}
 
 
 def test_fake_probe_fresh_subprocess(private):
@@ -163,9 +163,9 @@ def test_fake_probe_fresh_subprocess(private):
     assert os.listdir(private.home) == []
 
 
-@pytest.mark.skipif(not REAL_CONFIG, reason="explicit private 0.8.2 SDK probe config not supplied")
-def test_optional_actual_082_wheels_load_only():
-    assert REAL_PYTHON, "supply explicit PRIVATE_SDK082_PROBE_PYTHON"
+@pytest.mark.skipif(not REAL_CONFIG, reason="explicit private 0.8.4 SDK probe config not supplied")
+def test_optional_actual_084_wheels_load_only():
+    assert REAL_PYTHON, "supply explicit PRIVATE_SDK084_PROBE_PYTHON"
     path = Path(REAL_CONFIG)
     assert path.is_absolute() and path.stat().st_size <= runtime.MAX_PROBE
     config = runtime.SDKContextRuntimeConfig(**json.loads(path.read_bytes()))

@@ -3,7 +3,7 @@ title: "Local Python SDK preparation transport experiment"
 description: "Unqualified explicit-context loader and SDK preparation transport spike"
 status: draft
 tier: 2
-last_updated: "2026-12-04"
+last_updated: "2026-12-16"
 ---
 
 # Local Python SDK preparation transport experiment
@@ -240,36 +240,46 @@ commits and pushes are prohibited in this edit-only task. The primary owns stati
 review and all execution in the approved workspace sandbox; the frozen adapter
 and its tests were not modified.
 
-## Explicit-context two-package loader prototype (0.8.2 local spike)
+## Explicit-context two-package loader prototype (0.8.4 local spike)
+
+**2026-12-16 pin update:** The move from SDK 0.8.2 to 0.8.4 is a version pin
+only. The coordinator compared both versions' `microsandbox` and
+`microsandbox-core` wheels: the API surface used by this repo was unchanged,
+with only additions to the pure-Python core and the platform wheel's registered
+version string changed. A coordinator-reported macOS arm64 run on 0.8.4 observed
+identity, replacement (`SandboxReplacedError`), `exec_stream`, stdin, timeout,
+kill, TTY resize and SIGINT behavior. This does **not** qualify this repo's own
+transport or the foreground transport: `ForegroundTransportUnqualified` still
+refuses by design.
 
 `py-acq/src/acq_py/sdk_context_runtime.py` adds a separate, inert-on-import
 `load_private_sdk_context(SDKContextRuntimeConfig) -> LoadedSDKContext` prototype
-targeting the `0.8.2` split-wheel architecture (`microsandbox==0.8.2` plus
-`microsandbox-core==0.8.2`) and explicit `LocalContext` binding. The existing
-`0.7.16` preparation adapter (`sdk_preparation.py`) and single-package loader
-(`sdk_runtime.py`) remain untouched for side-by-side comparison.
+targeting the `0.8.4` split-wheel architecture (`microsandbox==0.8.4` plus
+`microsandbox-core==0.8.4`) and explicit `LocalContext` binding. The unqualified
+preparation adapter (`sdk_preparation.py`) uses the same private SDK pin; the
+`0.7.16` single-package loader (`sdk_runtime.py`) remains untouched for comparison.
 
 ### Closed two-package payload and dependency closure
 
-In `0.8.2`, the platform-specific `microsandbox` wheel ships the native PyO3
+In `0.8.4`, the platform-specific `microsandbox` wheel ships the native PyO3
 extension (`_microsandbox.abi3.so`) and bundled runtime binaries (`msb`,
 `libkrunfw`), registers itself as the native provider in the pure-Python
 `microsandbox_core` package, and re-exports the `microsandbox_core` public
 surface. The private payload directory must contain both extracted packages and
 both distribution metadata directories:
 
-- `microsandbox/` and `microsandbox-0.8.2.dist-info/`
-- `microsandbox_core/` and `microsandbox_core-0.8.2.dist-info/`
+- `microsandbox/` and `microsandbox-0.8.4.dist-info/`
+- `microsandbox_core/` and `microsandbox_core-0.8.4.dist-info/`
 
 Every regular file under `payload_root` (except `sdk-manifest.json` itself) must
-appear in the caller-authenticated manifest (`version: "0.8.2"`) and reside under
+appear in the caller-authenticated manifest (`version: "0.8.4"`) and reside under
 one of those four top-level directories. Before importing either module,
 `_metadata` verifies that `importlib.metadata.distributions(path=[payload_root])`
 discovers **exactly two** distributions located at `payload_root`:
 
-- `microsandbox` at version `0.8.2` with exact `Requires-Dist` equal to
-  `["microsandbox-core==0.8.2"]`
-- `microsandbox-core` at version `0.8.2` with no `Requires-Dist` entries
+- `microsandbox` at version `0.8.4` with exact `Requires-Dist` equal to
+  `["microsandbox-core==0.8.4"]`
+- `microsandbox-core` at version `0.8.4` with no `Requires-Dist` entries
 
 Any missing core package, extra distribution, version mismatch, or dependency
 mismatch refuses before import. Preloaded-module checks refuse if `sys.modules`
@@ -284,7 +294,7 @@ is listed in the verified manifest.
 
 Unlike `0.7.16`, `load_private_sdk_context` never calls `set_default_backend` or
 mutates process-wide backend selection. Instead, it verifies
-`sdk.version() == "0.8.2"` and constructs an explicit local context:
+`sdk.version() == "0.8.4"` and constructs an explicit local context:
 
 ```python
 context = sdk.LocalContext(home=config.home, config_path=config.config_path)
@@ -302,7 +312,7 @@ exact payload-contained paths.
 
 **Remaining acceptance gap:** Python `LocalContext` exposes `.kind` and resource
 collections (`.sandboxes`, `.volumes`, `.snapshots`, `.checkpoints`), not
-`LocalContext::config().home()`. In `0.8.2` Rust `prepare_for_local_backend`,
+`LocalContext::config().home()`. In `0.8.4` Rust `prepare_for_local_backend`,
 machine-wide managed policy (`/etc/microsandbox/managed.json` on Linux,
 `/Library/Application Support/microsandbox/managed.json` on macOS) overlays
 `LocalContext(home=...)` last. Passing `home` and an empty `config_path`
@@ -310,13 +320,13 @@ captures explicit constructor intent without mutating process-wide backend
 defaults, but does not by itself prove effective-home absence of managed
 overrides; this load-only prototype therefore claims no execution authority.
 
-### Disposable 0.8.2 load-only probe and tests
+### Disposable 0.8.4 load-only probe and tests
 
 Running `python -B -s -P -m acq_py.sdk_context_runtime` reads the same bounded
 16 KiB JSON load request on stdin, verifies idempotent `load_private_sdk_context`
 execution and `context.kind == "local"`, confirms that no `db/` directory or
 `*.db*` catalog files were created in `config.home`, and writes
-`{"ok":true,"version":"0.8.2","context":"local"}` on exit `0` or
+`{"ok":true,"version":"0.8.4","context":"local"}` on exit `0` or
 `{"ok":false,"error":"sdk-context-runtime-refused"}` on exit `1`.
 
 The stateless filesystem checks live in `py-acq/src/acq_py/sdk_context_checks.py`;
@@ -328,6 +338,6 @@ covering idempotent load, keyword-only `LocalContext` construction, absence of
 `set_default_backend` calls, empty `home` preservation, preloaded-module refusal
 across both namespaces, two-package dependency closure, cross-package origin
 contamination, and poison-on-failure semantics. Its optional actual-wheel
-subprocess probe is gated by `PRIVATE_SDK082_PROBE_CONFIG` and
-`PRIVATE_SDK082_PROBE_PYTHON` and asserts that `config.home` remains empty after
+subprocess probe is gated by `PRIVATE_SDK084_PROBE_CONFIG` and
+`PRIVATE_SDK084_PROBE_PYTHON` and asserts that `config.home` remains empty after
 the load-only probe completes.

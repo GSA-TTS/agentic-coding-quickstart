@@ -229,11 +229,20 @@ def test_loader_is_lazy_version_pinned_and_does_not_resolve_sandbox(monkeypatch)
         return SimpleNamespace(Stdin=Stdin, ExecEventType=Kind)
 
     monkeypatch.setattr(sdk.importlib, "import_module", load)
-    monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.2")
+    monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.4")
     assert sdk._sdk_types() == (Stdin, Kind)
     assert imports == ["microsandbox"]
     monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.1")
-    with pytest.raises(sdk.TransportError, match="0.8.2"):
+    with pytest.raises(sdk.TransportError, match="0.8.4"):
+        sdk._sdk_types()
+
+
+def test_sdk_types_refuses_previous_082_runtime(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(sdk.importlib, "import_module",
+                        lambda name: SimpleNamespace(Stdin=Stdin, ExecEventType=Kind))
+    monkeypatch.setattr(sdk.importlib.metadata, "version", lambda name: "0.8.2")
+    with pytest.raises(sdk.TransportError, match=r"0\.8\.4"):
         sdk._sdk_types()
 
 
@@ -241,7 +250,7 @@ def test_installed_sdk_types_with_fake_execution(monkeypatch):
     """Optional real native-package seam, never a native VM execution test."""
     monkeypatch.undo()
     package = pytest.importorskip("microsandbox")
-    if sdk.importlib.metadata.version("microsandbox") != "0.8.2":
+    if sdk.importlib.metadata.version("microsandbox") != "0.8.4":
         pytest.skip("requires the pinned isolated SDK installation")
 
     async def scenario():

@@ -1,4 +1,4 @@
-"""Local, unqualified microsandbox 0.8.2 preparation-only experiment.
+"""Local, unqualified microsandbox 0.8.4 preparation-only experiment.
 
 No resolver, lifecycle operations, credentials, HTTP or persistent evidence.
 See docs/explorations/python-sdk-transport.md for caller obligations and limits.
@@ -56,8 +56,8 @@ class CleanupState:
 def _sdk_types() -> tuple[Any, Any]:
     # Lazy by design: importing this experiment must not configure an SDK runtime.
     sdk = importlib.import_module("microsandbox")
-    if importlib.metadata.version("microsandbox") != "0.8.2":
-        raise TransportError("private microsandbox 0.8.2 required")
+    if importlib.metadata.version("microsandbox") != "0.8.4":
+        raise TransportError("private microsandbox 0.8.4 required")
     return sdk.Stdin, sdk.ExecEventType
 
 
@@ -377,7 +377,7 @@ async def prepare(sandbox: Any, expected: InvocationIdentity, *, state: CleanupS
         stdin_type, kinds = _sdk_types()
         stdin = stdin_type.null()
     except Exception:
-        raise TransportError("private microsandbox 0.8.2 types unavailable") from None
+        raise TransportError("private microsandbox 0.8.4 types unavailable") from None
     stream = _Stream(kinds, max_output_bytes, state)
     await _execute(stream, sandbox, argv, clean_env, stdin, timeout, cleanup_timeout)
     if stream.exited is None:  # Defensive: parse only an observed EXITED status.
