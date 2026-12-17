@@ -84,13 +84,16 @@ or a prerelease label do not satisfy those prerequisites. See
   Separate `qualification-currency.yml` monthly reports do not qualify a candidate.
   Remove its job name from any required PR checks before this change merges;
   otherwise PRs may wait forever for a check that never reports. No ruleset
-  change or waiver is implemented here. A future release workflow for the
-  Python-based ACQ must call it against the reviewed, accepted-main release
-  candidate and require a green result **before** creating a tag or Release;
-  re-check if that candidate changes.
+  change or waiver is implemented here. [ADR-0081](../adr/0081-github-release-pipeline.md)
+  supersedes the requirement for the Python release pipeline to invoke this gate
+  and require green before tagging/publication. Its replacement gates are Stage A's
+  build-once candidate, Stage B's automated native acceptance plus external VMM
+  host checks, and Stage C's approval on the protected environment.
+  `tier3-release-gate.yml` remains available by manual dispatch and is not a
+  dependency of publication.
   Do not use the independent Bash stable release-please route for the Python pipeline.
-  Candidate-owned success is advisory; the publication trust contract is in
-  [ADR-0062](../adr/0062-live-cross-platform-qualification-matrix-and-transcript.md).
+  Candidate-owned success is advisory; the Python pipeline's publication trust
+  contract is in ADR-0081.
 - **Evidence custody:** CODEOWNERS review and repository policy govern the
   ledger and evaluator/oracles. New evidence is recorded on accepted main;
   old transcripts/waivers are not silently renamed, rehashed or redated.

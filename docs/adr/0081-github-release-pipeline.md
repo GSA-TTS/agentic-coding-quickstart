@@ -94,6 +94,36 @@ nonzero outcomes with an actionable explanation, never a silent or optimistic
 pass. A monitoring failure does not imply the remote run stopped; report its URL
 and require inspection before retrying.
 
+### Scripted environment approval
+
+An optional maintainer-host approval tool, `scripts/release_approve.py`, reduces
+manual evidence assembly without replacing human publication authority. It trusts
+only schema-1 external-host reports from repository writers (write, maintain or
+admin), bound to the selected run and verified candidate manifest SHA-256. The
+newest qualifying issue comment for each advertised platform supplies the review
+table; other comments are ignored with reasons. Reports remain human observations,
+not independent proof of execution.
+
+The tool requires an interactive reviewer eligible for the pending environment,
+and exact typed confirmation naming the verified candidate version. Refusal is
+the default for MISSING or BLOCKED platforms: proceeding requires a bounded,
+one-line typed reason, recorded with each unverified platform's status in the
+approval comment after neutralizing Markdown, mentions and HTML. A FAIL is never
+overridable and does not offer a reason prompt. There is no automatic approval.
+Its generated approval comment links reports and records candidate identity and
+the human's attestation, not raw report bodies. This makes deliberate unverified
+platform selection explicit without treating a failed check as a selection choice.
+The workflow's protected environment remains the publication gate, and the
+existing GitHub UI approval route remains valid. Workflow policy, installer
+defaults and the Stage C job are unchanged.
+
+The tool prints the run attempt, pending environment id, candidate identity and
+platform table, then rechecks them after confirmation before submitting approval.
+Any change requires restarting with fresh typed confirmation. This narrows but
+cannot eliminate the race window: the approval API accepts no candidate or attempt
+precondition. Do not rerun the workflow or edit the reporting issue while approving.
+The tool is a convenience around the same environment approval, not a stronger gate.
+
 ### Build once, accept the packages, then publish
 
 The workflow validates source and version, refuses existing version identities,
@@ -123,8 +153,10 @@ latest selection. Refuse existing tags/releases and asset replacement; a failed
 attempt may leave a tag or draft for explicit reconciliation. Preserve original
 files and logs, never silently overwrite or retry partial publication. The final
 result includes the Release URL, source, version, hashes and acceptance summary.
-Retain the compact acceptance report as a versioned Release asset beyond Actions
-retention, bound to the tested package hashes and the workflow run.
+Retain the candidate-bound host report posted by `release_host --issue N` as an
+issue comment, carrying the run id and manifest SHA-256. The approver links that
+comment in the environment approval comment. Reports are review evidence, not
+machine authorization; issue comments outlast Actions artifact retention.
 
 ### Automated and external host acceptance
 

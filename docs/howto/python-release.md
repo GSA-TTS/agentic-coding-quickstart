@@ -77,14 +77,39 @@ be downloaded with the host command; they are not release qualification.
 
 4. Review the report and its limitations. Optionally add `--issue 742` to the
    command to submit only the safe report to the existing publication tracking
-   issue. No raw subprocess output or credentials are submitted. Submission
-   failure preserves the report; do not repeat successful host tests just to
-   resubmit it. Issue comments are review evidence, not machine authorization.
+   issue. Submission requires an interactive consent prompt after a short summary;
+   Enter posts a PASS report, but defaults to No for FAIL or BLOCKED. Explicit `y`
+   or `yes` posts; other nonempty answers decline. No raw subprocess output or
+   credentials are submitted. After posting, the command prints the comment link;
+   the administrator should paste it into the environment approval comment (link
+   manually if no URL was captured). Declining or submission failure preserves the
+   report for manual posting; `--issue` alone cannot resubmit it without repeating
+   host tests. Do not repeat successful host tests just to resubmit it.
+   Issue comments are review evidence, not machine authorization.
 5. In **Review deployments**, approve `python-release-approval` only when all
    required host checks passed for the candidate. Link reports and explain the
    platform selection in the optional approval comment. The approval attests to
    those checks and authorizes publication. A successful host command alone does
    not authorize publication.
+   Alternatively, from the reviewed tooling checkout on the maintainer's host,
+   use `python3 -m scripts.release_approve --run RUN_ID --issue N`. This optional
+   interactive route verifies the candidate, lists the newest matching host
+   reports from repository writers, and asks you to type `publish <version>`
+   exactly. MISSING or BLOCKED platforms refuse by default: to proceed, first
+   supply a one-line reason (at most 300 characters, no control characters), then
+   the exact publication phrase. The comment records each unverified platform's
+   status and the reason with Markdown, mentions and HTML neutralized. Any FAIL
+   is never overridable and offers no reason prompt. It submits the
+   same environment approval with report links and your attestation; it does not
+   bypass reviewer eligibility or change the workflow gate. The official
+   repository is the default and the only accepted `--repo` value.
+   It prints the run attempt, pending environment id, manifest hash, version,
+   source SHA and platform table, then rechecks them after exact confirmation
+   (no surrounding whitespace is accepted). Any change requires restarting the
+   tool with fresh confirmation. The recheck narrows but cannot eliminate the
+   window because the approval API accepts no candidate or attempt precondition:
+   do not rerun or edit the reporting issue while approving. This is a convenience
+   around the same environment approval, not a stronger gate.
 
 GitHub provides an optional approval comment, **not a custom evidence form**.
 See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
