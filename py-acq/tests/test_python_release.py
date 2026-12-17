@@ -318,6 +318,106 @@ def test_inference_is_advisory_to_required_msb_verdict():
                             'backend_resource_cleanup': 'PASS', 'inference': 'BLOCKED'}}) == 'PASS'
 
 
+def _host_fixture(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from scripts import release_host
+    dist = make_candidate(tmp_path, monkeypatch)
+    data = candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
+    args = SimpleNamespace(dist=dist, manifest_sha256=candidate.digest(dist / candidate.MANIFEST),
+                           issue='', inference=True, backend=['msb'], output=tmp_path / 'report.json',
+                           retain_failed_msb_state=False)
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(release_host, 'native_platform', lambda: 'linux-x86_64')
+    monkeypatch.setattr(release_host, 'install', lambda *args: ['unused'])
+    monkeypatch.setattr(release_host, 'installed_matches', lambda *args: None)
+    monkeypatch.setattr(release_host, 'run', lambda argv, **kwargs:
+                        subprocess.CompletedProcess(argv, 0, 'RELEASE-STATE-CLEANUP PASS\n'
+                                                    'RELEASE-MSB-RESOURCE-CLEANUP PASS\n', ''))
+    return release_host, args, data
+
+
+@pytest.mark.parametrize('failure', ['declined', 'noninteractive', 'eof', 'start', 'timeout', 'subprocess'])
+def test_advisory_inference_unavailable_preserves_host_report(tmp_path, monkeypatch, capsys, failure):
+    release_host, args, data = _host_fixture(tmp_path, monkeypatch)
+    if failure in {'declined', 'noninteractive', 'eof'}:
+        monkeypatch.setattr(sys.stdin, 'isatty', lambda: failure != 'noninteractive')
+        def answer(prompt):
+            if failure == 'eof':
+                raise EOFError('private exception detail')
+            return 'n'
+        monkeypatch.setattr('builtins.input', answer)
+    else:
+        error = {'start': OSError('private exception detail'),
+                 'timeout': TimeoutError('private exception detail'),
+                 'subprocess': subprocess.CalledProcessError(1, ['private command'],
+                                                           output='private output')}[failure]
+        def unavailable(*args):
+            raise error
+        monkeypatch.setattr(release_host, 'inference_check', unavailable)
+    assert release_host.host(args) == 0
+    report = json.loads(args.output.read_text())
+    assert report['candidate'] == data
+    assert report['manifest_sha256'] == args.manifest_sha256
+    assert report['results']['msb'] == {'virtualization': 'PASS', 'private_state_cleanup': 'PASS',
+                                       'backend_resource_cleanup': 'PASS', 'cleanup': 'BLOCKED',
+                                       'inference': 'BLOCKED'}
+    assert report['outcome'] == 'PASS'
+    assert 'private exception' not in args.output.read_text() + capsys.readouterr().out
+
+
+@pytest.mark.parametrize('error', [KeyboardInterrupt, SystemExit, ValueError, RuntimeError])
+def test_host_does_not_hide_interrupts_or_unexpected_inference_errors(tmp_path, monkeypatch, error):
+    release_host, args, _ = _host_fixture(tmp_path, monkeypatch)
+    def fail(*args):
+        raise error
+    monkeypatch.setattr(release_host, 'inference_check', fail)
+    with pytest.raises(error):
+        release_host.host(args)
+    assert not args.output.exists()
+
+
+@pytest.mark.parametrize('step', ['secret', 'create', 'exec'])
+def test_inference_step_timeout_preserves_report_and_cleanup(tmp_path, monkeypatch, step):
+    release_host, args, _ = _host_fixture(tmp_path, monkeypatch)
+    oracle_run = release_host.run
+    monkeypatch.setattr(release_host, 'inference_consent', lambda: None)
+    calls = []
+    def run(argv, **kwargs):
+        if 'scripts.release_host' in argv:
+            return oracle_run(argv, **kwargs)
+        calls.append(argv)
+        if step in argv:
+            raise TimeoutError('private timeout detail')
+        return subprocess.CompletedProcess(argv, 0, '', '')
+    monkeypatch.setattr(release_host, 'run', run)
+    assert release_host.host(args) == 0
+    assert json.loads(args.output.read_text())['results']['msb']['inference'] == 'BLOCKED'
+    assert len([argv for argv in calls if 'rm' in argv]) == (0 if step == 'secret' else 1)
+    assert 'private timeout' not in args.output.read_text()
+
+
+@pytest.mark.parametrize('changed', ['candidate', 'installed'])
+def test_refused_inference_still_requires_final_byte_checks(tmp_path, monkeypatch, changed):
+    release_host, args, _ = _host_fixture(tmp_path, monkeypatch)
+    monkeypatch.setattr(sys.stdin, 'isatty', lambda: False)
+    if changed == 'candidate':
+        original = release_host.verify
+        calls = []
+        def verify(*values):
+            calls.append(values)
+            if len(calls) == 2:
+                raise ValueError('candidate changed')
+            return original(*values)
+        monkeypatch.setattr(release_host, 'verify', verify)
+    else:
+        def installed(*values):
+            raise ValueError('installed changed')
+        monkeypatch.setattr(release_host, 'installed_matches', installed)
+    with pytest.raises(ValueError, match='changed'):
+        release_host.host(args)
+    assert not args.output.exists()
+
+
 READY_EVENT = '{"type":"text","timestamp":2,"sessionID":"s","part":{"id":"q","messageID":"m","sessionID":"s","type":"text","text":"READY","time":{}}}'
 
 
@@ -771,6 +871,45 @@ def test_oracle_private_state_cleanup_separate_from_full_cleanup(monkeypatch, tm
     monkeypatch.setattr(module, 'main', run_cell)
     assert oracle_entry(tmp_path, ['unused'], 'msb') == 0
     assert 'RELEASE-STATE-CLEANUP PASS' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('kind', ['removed', 'residual', 'dangling', 'unreadable', 'unobserved', 'posix'])
+def test_windows_cleanup_requires_observed_isolated_acq_removal(monkeypatch, tmp_path, capsys, kind):
+    from scripts.release_oracle import load
+    from scripts import release_host
+    module = load()
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setattr(release_host.platform, 'system', lambda: 'Linux' if kind == 'posix' else 'Windows')
+    monkeypatch.setattr(module, 'private_msb_home', lambda: None)
+    monkeypatch.setattr(module, '_step_runners', lambda *args: (None, None, None))
+    directories = {key: str(tmp_path / key) for key in module.ISOLATED_DIRS}
+    assert 'ACQ_SECRET_STORE_DIR' in directories
+    if kind == 'unreadable':
+        original = Path.lstat
+        def lstat(path, *args, **kwargs):
+            if path == Path(directories['ACQ_SECRET_STORE_DIR']):
+                raise PermissionError('synthetic unreadable directory')
+            return original(path, *args, **kwargs)
+        monkeypatch.setattr(Path, 'lstat', lstat)
+    def main(args):
+        assert module.private_msb_home() is None
+        if kind != 'unobserved':
+            for path in directories.values():
+                Path(path).mkdir()
+            module._step_runners(directories, tmp_path, object())
+            for path in directories.values():
+                Path(path).rmdir()
+        if kind == 'residual':
+            Path(directories['ACQ_SECRET_STORE_DIR']).mkdir()
+        elif kind == 'dangling':
+            Path(directories['ACQ_SECRET_STORE_DIR']).symlink_to(tmp_path / 'absent', target_is_directory=True)
+        return 0
+    monkeypatch.setattr(module, 'main', main)
+    assert release_host.oracle_entry(tmp_path, ['unused'], 'msb') == 0
+    expected = 'PASS' if kind == 'removed' else 'BLOCKED'
+    assert 'RELEASE-STATE-CLEANUP ' + expected in capsys.readouterr().out
+    assert release_host.outcome({'msb': {'virtualization': 'PASS', 'private_state_cleanup': expected,
+                                        'backend_resource_cleanup': 'PASS'}}) == expected
 
 
 @pytest.mark.parametrize('kind', ['dangling', 'uncollected'])

@@ -27,6 +27,21 @@ INFERENCE_DESTINATION = 'api.gsa.usai.gov'
 INFERENCE_BLOCKED = 'BLOCKED: inference JSON event schema was not observed; no inference pass is claimed.'
 
 
+class InferenceUnavailable(ValueError):
+    """Expected advisory refusal, not a failure of required host acceptance."""
+
+
+def observed_absent(path: Path) -> bool:
+    """An unreadable cleanup path is not evidence of removal."""
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
 def installed_matches(archive: Path, root: Path) -> None:
     """Compare installed regular payload bytes to the frozen archive before running."""
     entries, links = _read_frozen_payload(archive)
@@ -156,6 +171,7 @@ def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb
     original_remove_tree = module.remove_tree
     original_teardown = module.Cell.teardown
     private_homes = []
+    private_acq_dirs = []
     unclassified_create = False
 
     def private_home(*args, **kwargs):
@@ -201,6 +217,11 @@ def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb
         return value
 
     def runners(env, workspace, names):
+        if backend == 'msb' and platform.system() == 'Windows':
+            # The oracle isolates ACQ state, including its credential store, on
+            # Windows too. Observe those exact directories after oracle cleanup;
+            # shared MSB resources are checked separately by resource_cleanup.
+            private_acq_dirs.append([Path(env[key]) for key in module.ISOLATED_DIRS])
         _, raw, canary = original(env, workspace, names)
 
         def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
@@ -248,6 +269,10 @@ def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb
         # separate rather than turning filesystem removal into a cleanup pass.
         state_removed = backend == 'msb' and cleanup_ok and bool(private_homes) and not retained and all(
             not path.exists() and not path.is_symlink() for path in private_homes)
+        if backend == 'msb' and platform.system() == 'Windows' and not private_homes:
+            state_removed = bool(private_acq_dirs) and all(
+                observed_absent(path)
+                for directories in private_acq_dirs for path in directories)
         print('RELEASE-STATE-CLEANUP ' + ('PASS' if state_removed else 'BLOCKED'), flush=True)
         return status
     finally:
@@ -436,10 +461,10 @@ def inference_event_observed(output: str) -> bool:
 def inference_consent() -> None:
     """Require an explicit interactive acknowledgement before spending a request."""
     if not sys.stdin.isatty():
-        raise ValueError('inference requires interactive consent; non-interactive execution is blocked')
+        raise InferenceUnavailable('inference requires interactive consent; non-interactive execution is blocked')
     answer = input(f'Spend one real request to {INFERENCE_MODEL} at {INFERENCE_DESTINATION}? [Y/n] ')
     if answer.strip().lower() not in {'', 'y', 'yes'}:
-        raise ValueError('inference was declined; no request was sent')
+        raise InferenceUnavailable('inference was declined; no request was sent')
 
 
 INFERENCE_ENV_ALLOWLIST = ('PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'LC_CTYPE',
@@ -866,7 +891,13 @@ def host(args) -> int:
                   f'private state cleanup: {results[backend]["private_state_cleanup"]}', flush=True)
             results[backend]['inference'] = 'BLOCKED'
             if args.inference and backend == 'msb':
-                status = inference_check(command, work, work / 'inference-private-state')
+                try:
+                    status = inference_check(command, work, work / 'inference-private-state')
+                except (InferenceUnavailable, EOFError, OSError, TimeoutError, subprocess.SubprocessError):
+                    # Keep required observations and final byte checks intact.
+                    # Never report exception text or swallow operator interrupts.
+                    status = 'BLOCKED'
+                    print('msb: advisory inference declined or unavailable; no inference pass is claimed.', flush=True)
                 results[backend]['inference'] = status
                 print('msb: inference ' + (status if status == 'PASS' else INFERENCE_BLOCKED), flush=True)
         verify(dist, expected)
