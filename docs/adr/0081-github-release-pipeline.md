@@ -4,7 +4,7 @@ description: "Build once, verify packages and VMM-host behavior, then publish to
 status: approved
 tier: 2
 date: 2026-12-12
-last_updated: "2026-12-15"
+last_updated: "2026-12-18"
 decision_makers: ["Bret Mogilefsky", "Peter Burkholder (reviewer)"]
 category: deployment
 nist_controls: ["AC-6", "CM-3", "SA-11", "SI-7", "SR-3"]
@@ -44,8 +44,11 @@ flip installer defaults.
 
 ### One build run, explicit publication approval
 
-An authorized release maintainer selects a version and a full source SHA on
-protected main; the current main SHA is the default. Ordinary GitHub Actions
+An authorized release maintainer selects a version on protected main and optionally
+a full source SHA. An omitted SHA defaults to the tip of main, resolved once at run
+start; an explicit SHA may name an older accepted commit on main. The approval tool
+shows the resolved SHA before typed confirmation, and the host report shows that
+same resolved SHA. Ordinary GitHub Actions
 dispatch starts build and automated acceptance, not publication authorization.
 The run then waits at a protected environment for an administrator to review
 automated results and remaining VMM-host checks and authorize publication.
