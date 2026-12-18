@@ -16,6 +16,59 @@ from scripts import release_publish as publisher
 from scripts.release_progress import run
 
 
+@pytest.fixture
+def source_repo(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    subprocess.run(['git', 'init', '-q'], check=True)
+    subprocess.run(['git', '-c', 'user.name=Fixture',
+                    '-c', 'user.email=fixture@example.invalid', '-c', 'commit.gpgsign=false',
+                    'commit', '--allow-empty', '-qm', 'fixture'], check=True)
+    source = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+    subprocess.run(['git', 'update-ref', 'refs/remotes/origin/main', source], check=True)
+    return source
+
+
+def test_resolve_source_empty_uses_origin_main(source_repo):
+    assert candidate.resolve_source('') == source_repo
+
+
+def test_resolve_source_explicit_unchanged(monkeypatch):
+    def unexpected(*args, **kwargs):
+        pytest.fail('explicit source must not invoke git')
+    monkeypatch.setattr(candidate.subprocess, 'check_output', unexpected)
+    source = '0123456789abcdef' * 2 + '01234567'
+    assert candidate.resolve_source(source) == source
+
+
+@pytest.mark.parametrize('source', [
+    'A' * 40, 'a' * 39, 'a' * 41, 'g' * 40,
+    ' ' + 'a' * 40, 'a' * 40 + ' ', 'a' * 40 + '\n', '\t' + 'a' * 40])
+def test_resolve_source_refuses_invalid_identity(source):
+    with pytest.raises(ValueError, match='full lowercase source SHA required'):
+        candidate.resolve_source(source)
+
+
+def test_resolve_source_missing_origin_main(source_repo):
+    subprocess.run(['git', 'update-ref', '-d', 'refs/remotes/origin/main'], check=True)
+    with pytest.raises(subprocess.CalledProcessError):
+        candidate.resolve_source('')
+
+
+def test_resolve_source_cli_outputs_and_guard_summary(source_repo, tmp_path, monkeypatch):
+    output = tmp_path / 'output'
+    summary = tmp_path / 'summary'
+    monkeypatch.setenv('GITHUB_OUTPUT', str(output))
+    monkeypatch.setenv('GITHUB_STEP_SUMMARY', str(summary))
+    monkeypatch.setenv('GITHUB_REPOSITORY', candidate.REPOSITORY)
+    monkeypatch.setenv('GITHUB_REF', 'refs/heads/main')
+    monkeypatch.setattr(sys, 'argv', ['release_candidate', 'resolve-source'])
+    assert candidate.main() == 0
+    assert output.read_text() == f'source={source_repo}\n'
+    assert candidate.guard(source_repo, '5.0.0-rc.1') == 'release'
+    assert summary.read_text().splitlines()[:3] == [
+        f'Source: {source_repo}', 'Version: 5.0.0-rc.1', 'Mode: release']
+
+
 def make_candidate(tmp_path, monkeypatch):
     dist = tmp_path / 'dist'
     dist.mkdir()
@@ -727,11 +780,11 @@ def test_summary_renders_commands_without_execution(tmp_path):
     summary = tmp_path / 'summary.md'
     env = dict(__import__('os').environ, GITHUB_STEP_SUMMARY=str(summary),
                GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT='1', MANIFEST='a' * 64)
-    script = 'python() { echo UNINTENDED_EXECUTION; }; export -f python\n' + script
+    script = 'python3() { echo UNINTENDED_EXECUTION; }; export -f python3\n' + script
     result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
     assert result.returncode == 0
     assert 'UNINTENDED_EXECUTION' not in summary.read_text()
-    assert '`python -m scripts.release_host --run 123 --output host-acceptance.json --inference`' in summary.read_text()
+    assert '`python3 -m scripts.release_host --run 123 --output host-acceptance.json --inference`' in summary.read_text()
     assert 'requires interactive consent' in summary.read_text()
 
 
