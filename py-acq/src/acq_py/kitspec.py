@@ -1239,19 +1239,30 @@ def bundle_network_allow() -> dict[str, tuple[str, ...]]:
     return {name: load_bundled_kit(name).net_allow for name in bundle_kit_names()}
 
 
-def agent_kit_ready(agent: str) -> bool:
-    """``acq_agent_builtin_kit_ready``: the bundled agent kit exists and declares this agent."""
+def agent_kit_problem(agent: str) -> str | None:
+    """Why the bundled agent kit is not usable, or ``None`` when it is (``acq_validate_agent_builtin_kit_dir``).
+
+    ``"missing"`` means the packaged kit cannot be read; ``"invalid"`` that it
+    was read but does not declare this agent. Python never fetches this kit, so
+    the Bash "could not be fetched" cause has no counterpart here.
+    """
     entry = AGENT_BUNDLE_KITS.get(agent)
     if entry is None:
-        return False
+        return "unknown"
     kit_name, entrypoint = entry
     try:
         spec = load_bundled_kit(kit_name)
     except KitSpecError:
-        return False
-    return (spec.field("schemaVersion") == "hybrid/v1" and spec.field("kind") == "mixin"
-            and spec.field("name") == kit_name and spec.agent_field("name") == agent
-            and spec.agent_field("entrypoint") == entrypoint)
+        return "missing"
+    declared = (spec.field("schemaVersion") == "hybrid/v1" and spec.field("kind") == "mixin"
+                and spec.field("name") == kit_name and spec.agent_field("name") == agent
+                and spec.agent_field("entrypoint") == entrypoint)
+    return None if declared else "invalid"
+
+
+def agent_kit_ready(agent: str) -> bool:
+    """``acq_agent_builtin_kit_ready``: the bundled agent kit exists and declares this agent."""
+    return agent_kit_problem(agent) is None
 
 
 # ---------------------------------------------------------------------------
@@ -1496,6 +1507,15 @@ def _support_kits(env: Mapping[str, str], no_provider_kits: bool) -> tuple[list[
     return support, error
 
 
+def _agent_kit_cause(problem: str | None) -> str:
+    """The cause clause for a required agent kit that is not ready (see :func:`agent_kit_problem`)."""
+    if problem == "missing":
+        return "it is missing from this acq installation (the packaged kit cannot be read)"
+    if problem == "invalid":
+        return "it was read but its agent metadata is missing or invalid"
+    return "the reason is unknown"
+
+
 def select_kits(
     agent: str | None,
     *,
@@ -1534,7 +1554,7 @@ def select_kits(
     support_count = len(selected)
     if required_agent_kit and required_agent_kit == agent and not ready(agent):
         raise KitSelectionError(
-            f"required built-in {agent} kit is unavailable or has invalid agent metadata; "
+            f"required built-in {agent} kit is unavailable: {_agent_kit_cause(agent_kit_problem(agent))}; "
             f"refusing the generic default image because it has no bundled {agent} binary"
         )
     if (agent and agent in known and (not cli_kits or required_agent_kit == agent)

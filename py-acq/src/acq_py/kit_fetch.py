@@ -70,7 +70,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import errors, gitrepos, hostexec, kits, kitspec, timeouts, userdirs
+from . import errors, gitrepos, hostexec, kit_guard, kits, kitspec, timeouts, userdirs
 
 FETCH_TIMEOUT_ENV = "ACQ_KIT_FETCH_TIMEOUT"
 DEFAULT_FETCH_TIMEOUT_S = 120.0
@@ -474,6 +474,14 @@ def fetch(ref: str, backend: str) -> Path:
     parsed = parse_ref(ref)
     shown = _shown(ref)
     git = _git_program()
+    try:
+        refused = kit_guard.cache_problem(git, cache_root(backend) / PY_DIR)  # as Bash _kit_fetch_destination
+    except subprocess.TimeoutExpired as exc:  # a hung git must not read as "no repository here"
+        raise KitFetchError(errors.TIMEOUT, "git did not finish within "
+                            f"{kit_guard.GIT_TIMEOUT_S:g}s while checking the kit cache for Git metadata",
+                            "check the git installation and the file system, then retry") from exc
+    if refused:
+        raise KitFetchError(errors.VALIDATION_FAILED, *refused)
     _base, src, tree = _cache_dirs(backend)
     repo = _fetch_source(git, parsed, src, shown)
     return _materialize(git, repo, parsed, tree, shown)
