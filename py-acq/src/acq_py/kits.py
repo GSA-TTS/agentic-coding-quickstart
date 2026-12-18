@@ -305,6 +305,17 @@ def redact_userinfo(text: str) -> str:
     return _USERINFO_RE.sub(r"\1***@", text)
 
 
+_BARE_USERINFO_RE = re.compile(r"(?<![^\s(])[^/@\s:]+(?::[^/@\s]*)?@(?!sha(?:256|384|512):)")
+
+
+def redact_image_ref(ref: str) -> str:
+    """``ref`` with credentials hidden: URL userinfo, and the bare ``user:token@host/image`` form.
+
+    An image digest (``image@sha256:...``) is not userinfo and is kept.
+    """
+    return _BARE_USERINFO_RE.sub("***@", redact_userinfo(ref), count=1)
+
+
 REMOTE_REF_REMEDIATION = (
     "a remote kit ref takes only git+https://HOST/REPO.git#ref=<commit>&dir=<path>; fix or remove it "
     "(--kit, ACQ_EXTRA_KITS), then retry"

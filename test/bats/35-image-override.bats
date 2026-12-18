@@ -246,6 +246,108 @@ _sbx_create() { # CREATE_ARGS... (with optional leading ENV via `env`)
   refute_output --partial 'registry login'
 }
 
+@test "reg-hint: msb output that reports a denial gets the credential hint" {
+  load_acq
+  run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb ghcr.io/org/img:v1 "error: unauthorized: authentication required" 2>&1'
+  assert_output --partial 'msb registry login ghcr.io'
+  refute_output --partial 'does not say why'
+}
+
+@test "reg-hint: an unclassified msb error does not suggest login or import, and says so" {
+  load_acq
+  run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb ghcr.io/org/img:v1 "error: image error: error decoding response body" 2>&1'
+  refute_output --partial 'registry login'
+  refute_output --partial 'msb image load'
+  assert_output --partial 'does not say why'
+}
+
+@test "reg-hint: an unrelated 'Permission denied' is not read as a registry denial" {
+  load_acq
+  run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb ghcr.io/org/img:v1 "error: Permission denied (os error 13) opening /home/u/.ssh" 2>&1'
+  refute_output --partial 'registry login'
+  assert_output --partial 'does not say why'
+}
+
+@test "reg-hint: credentials pasted into an image reference are not repeated in the hint" {
+  load_acq
+  run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb "user:s3cret-tok@reg.example.com/o/i:1" "error: unauthorized" 2>&1'
+  assert_output --partial 'msb registry login reg.example.com'
+  refute_output --partial 's3cret-tok'
+}
+
+@test "reg-hint: realistic registry denials are classified as denials" {
+  load_acq
+  local msg
+  for msg in \
+    'HTTP status client error (403 Forbidden) for url (https://ghcr.io/v2/x)' \
+    'denied: permission_denied: The token provided does not match expected scopes.' \
+    'pull access denied for x, repository does not exist or may require authorization' \
+    'error: no basic auth credentials' \
+    'Error: not authorized to perform: ecr:BatchGetImage' \
+    'unable to retrieve auth token: invalid username/password' \
+    'unauthorized: authentication required'; do
+    run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb ghcr.io/org/img:v1 "$1" 2>&1' _ "$msg"
+    assert_output --partial 'msb registry login ghcr.io'
+  done
+}
+
+@test "reg-hint: errors that are not denials are not classified as denials" {
+  load_acq
+  local msg
+  for msg in \
+    'error: image error: error decoding response body' \
+    'x509: certificate signed by unknown authority' \
+    'dial tcp: connection refused' \
+    'manifest unknown' \
+    'Permission denied (os error 13) opening /home/u/.ssh'; do
+    run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb ghcr.io/org/img:v1 "$1" 2>&1' _ "$msg"
+    refute_output --partial 'registry login'
+  done
+}
+
+@test "image(msb): a failed create does not echo credentials from the image reference" {
+  load_acq
+  mkdir -p "$STUBDIR/ws"
+  run bash -c '
+    export STUB_MSB_CREATE_FAIL_IMAGE="user:s3cret-tok@reg.example.com/o/i:1" ACQ_MSB_IMAGE="user:s3cret-tok@reg.example.com/o/i:1"
+    export STUB_MSB_CREATE_FAIL_MESSAGE="error: unauthorized"
+    . "'"$REPO_ROOT"'/acq.backends/common.sh"
+    . "'"$REPO_ROOT"'/acq.backends/msb.sh"
+    acq_backend_provision credbox shell "'"$STUBDIR"'/ws" 2>&1
+  '
+  assert_failure
+  assert_output --partial 'image: reg.example.com/o/i:1'
+  refute_output --partial 's3cret-tok'
+}
+
+@test "reg-hint: a local image gets the import hint even when the error is unclassified" {
+  load_acq
+  run bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_registry_auth_hint msb localhost/foo:test "error: something odd" 2>&1'
+  assert_output --partial 'msb image load'
+  refute_output --partial 'registry login'
+  refute_output --partial 'does not say why'
+}
+
+@test "image(msb): a failed create prints the image and msb's error, not the flag list" {
+  load_acq
+  mkdir -p "$STUBDIR/ws"
+  run bash -c '
+    export STUB_MSB_CREATE_FAIL_IMAGE=ghcr.io/org/img:v1 ACQ_MSB_IMAGE=ghcr.io/org/img:v1
+    export STUB_MSB_CREATE_FAIL_MESSAGE="error: image error: error decoding response body"
+    . "'"$REPO_ROOT"'/acq.backends/common.sh"
+    . "'"$REPO_ROOT"'/acq.backends/msb.sh"
+    acq_backend_provision imgbox shell "'"$STUBDIR"'/ws" 2>&1
+  '
+  assert_failure
+  assert_output --partial "'msb create' failed for 'imgbox'"
+  assert_output --partial 'image: ghcr.io/org/img:v1'
+  assert_output --partial 'error decoding response body'
+  assert_output --partial 'does not say why'
+  refute_output --partial 'flags:'
+  refute_output --partial '--net-rule'
+  refute_output --partial 'registry login'
+}
+
 @test "image(sbx): a failed create with a custom --image surfaces the acq auth hint" {
   load_acq
   cat >"$STUBDIR/sbx" <<'STUB'

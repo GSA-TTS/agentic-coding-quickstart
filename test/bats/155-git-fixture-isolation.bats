@@ -274,3 +274,105 @@ _mk_sentinel_repo() { # PATH
   assert [ -L "$child/HEAD" ]
   assert [ -d "$child/objects" ]
 }
+
+# The guard reports resolved (physical) paths; macOS TMPDIR is a symlink.
+_physical_stubdir() { STUBDIR=$(cd "$STUBDIR" && pwd -P); }
+
+# A leftover ~/.git that git itself rejects ("not a git repository") still blocks
+# a fetch below it. The refusal must name THAT entry: naming only the destination
+# sent a user to clear a cache that was never the problem.
+_fetch_refusal() { # DEST
+  kit_translate_fetch 'git+https://example.invalid/x.git#ref=deadbeef&dir=kits/a' "$1"
+}
+
+@test "kit fetch: an empty .git above a missing cache is refused and named" {
+  _physical_stubdir
+  mkdir -p "$STUBDIR/home/.git"
+  assert_equal "$(git -C "$STUBDIR/home" rev-parse --absolute-git-dir 2>&1 | head -c 5)" fatal
+  run _fetch_refusal "$STUBDIR/home/.cache/acq/kits/payload-v2/slug"
+  assert_failure
+  assert_output --partial 'refusing to fetch into a git repository'
+  assert_output --partial "blocked by: '$STUBDIR/home/.git' (a .git directory)"
+  assert_output --partial 'It is above the destination'
+  assert_output --partial 'move it aside (do not'
+  assert [ ! -e "$STUBDIR/home/.cache" ]
+}
+
+@test "kit fetch: a broken .git symlink above the destination is refused and named" {
+  _physical_stubdir
+  mkdir -p "$STUBDIR/home"
+  ln -s /nonexistent-acq-target "$STUBDIR/home/.git"
+  run _fetch_refusal "$STUBDIR/home/.cache/k"
+  assert_failure
+  assert_output --partial "blocked by: '$STUBDIR/home/.git' (a .git symlink)"
+  assert [ -L "$STUBDIR/home/.git" ]
+}
+
+@test "kit fetch: a bare-layout ancestor is refused and named" {
+  _physical_stubdir
+  mkdir -p "$STUBDIR/bare/objects" "$STUBDIR/bare/refs"
+  : > "$STUBDIR/bare/HEAD"
+  run _fetch_refusal "$STUBDIR/bare/sub/k"
+  assert_failure
+  assert_output --partial "blocked by: '$STUBDIR/bare' (a bare repository layout: HEAD, objects and refs)"
+}
+
+@test "kit fetch: a destination inside a .git directory names that directory" {
+  _physical_stubdir
+  mkdir -p "$STUBDIR/home/.git"
+  run _fetch_refusal "$STUBDIR/home/.git/kits"
+  assert_failure
+  assert_output --partial "blocked by: '$STUBDIR/home/.git' (a .git directory the destination is inside)"
+}
+
+@test "kit fetch: the destination's own repository is named without claiming it is above" {
+  _physical_stubdir
+  local repo="$STUBDIR/destrepo3"
+  _mk_sentinel_repo "$repo"
+  run _fetch_refusal "$repo"
+  assert_failure
+  assert_output --partial "blocked by: '$repo/.git' (a .git directory)"
+  refute_output --partial 'It is above the destination'
+}
+
+@test "kit fetch: a nested repository subtree is named" {
+  _physical_stubdir
+  mkdir -p "$STUBDIR/dest/nested/.git"
+  run _fetch_refusal "$STUBDIR/dest"
+  assert_failure
+  assert_output --partial 'refusing to fetch into a git repository subtree'
+  assert_output --partial "blocked by: '$STUBDIR/dest/nested/.git' (a .git directory)"
+}
+
+@test "kit fetch: a clean destination is not refused" {
+  run bash -c '
+    . "'"$REPO_ROOT"'/acq.backends/kit-translate.sh"
+    _kit_fetch_clear_git_env
+    _kit_fetch_destination "'"$STUBDIR"'/clean/k"
+  '
+  assert_success
+}
+
+@test "kit fetch: a path holding a tab and an escape is reported intact and quoted" {
+  _physical_stubdir
+  local weird="$STUBDIR/x"$'\t\033[2Jb'
+  mkdir -p "$weird/.git"
+  run _fetch_refusal "$weird/cache"
+  assert_failure
+  assert_output --partial 'blocked by:'
+  assert_output --partial '(a .git directory)'
+  # Quoted by acq_quote_value: no raw ESC reaches the terminal in either line.
+  refute_output --partial $'\033'
+  assert_output --partial '\t'
+}
+
+@test "kit fetch: a bare layout AT the destination is not reported as above it" {
+  _physical_stubdir
+  local bare="$STUBDIR/bare-dest"
+  mkdir -p "$bare/objects" "$bare/refs"
+  : > "$bare/HEAD"
+  run _fetch_refusal "$bare"
+  assert_failure
+  assert_output --partial "blocked by: '$bare' (a bare repository layout"
+  refute_output --partial 'It is above the destination'
+}

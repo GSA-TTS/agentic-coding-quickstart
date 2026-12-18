@@ -325,7 +325,7 @@ def create(
     if proc.returncode != 0:
         raise SbxError(
             errors.FAILURE,
-            f"sbx create failed for sandbox '{name}'",
+            f"sbx create failed for sandbox '{name}' (image {kits.redact_image_ref(image)})",
             "check sbx logs and retry",
         )
 

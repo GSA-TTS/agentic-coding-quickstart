@@ -5648,6 +5648,79 @@ could not be identified and must be inspected separately.
 
 ---
 
+## 102. Kit fetch is refused because of a leftover `.git` above the cache
+
+### Symptoms
+
+Every `acq run` or `acq create` stops while fetching a kit, on every workspace
+and from every directory, and clearing the cache changes nothing:
+
+```text
+kit-translate: refusing to fetch into a git repository: ~/.cache/acq/kits/payload-v2/<slug>
+kit-translate:   blocked by: '/Users/you/.git' (a .git directory)
+```
+
+Older releases printed only the first line, plus, for `acq run opencode`,
+`required built-in opencode kit is unavailable or has invalid agent metadata`.
+That second message was wrong about the cause: the kit's metadata was never
+read, because the fetch was refused.
+
+### Root Cause
+
+acq refuses to build a kit directory inside, or below, any Git metadata. The
+check is wider than "git accepts it as a repository": any `.git` entry in an
+ancestor counts, including an empty or half-removed directory, a `.git` file,
+and a broken symlink. Git reports `not a git repository` for such an entry, so
+`git -C ~ rev-parse` looks clean while acq refuses. The usual source is a stray
+`git init` in the home directory. The entry sits **above** the cache, so
+clearing or moving the cache cannot remove it. The OpenCode agent kit is
+validated under the acq state directory (`ACQ_STATE_DIR`, else
+`$XDG_STATE_HOME/acq`, default `~/.local/state/acq`), which a cache override
+does not move; it is blocked by the same entry.
+
+### Workaround
+
+The message names the blocking entry. Inspect it, and if it is a leftover, move
+it aside rather than deleting it:
+
+```bash
+ls -la ~/.git
+mv ~/.git ~/.git.acq-backup
+```
+
+Do this only if no dotfiles manager or other tool uses that entry. To confirm
+the cause without touching it, point both locations outside the entry's tree for
+one run. This uses an empty acq state directory, so that run does not see your
+existing sandbox records or file-based secrets (a keychain-backed secret store
+is unaffected):
+
+```bash
+cache=$(mktemp -d) && XDG_CACHE_HOME="$cache" ACQ_STATE_DIR="$cache/state" acq run shell .
+```
+
+Bash and Python acq refuse Git metadata at or above the kit cache and name the
+entry that tripped the check; the wording differs (Bash prints several lines,
+Python one message). Bash additionally validates the OpenCode agent kit under
+the acq state directory, which Python does not (it ships that kit in its
+package). Python gained the cache check together with the clearer message, so a
+Python user with a repository at `~/.git` and the default cache location is now
+refused as Bash users always were; setting the cache outside that repository
+(`XDG_CACHE_HOME`, `ACQ_MSB_KIT_CACHE`, `ACQ_SBX_KIT_CACHE`) avoids it without
+touching the entry.
+
+### Related: image retrieval fails with "error decoding response body"
+
+`msb create` can fail pulling an image with
+`image error: error decoding response body`. That text alone does not say why,
+so acq no longer prints the full create command and suggests registry login only
+when msb's output reports a denial. If the registry answers (`curl
+https://ghcr.io/v2/` returns 401) and the digest exists, try the platform
+manifest digest for your architecture as `--image`. This is anecdotal: it
+worked on one Apple Silicon host, and the cause is not established. See
+GSA-TTS/agentic-coding-quickstart#841.
+
+---
+
 ## Contributing
 
 When you discover a new failure mode:

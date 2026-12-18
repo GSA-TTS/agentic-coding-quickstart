@@ -908,45 +908,59 @@ acq_validate_agent_builtin_kit_dir() {
   [ "$entrypoint" = "$expected_entrypoint" ] || return 1
 }
 
+# ACQ_AGENT_KIT_FAILURE — why the last agent-kit validation failed: "fetch" when
+# the kit could not be materialized (kit_translate_fetch has already said why on
+# stderr), "metadata" when it was fetched but did not declare the agent. Set by
+# acq_validate_agent_builtin_kit_ref in the caller's shell, so callers must not
+# run that function inside a command substitution.
+ACQ_AGENT_KIT_FAILURE=""
+
 acq_validate_agent_builtin_kit_ref() {
   local agent="$1" kitref="$2" base_dir="${3:-}" kitdir namespace
+  ACQ_AGENT_KIT_FAILURE=""
   if [ -z "$base_dir" ]; then
     # Scratch under the per-user state root, never TMPDIR: a shared /tmp/acq is
     # a fixed name another local user could create first and fill, and a
     # relative TMPDIR would resolve against the current directory. acq_state_dir
     # refuses a relative ACQ_STATE_DIR and ignores relative XDG values (see
     # userdirs.sh), so this fails closed when no absolute root exists.
-    base_dir=$(acq_state_dir) || return 1
+    base_dir=$(acq_state_dir) || {
+      echo 'acq: cannot resolve the acq state directory to validate the agent kit in.' >&2
+      ACQ_AGENT_KIT_FAILURE=fetch
+      return 1
+    }
     # Historical validation directories may contain repositories. Leave them
     # intact and use a distinct metadata-free namespace only for the default;
     # an explicit caller-owned destination keeps its existing semantics.
     namespace="$base_dir/agent-kit-validation-payload-v2"
     if [[ "$kitref" == git+http* ]] && [ -L "$namespace" ]; then
       echo 'acq: refusing a symlink agent kit validation namespace' >&2
+      ACQ_AGENT_KIT_FAILURE=fetch
       return 1
     fi
     base_dir="$namespace/$agent"
   fi
-  kitdir=$(kit_translate_fetch "$kitref" "$base_dir") || return 1
-  acq_validate_agent_builtin_kit_dir "$agent" "$kitdir"
+  kitdir=$(kit_translate_fetch "$kitref" "$base_dir") || { ACQ_AGENT_KIT_FAILURE=fetch; return 1; }
+  acq_validate_agent_builtin_kit_dir "$agent" "$kitdir" || { ACQ_AGENT_KIT_FAILURE=metadata; return 1; }
 }
 
 acq_agent_builtin_kit_ready() {
   local agent="$1" kit cache_key cache_value
+  ACQ_AGENT_KIT_FAILURE=""
   acq_agent_builtin_kit_enabled "$agent" || return 1
   kit=$(_acq_agent_builtin_kit_ref "$agent") || return 1
   cache_key="${agent}:$(printf '%s' "$kit" | cksum | cut -d' ' -f1)"
   cache_value=$(printf '%s\n' "$ACQ_AGENT_KIT_READY_CACHE" | awk -F'\t' -v key="$cache_key" '$1 == key { print $2; exit }')
   case "$cache_value" in
     yes) return 0 ;;
-    no) return 1 ;;
+    no|no:*) ACQ_AGENT_KIT_FAILURE="${cache_value#no}"; ACQ_AGENT_KIT_FAILURE="${ACQ_AGENT_KIT_FAILURE#:}"; return 1 ;;
   esac
   if acq_validate_agent_builtin_kit_ref "$agent" "$kit"; then
     ACQ_AGENT_KIT_READY_CACHE="${ACQ_AGENT_KIT_READY_CACHE}${cache_key}	yes
 "
     return 0
   fi
-  ACQ_AGENT_KIT_READY_CACHE="${ACQ_AGENT_KIT_READY_CACHE}${cache_key}	no
+  ACQ_AGENT_KIT_READY_CACHE="${ACQ_AGENT_KIT_READY_CACHE}${cache_key}	no:${ACQ_AGENT_KIT_FAILURE}
 "
   return 1
 }
@@ -1063,7 +1077,11 @@ EOF
   if [ -n "${ACQ_REQUIRED_AGENT_KIT:-}" ] \
       && [ "${ACQ_REQUIRED_AGENT_KIT:-}" = "$agent" ] \
       && ! acq_agent_builtin_kit_ready "$agent"; then
-    echo "acq: required built-in ${agent} kit is unavailable or has invalid agent metadata." >&2
+    case "${ACQ_AGENT_KIT_FAILURE:-}" in
+      metadata) echo "acq: required built-in ${agent} kit is unavailable: it was fetched but its agent metadata is missing or invalid." >&2 ;;
+      fetch) echo "acq: required built-in ${agent} kit is unavailable: it could not be fetched (the reason is above)." >&2 ;;
+      *) echo "acq: required built-in ${agent} kit is unavailable." >&2 ;;
+    esac
     echo "     Refusing the generic default image because it has no bundled ${agent} binary." >&2
     return 1
   fi
@@ -2165,6 +2183,8 @@ _acq_image_registry_host() {
   local first="${ref%%/*}"
   # No slash at all -> a bare Docker Hub name (e.g. `ubuntu`, `ubuntu:22.04`).
   [ "$first" = "$ref" ] && return 0
+  # Never echo credentials pasted into the reference: keep only the host.
+  first="${first##*@}"
   case "$first" in
     localhost|localhost:*) printf '%s\n' "$first" ;;
     *.*|*:*)               printf '%s\n' "$first" ;;   # has a dot or a :port
@@ -2172,27 +2192,70 @@ _acq_image_registry_host() {
   esac
 }
 
-# acq_registry_auth_hint BACKEND IMAGE — print, to stderr, a targeted hint for a
-# failed image pull, telling the user how to store registry credentials (or
-# import a local image) for the SPECIFIC registry the image came from. Backend
-# argument selects the correct command surface (msb vs sbx). Emits nothing for a
-# Docker Hub short name (host unknown) beyond the generic path, so callers should
-# still print the raw backend error alongside. Registry-agnostic: works for any
-# private host, not just a hardcoded few.
+# _acq_pull_output_denied OUTPUT — 0 when a backend's image-pull output reports an
+# authorization failure, so credential advice is grounded in what the backend said.
+# Deliberately not a bare "denied": "Permission denied (os error 13)" is a local
+# file error and must not send the user to a registry login.
+_acq_pull_output_denied() {
+  case "${1:-}" in
+    *nauthorized*|*UNAUTHORIZED*|*not\ authorized*|*orbidden*|*FORBIDDEN*) return 0 ;;
+    *authentication\ required*|*requires\ authentication*|*uthentication\ failure*|*no\ basic\ auth*) return 0 ;;
+    *denied:*|*pull\ access\ denied*|*access\ denied*|*insufficient_scope*|*permission_denied*) return 0 ;;
+    *incorrect\ username*|*invalid\ username*|*invalid\ credentials*|*bad\ credentials*) return 0 ;;
+    *status\ 401*|*status\ 403*|*HTTP\ 401*|*HTTP\ 403*|*\(401*|*\(403*|*\ 401\ *|*\ 403\ *) return 0 ;;
+  esac
+  return 1
+}
+
+# _acq_image_display IMAGE — IMAGE with any user[:token]@ credentials removed from
+# its registry part, for messages. A digest (name@sha256:...) is not credentials.
+_acq_image_display() {
+  local ref="${1:-}" first
+  first="${ref%%/*}"
+  case "$first" in
+    *@sha256:*|*@sha384:*|*@sha512:*) printf '%s\n' "$ref" ;;
+    *@*) [ "$first" = "$ref" ] && printf '%s\n' "$ref" || printf '%s\n' "${first##*@}/${ref#*/}" ;;
+    *) printf '%s\n' "$ref" ;;
+  esac
+}
+
+# acq_registry_auth_hint BACKEND IMAGE [OUTPUT] — print, to stderr, a targeted
+# hint for a failed image pull. Backend argument selects the correct command
+# surface (msb vs sbx). Registry-agnostic: works for any private host.
+#
+# With OUTPUT (the backend's own failure text, which the caller has already
+# shown), the hint says only what OUTPUT supports: credential advice when it
+# reports an authorization failure, local-image import advice when the image
+# names no registry or is on localhost, and otherwise a plain statement that the
+# cause is unknown. Without OUTPUT (sbx, whose output acq does not capture) the
+# original unconditional advice is kept.
 acq_registry_auth_hint() {
-  local backend="$1" image="${2:-}"
-  local host
+  local backend="$1" image="${2:-}" host denied=1 local_image=1 unclassified=0
   host=$(_acq_image_registry_host "$image")
+  if [ "$#" -ge 3 ]; then
+    _acq_pull_output_denied "$3" && denied=0
+    { [ -z "$host" ] || [ "${host%%:*}" = "localhost" ]; } && local_image=0
+    [ "$denied" -ne 0 ] && [ "$local_image" -ne 0 ] && unclassified=1
+  else
+    [ -n "$host" ] && [ "${host%%:*}" != "localhost" ] && denied=0
+    local_image=0
+  fi
   case "$backend" in
     msb)
-      if [ -n "$host" ] && [ "${host%%:*}" != "localhost" ]; then
-        echo "acq(msb):   hint: if the pull was denied, store credentials for this registry:" >&2
+      if [ "$denied" -eq 0 ] && [ -n "$host" ] && [ "${host%%:*}" != "localhost" ]; then
+        echo "acq(msb):   hint: the pull was denied; store credentials for this registry:" >&2
         echo "acq(msb):           msb registry login ${host} -u <user> --password-stdin" >&2
       fi
-      echo "acq(msb):   hint: for a locally-built image (no registry), import it first and skip the pull:" >&2
-      echo "acq(msb):           <docker|podman> save ${image:-<image>} -o /tmp/img.tar" >&2
-      echo "acq(msb):           msb image load -i /tmp/img.tar -t ${image:-<image>}" >&2
-      echo "acq(msb):           ACQ_MSB_PULL=never ./acq --backend msb --image ${image:-<image>} create <agent> <path>" >&2
+      if [ "$local_image" -eq 0 ]; then
+        echo "acq(msb):   hint: for a locally-built image (no registry), import it first and skip the pull:" >&2
+        echo "acq(msb):           <docker|podman> save ${image:-<image>} -o /tmp/img.tar" >&2
+        echo "acq(msb):           msb image load -i /tmp/img.tar -t ${image:-<image>}" >&2
+        echo "acq(msb):           ACQ_MSB_PULL=never ./acq --backend msb --image ${image:-<image>} create <agent> <path>" >&2
+      fi
+      if [ "$unclassified" -eq 1 ]; then
+        echo "acq(msb):   note: msb's error above does not say why the image could not be retrieved." >&2
+        echo "acq(msb):         acq cannot tell credentials, network and the image itself apart from it." >&2
+      fi
       ;;
     sbx)
       if [ -n "$host" ] && [ "${host%%:*}" != "localhost" ]; then
