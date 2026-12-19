@@ -314,7 +314,7 @@
       "vectors": ["cli/github-scope-sbx"]
     },
     {
-      "contract": "ADR-0012 / ADR-0058 msb key-rotate: rotation stores the new key in the acq secret store and re-feeds every running sandbox (msb modify --secret), never emitting it (provider/key_env/rotated/backends, no value)",
+      "contract": "ADR-0012 / ADR-0058 msb key-rotate: rotation stores the new key in the acq secret store and re-feeds every running sandbox (msb modify --secret), never emitting it (provider/key_env/rotated/backends, no value), and lists the re-fed sandboxes as restart_needed because an already-open session keeps the previous key (ADR-0082)",
       "vectors": ["cli/usai-rotate-ok"]
     },
     {

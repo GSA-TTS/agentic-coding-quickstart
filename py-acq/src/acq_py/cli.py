@@ -452,7 +452,11 @@ def build_parser() -> _Parser:
 
     # usai-rotate-api-key: rotate the stored USAi key (ADR-0012). New key on stdin
     # only; it is stored, then every sandbox that uses it is re-fed.
-    sub.add_parser("usai-rotate-api-key", help="rotate the USAi API key (new key on stdin)")
+    rotate_parser = sub.add_parser("usai-rotate-api-key", help="rotate the USAi API key (new key on stdin)")
+    rotate_parser.add_argument(
+        "--restart", action="store_true",
+        help="restart the msb sandboxes the rotation re-fed, without asking (msb backend only)",
+    )
 
     return parser
 
@@ -1266,7 +1270,13 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
         if exit_code is not None:
             return exit_code
         assert _backend is not None  # nosec B101 # resolver contract; narrows the type for mypy
-        return creds.run_usai_rotate_api_key(emit_json, _backend)
+        if parsed.restart and _backend != "msb":
+            return common._usage_failure(
+                "usai-rotate-api-key",
+                f"--restart is only available on the msb backend (the '{_backend}' backend has no restart verb)",
+                emit_json,
+            )
+        return creds.run_usai_rotate_api_key(emit_json, _backend, parsed.restart)
 
     if parsed.command == "help" or parsed.command is None:
         parser.print_help()
