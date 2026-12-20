@@ -48,7 +48,7 @@ def inspect_identity(config: sdk_context_runtime.SDKContextRuntimeConfig, name: 
 
 
 def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
-           timeout: float) -> bytes:
+           timeout: float, *, max_output_bytes: int = 4096) -> bytes:
     # No host secrets are inherited. Worker code is trusted, suppresses native
     # diagnostics and emits only a bounded protocol. No parent event loop exists.
     env = {"MSB_PATH": config.msb_path, "MSB_LIBKRUNFW_PATH": config.libkrunfw_path,
@@ -64,7 +64,8 @@ def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 env=env, start_new_session=True)
         deadline = time.monotonic() + timeout
-        output = _exchange(proc, request, timeout)
+        output = (_exchange(proc, request, timeout) if max_output_bytes == 4096 else
+                  _exchange(proc, request, timeout, max_output_bytes=max_output_bytes))
         if _wait_worker(proc, deadline) != 0:
             raise PreparationError("SDK child completion refused")
         return output
@@ -154,7 +155,8 @@ class _RetentionUnconfirmed(msb_preparation.CleanupUnconfirmed):
     """Exclusion restoration failed; never claim that durable retention succeeded."""
 
 
-def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
+def _exchange(proc: subprocess.Popen, request: bytes, timeout: float, *,
+              max_output_bytes: int = 4096) -> bytes:
     deadline = time.monotonic() + timeout
     output, sent = bytearray(), 0
     if proc.stdin is None or proc.stdout is None:
@@ -174,11 +176,11 @@ def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
                         selector.unregister(proc.stdin)
                         proc.stdin.close()
                 else:
-                    chunk = os.read(key.fd, 4097 - len(output))
+                    chunk = os.read(key.fd, min(65536, max_output_bytes + 1 - len(output)))
                     if not chunk:
                         selector.unregister(proc.stdout)
                     output.extend(chunk)
-                    if len(output) > 4096:
+                    if len(output) > max_output_bytes:
                         raise PreparationError("SDK child output limit exceeded")
         _wait_worker(proc, deadline)
     return bytes(output)

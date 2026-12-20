@@ -226,6 +226,7 @@ def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb
 
         def acq(args, *, stdin=None, timeout=module.STEP_TIMEOUT):
             nonlocal unclassified_create
+            args = structured_exec_args(args)
             result = module.run_process([*command, *args], env=env, stdin=stdin,
                                         timeout=timeout, cwd=str(workspace))
             traces = candidate_msb_trace(args, result)
@@ -236,6 +237,8 @@ def oracle_entry(root: Path, command: list[str], backend: str, retain_failed_msb
             diagnostic = credential_error(args, result)
             if diagnostic is None:
                 diagnostic = create_error(args, result)
+            if diagnostic is None:
+                diagnostic = exec_error(args, result)
             if diagnostic:
                 print('RELEASE-CHECK ' + json.dumps(diagnostic), file=sys.stderr, flush=True)
             return result
@@ -594,9 +597,10 @@ def oracle_checks(stderr: str) -> list[dict]:
                 continue
             if (isinstance(record, dict) and set(record) == {'check', 'status', 'category'}
                 and isinstance(record['check'], str)
-                and record['check'] in {'provider-credential set', 'secret set', 'create'}
+                and record['check'] in {'provider-credential set', 'secret set', 'create', 'exec'}
                 and record['status'] == 'FAIL' and isinstance(record['category'], str)
-                and record['category'] in {*CREDENTIAL_ERRORS.values(), *CREATE_ERRORS.values()}):
+                and record['category'] in {*CREDENTIAL_ERRORS.values(), *CREATE_ERRORS.values(),
+                                          *EXEC_ERRORS.values()}):
                 if record not in records:
                     records.append(record)
             continue
@@ -827,6 +831,49 @@ def create_error(args: list[str], result) -> dict | None:
         category = CREATE_ERRORS.get(error['code'])
         if category:
             return {'check': 'create', 'status': 'FAIL', 'category': category}
+    return None
+
+
+EXEC_ERRORS = {
+    'unsupported_capability': 'execution transport unsupported',
+    'validation_failed': 'execution admission or SDK protocol refused',
+    'security_exception': 'execution host trust verification failed',
+    'sandbox_not_found': 'execution sandbox absent',
+    'timeout': 'execution or cleanup deadline exceeded',
+    'failure': 'execution backend operation failed',
+    'backend_not_found': 'execution backend unavailable',
+    'state_schema_unsupported': 'execution host state schema unsupported',
+}
+
+
+def structured_exec_args(args: list[str]) -> list[str]:
+    """Keep oracle execution single-shot; separate host envelopes from guest output."""
+    boundary = args.index('--') if '--' in args else len(args)
+    if args[:3] == ['--backend', 'msb', 'exec'] and '--json' not in args[:boundary]:
+        return ['--json', *args]
+    return args
+
+
+def exec_error(args: list[str], result) -> dict | None:
+    """Expose only fixed exec error codes, never requested guest output."""
+    tokens = args[1:] if args[:1] == ['--json'] else args
+    if (tokens[:3] != ['--backend', 'msb', 'exec'] or result is None
+            or result.returncode == 0):
+        return None
+    output = result.stdout
+    boundary = args.index('--') if '--' in args else len(args)
+    if '--json' not in args[:boundary]:
+        return None
+    if not isinstance(output, str) or len(output) > 65536:
+        return None
+    try:
+        data = json.loads(output)
+    except (ValueError, RecursionError):
+        return None
+    error = data.get('error') if isinstance(data, dict) else None
+    code = error.get('code') if isinstance(error, dict) else None
+    if isinstance(code, str) and code in EXEC_ERRORS:
+        return {'check': 'exec', 'status': 'FAIL', 'category': EXEC_ERRORS[code]}
     return None
 
 

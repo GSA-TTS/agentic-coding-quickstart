@@ -302,14 +302,14 @@ async def _settle(stream: _Stream, seconds: float) -> tuple[bool, asyncio.Cancel
 
 async def _execute(stream: _Stream, sandbox: Any, argv: tuple[str, ...],
                    env: dict[str, str], stdin: Any, timeout: float,
-                   cleanup_timeout: float) -> None:
+                   cleanup_timeout: float, *, cwd: str | None = None) -> None:
     deadline = asyncio.get_running_loop().time() + timeout
     try:
         stream.state.dispatched = True
         stream.state.uncertain = True
         stream.opening = asyncio.ensure_future(sandbox.exec_stream(
             argv[0], list(argv[1:]), user="agent", env=env, timeout=timeout,
-            stdin=stdin, tty=False,
+            stdin=stdin, tty=False, **({"cwd": cwd} if cwd is not None else {}),
         ))
         stream.handle = await _until(stream.opening, deadline)
         await stream.drain(deadline, collecting=True)

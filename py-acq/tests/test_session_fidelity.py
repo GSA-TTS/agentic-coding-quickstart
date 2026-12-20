@@ -11,6 +11,8 @@ The backend is a small fake CLI written per test: it answers the version and
 list probes, prints a passwd line for the agent-shell probe, and logs every
 other ``exec`` with its argv and whether its stdin is a terminal. The PTY cases
 run acq under ``pty.fork`` so stdin really is a terminal, as it is for a user.
+MSB exec instead uses a synthetic SDK event worker behind the real bounded
+parent protocol: opaque argv, EOF stdin and buffered output, without live SDK.
 """
 
 from __future__ import annotations
@@ -61,7 +63,10 @@ if os.environ.get("ACQ_MSB_STUB_FRESH") == "1" or os.environ.get("FAKE_QUALIFIED
             print("msb 0.8.4")
             sys.exit(0)
         if args[:2] == ["inspect", "box"]:
-            print(json.dumps({"name": "box", "created_at": "legacy-instance"}))
+            home = os.environ['MSB_HOME']
+            print(json.dumps({"name": "box", "created_at": "legacy-instance",
+                "status": "Running", "pending_changes": [], "active_config": {},
+                "storage": {"path": home + "/sandboxes/box"}}))
             sys.exit(0)
         handled = _stub_msb._fresh_control(args, {"box": "running"})
         if handled is not None:
@@ -234,14 +239,14 @@ def fresh_fake(fake, monkeypatch, tmp_path, trusted_fresh_root, capsys):
     return fake
 
 
-@pytest.fixture(params=["legacy", "fresh-attach", "fresh-exec", "fresh-shell"])
+@pytest.fixture(params=["legacy", "fresh-attach", "fresh-shell"])
 def session_profile(request):
-    """Exercise unchanged exec and fresh admission with identical signal rules."""
+    """Interactive CLI transport retains terminal signal rules; SDK exec is separate."""
     if request.param.startswith("fresh-"):
         verb = request.param.removeprefix("fresh-")
         command = [verb, "box", "--", "agent"] if verb == "exec" else [verb, "box"]
         return request.getfixturevalue("fresh_fake"), command
-    return request.getfixturevalue("fake"), ["exec", "box", "--", "agent"]
+    return request.getfixturevalue("fake"), ["shell", "box"]
 
 
 def _is_git_config_exec(entry: dict) -> bool:
@@ -267,11 +272,7 @@ def _acq(*argv: str) -> list[str]:
     # This module measures historical CLI terminal ownership with a synthetic
     # backend; it is not evidence for production SDK foreground qualification.
     fixture = (
-        "from acq_py import fresh_launch,msb_preparation; "
-        "fresh_launch._acknowledge_foreground=fresh_launch._unqualified_cli_foreground; "
-        "fresh_launch.sdk_guest_preparation.run_preparation="
-        "lambda name,identity,recheck,target_home,target_id,**paths: "
-        "msb_preparation.run_preparation(name,identity,**paths); "
+        "from synthetic_session import install; install(explicit_cli_fixture=True); "
         "from acq_py.cli import main; raise SystemExit(main())"
     )
     return [sys.executable, "-c", fixture, *argv]
@@ -427,7 +428,7 @@ def test_session_env_carries_the_git_identity(fake, monkeypatch, backend):
     proc = _run_no_tty(["--backend", backend, "exec", "box", "--", "git", "commit"])
     assert proc.returncode == 0, proc.stderr
     [session] = _sessions(fake())
-    env = _env_flags(session["argv"])
+    env = session['env'] if backend == 'msb' else _env_flags(session["argv"])
     assert env["GIT_AUTHOR_NAME"] == "Ada Lovelace"
     assert env["GIT_COMMITTER_EMAIL"] == "ada@example.gov"
     assert env["EMAIL"] == "ada@example.gov"
@@ -528,7 +529,8 @@ def test_msb_session_replays_the_persisted_kit_env(fake, monkeypatch, verb):
     proc = _run_no_tty(["--backend", "msb", *verb])
     assert proc.returncode == 0, proc.stderr
     [session] = _sessions(fake())
-    pairs = _env_pairs(session["argv"])
+    pairs = ([f'{key}={value}' for key, value in session['env'].items()]
+             if verb[0] == 'exec' else _env_pairs(session["argv"]))
     assert pairs[-2:] == ["OPENCODE_CONFIG=/b.json", "XDG_X=1"]
     assert not any(p.startswith("BAD-NAME") for p in pairs)
     assert "EMAIL=ada@example.gov" in pairs
@@ -561,6 +563,12 @@ def test_msb_session_writes_the_host_git_config_into_the_guest(fake, monkeypatch
     if backend == "sbx":
         # The sbx git identity kit sets the config; no extra exec.
         assert not any(_is_git_config_exec(e) for e in execs)
+        return
+    if verb[0] == 'exec':
+        # SDK exec forwards identity but performs no extra guest git-config job.
+        [session_exec] = execs
+        assert session_exec['transport'] == 'sdk'
+        assert session_exec['env']['EMAIL'] == 'ada@example.gov'
         return
     config, session_exec = execs
     assert _is_git_config_exec(config) and not _is_git_config_exec(session_exec)
@@ -675,6 +683,7 @@ def test_agent_shell_falls_back_on_an_unexpected_passwd_entry(monkeypatch):
 @pytest.mark.parametrize("backend", ["msb", "sbx"])
 def test_child_killed_by_sigterm_gives_143(fake, monkeypatch, backend):
     monkeypatch.setenv("FAKE_MODE", "sigterm")
+    _record(backend)
     proc = _run_no_tty(["--backend", backend, "exec", "box", "--", "true"])
     assert proc.returncode == 143
     json_proc = _run_no_tty(["--backend", backend, "--json", "exec", "box", "--", "true"])
@@ -737,9 +746,9 @@ def test_exec_never_gets_a_pty_even_with_a_terminal(fake, monkeypatch):
     assert rc == 0, out
     [session] = _sessions(fake())
     argv = session["argv"]
-    assert "-t" not in argv[: argv.index("box")]
-    assert "TERM" not in _env_flags(argv)
-    assert session["tty"] is True  # stdin was a terminal; exec still gets no PTY
+    assert argv == ['make'] and session['transport'] == 'sdk'
+    assert "TERM" not in session['env']
+    assert session["tty"] is False and session['stdin'] == 'eof'
 
 
 @posix_only
@@ -1099,11 +1108,16 @@ def test_guest_command_flags_before_separator_still_pass_through(monkeypatch, tm
     # The executable stub and jobs() must inspect the same explicit home.
     monkeypatch.setenv("MSB_HOME", str(tmp_path / "msb-home"))
     qualified_session_fixture(monkeypatch)
+    _record('msb')
+    from synthetic_session import install
+    install(explicit_cli_fixture=True)
+    log = tmp_path / 'sdk.log'
+    monkeypatch.setenv('FAKE_LOG', str(log))
     rc, doc, output = _main(capfd, "--backend", "msb", "exec", "box", "grep", "--json", "--", "x")
     assert rc == 0
     assert doc is None
-    assert "[stub exec]" in output
-    assert jobs("box")[-1]["status"]["command"][4:] == ["grep", "--json", "--", "x"]
+    assert "[synthetic SDK exec]" in output
+    assert json.loads(log.read_text().splitlines()[0])['argv'] == ["grep", "--json", "--", "x"]
 
 
 @posix_only
@@ -1195,18 +1209,19 @@ def test_legacy_exec_keeps_opaque_guest_argv(fake):
     proc = _run_no_tty(["--backend", "msb", "exec", "box", "--", *command])
     assert proc.returncode == 0, proc.stderr
     [session] = _sessions(fake())
-    assert session["argv"][session["argv"].index("--") + 5:] == command
+    assert session['transport'] == 'sdk' and session["argv"] == command
 
 
 @posix_only
 @pytest.mark.parametrize("terminal_stdin", [False, True])
-def test_non_tty_session_output_is_visible_before_completion(session_profile, monkeypatch, tmp_path, terminal_stdin):
+@pytest.mark.parametrize('profile', ['legacy', 'fresh'])
+def test_sdk_exec_buffers_output_and_supplies_eof(request, monkeypatch, tmp_path, terminal_stdin, profile):
     import pty
 
-    fake, command = session_profile
-    if terminal_stdin:
-        # Exec is deliberately non-TTY even when invoked from a terminal.
-        command = ["exec", "box", "--", "printf", "opaque"]
+    fake = request.getfixturevalue('fresh_fake' if profile == 'fresh' else 'fake')
+    if profile == 'legacy':
+        _record('msb')
+    command = ["exec", "box", "--", "printf", "opaque"]
     release = tmp_path / "release-output-job"
     monkeypatch.setenv("FAKE_MODE", "early-output")
     monkeypatch.setenv("FAKE_OUTPUT_RELEASE", str(release))
@@ -1222,22 +1237,22 @@ def test_non_tty_session_output_is_visible_before_completion(session_profile, mo
             proc.stdin.write(b"piped input must survive\n")
             proc.stdin.close()
             proc.stdin = None
-        ready, _, _ = select.select([proc.stdout], [], [], 10)
-        assert ready, "session output was withheld until guest completion"
-        assert os.read(proc.stdout.fileno(), 4096) == b"before-completion\n"
+        deadline = time.monotonic() + 10
+        while not any(entry.get('event') == 'output-buffered' for entry in fake()):
+            assert time.monotonic() < deadline, 'SDK worker never buffered output'
+            time.sleep(.01)
+        ready, _, _ = select.select([proc.stdout], [], [], .1)
+        assert not ready, 'SDK exec leaked output before verified completion'
         assert proc.poll() is None and not release.exists()
-        running = jobs("box")
-        assert any(entry["status"]["state"] == "running" for entry in running)
         [launched] = _sessions(fake())
-        assert "--stream" in launched["argv"] and "--no-tty" in launched["argv"]
-        assert ("--no-stdin" in launched["argv"]) is terminal_stdin
-        assert launched["tty"] is terminal_stdin
+        assert launched['transport'] == 'sdk' and launched['argv'] == ['printf', 'opaque']
+        assert launched['tty'] is False and launched['stdin'] == 'eof'
         [received] = [entry for entry in fake() if entry.get("event") == "guest-input"]
-        assert bytes.fromhex(received["data_hex"]) == (b"" if terminal_stdin else b"piped input must survive\n")
+        assert bytes.fromhex(received["data_hex"]) == b''
         release.touch()
         out, err = proc.communicate(timeout=15)
         assert proc.returncode == 0, err
-        assert out == b""
+        assert out == b"before-completion\n"
         from acq_py import kit_msb
         assert not kit_msb.hc_has("box", "fresh-quarantine")
     finally:
@@ -1267,6 +1282,35 @@ def test_session_fixture_rejects_streaming_terminal_input_before_job_creation(mo
 
 
 @posix_only
+def test_interactive_non_tty_output_remains_streamed(session_profile, monkeypatch, tmp_path):
+    fake, command = session_profile
+    if command[0] == 'shell' and not state.record_read('msb', 'box'):
+        _record('msb')
+    release = tmp_path / 'interactive-output-release'
+    monkeypatch.setenv('FAKE_MODE', 'early-output')
+    monkeypatch.setenv('FAKE_OUTPUT_RELEASE', str(release))
+    proc = subprocess.Popen(_acq('--backend', 'msb', *command), stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        proc.stdin.write(b'interactive pipe input\n')
+        proc.stdin.close()
+        proc.stdin = None
+        assert select.select([proc.stdout], [], [], 10)[0]
+        assert os.read(proc.stdout.fileno(), 4096) == b'before-completion\n'
+        assert proc.poll() is None
+        [received] = [entry for entry in fake() if entry.get('event') == 'guest-input']
+        assert bytes.fromhex(received['data_hex']) == b'interactive pipe input\n'
+        release.touch()
+        out, err = proc.communicate(timeout=15)
+        assert proc.returncode == 0 and out == b'', err
+    finally:
+        release.touch()
+        if proc.poll() is None:
+            proc.terminate()
+            proc.communicate(timeout=5)
+
+
+@posix_only
 @pytest.mark.parametrize("command", [["run", "box", "--", "serve"],
                                      ["run", "opencode", "--name", "box", "--", "serve"]])
 def test_fresh_profile_refuses_agent_arguments_before_jobs(fresh_fake, command):
@@ -1279,11 +1323,9 @@ def test_fresh_profile_refuses_agent_arguments_before_jobs(fresh_fake, command):
 
 
 @posix_only
-@pytest.mark.parametrize("verb", ["exec", "shell"])
-def test_fresh_exec_and_shell_prepare_before_preserving_guest_command(fresh_fake, monkeypatch, verb):
+def test_fresh_shell_prepares_before_preserving_guest_command(fresh_fake, monkeypatch):
     monkeypatch.setenv("TERM", "xterm-256color")
-    command = ["printf", "%s", "space value", "$(not-a-command)", "--json", "a;b", ""]
-    args = [verb, "box", "--", *command] if verb == "exec" else [verb, "box"]
+    args = ['shell', 'box']
     before = len(jobs("box"))
     rc, output = _run_in_pty(_acq("--backend", "msb", *args))
     assert rc == 0, output
@@ -1291,15 +1333,30 @@ def test_fresh_exec_and_shell_prepare_before_preserving_guest_command(fresh_fake
     argv = session["argv"]
     guest = argv[argv.index("--") + 1:]
     assert guest[:3] == ["/bin/sh", "-c", 'exec "$@"']
-    assert guest[4:] == (command if verb == "exec" else ["/bin/bash", "-l"])
-    assert argv[:2] == ["exec", "--no-tty" if verb == "exec" else "--tty"]
-    assert ("--stream" in argv) is (verb == "exec")
-    assert ("--no-stdin" in argv) is (verb == "exec")
-    assert ("TERM" in _env_flags(argv)) is (verb == "shell")
+    assert guest[4:] == ["/bin/bash", "-l"]
+    assert argv[:2] == ["exec", "--tty"]
+    assert '--stream' not in argv and '--no-stdin' not in argv
+    assert "TERM" in _env_flags(argv)
     new = jobs("box")[before:]
     assert len(new) == 2
     assert new[0]["status"]["command"][3].startswith("acq-preparation-")
     assert new[1]["status"]["command"] == guest
+
+
+@posix_only
+def test_fresh_sdk_exec_prepares_before_opaque_command(fresh_fake, monkeypatch):
+    monkeypatch.setenv('TERM', 'xterm-256color')
+    command = ['printf', '%s', 'space value', '$(not-a-command)', '--json', 'a;b', '']
+    before = len(jobs('box'))
+    rc, output = _run_in_pty(_acq('--backend', 'msb', 'exec', 'box', '--', *command))
+    assert rc == 0, output
+    [session] = _sessions(fresh_fake())
+    assert session['transport'] == 'sdk' and session['argv'] == command
+    assert session['tty'] is False and session['stdin'] == 'eof'
+    assert 'TERM' not in session['env']
+    assert session['env']['SSL_CERT_FILE'] == session['env']['NODE_EXTRA_CA_CERTS']
+    new = jobs('box')[before:]
+    assert len(new) == 1 and new[0]['status']['command'][3].startswith('acq-preparation-')
 
 
 @posix_only
@@ -1311,7 +1368,8 @@ def test_fresh_session_keeps_kit_environment_after_admission(fresh_fake, monkeyp
     proc = _run_no_tty(["--backend", "msb", *command])
     assert proc.returncode == 0, proc.stderr
     [session] = _sessions(fresh_fake())
-    pairs = _env_pairs(session["argv"])
+    pairs = ([f'{key}={value}' for key, value in session['env'].items()]
+             if verb == 'exec' else _env_pairs(session["argv"]))
     assert "FIXTURE_VALUE=last" in pairs and "FIXTURE_VALUE=first" not in pairs
     assert not any(pair.startswith("BAD-NAME") for pair in pairs)
     assert pairs.index("FIXTURE_VALUE=last") < pairs.index("XDG_X=1")
@@ -1337,3 +1395,76 @@ def test_fresh_child_killed_by_sigterm_gives_143(fresh_fake, monkeypatch):
     proc = _run_no_tty(["--backend", "msb", "--json", "attach", "box"])
     assert proc.returncode == 143, proc.stderr
     assert json.loads(proc.stdout)["data"]["exit_code"] == 143
+
+
+@posix_only
+@pytest.mark.parametrize('profile', ['legacy', 'fresh'])
+@pytest.mark.parametrize('signum', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+def test_sdk_exec_parent_cancellation_reaps_worker_and_retains_quarantine(
+        request, monkeypatch, profile, signum):
+    from acq_py import kit_msb
+    fake = request.getfixturevalue('fresh_fake' if profile == 'fresh' else 'fake')
+    if profile == 'legacy':
+        _record('msb')
+    monkeypatch.setenv('FAKE_MODE', 'cancel')
+    proc = subprocess.Popen(_acq('--backend', 'msb', '--json', 'exec', 'box', '--', 'true'),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 15
+        ready = []
+        while not ready and time.monotonic() < deadline:
+            ready = [entry for entry in fake() if entry.get('event') == 'ready']
+            time.sleep(.01)
+        assert ready, 'synthetic SDK worker did not start'
+        proc.send_signal(signum)
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 128 + signum
+        assert out == b'' and b'Traceback' not in err
+        assert not _pid_alive(ready[0]['pid'])
+        assert kit_msb.hc_has('box', 'fresh-quarantine')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate(timeout=5)
+
+
+@posix_only
+def test_sdk_exec_worker_loss_reports_one_refusal_and_retains_quarantine(fake, monkeypatch):
+    from acq_py import kit_msb
+    _record('msb')
+    monkeypatch.setenv('FAKE_MODE', 'die-on-int')
+    proc = subprocess.Popen(_acq('--backend', 'msb', '--json', 'exec', 'box', '--', 'true'),
+        stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        deadline = time.monotonic() + 15
+        ready = []
+        while not ready and time.monotonic() < deadline:
+            ready = [entry for entry in fake() if entry.get('event') == 'ready']
+            time.sleep(.01)
+        assert ready
+        os.kill(ready[0]['pid'], signal.SIGINT)
+        out, err = proc.communicate(timeout=10)
+        assert proc.returncode == 1 and len(out.splitlines()) == 1
+        assert json.loads(out)['error']['code'] == 'validation_failed'
+        assert b'Traceback' not in err and not _pid_alive(ready[0]['pid'])
+        assert kit_msb.hc_has('box', 'fresh-quarantine')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.communicate(timeout=5)
+
+
+@posix_only
+def test_sdk_exec_malformed_generation_reports_single_json_refusal(fresh_fake):
+    from acq_py import fresh_inputs, provider_input
+    root = provider_input.input_root('msb', 'box') / 'generations'
+    [generation] = list(root.glob('generation.*'))
+    receipt = generation / fresh_inputs._RECEIPT
+    receipt.chmod(0o600)
+    receipt.write_text('{"profile":"invalid-generation"}')
+    before = jobs('box')
+    proc = _run_no_tty(['--backend', 'msb', '--json', 'exec', 'box', '--', 'true'])
+    assert proc.returncode == 1 and len(proc.stdout.splitlines()) == 1
+    assert json.loads(proc.stdout)['error']['code'] == 'validation_failed'
+    assert 'Traceback' not in proc.stdout + proc.stderr
+    assert _sessions(fresh_fake()) == [] and jobs('box') == before

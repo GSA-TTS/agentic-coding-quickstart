@@ -79,6 +79,30 @@ under this accepted contract. Payload integrity, credential protection, cleanup,
 redistribution review and native qualification are not waived. This acceptance
 does not qualify the separate interactive foreground transport.
 
+### Bounded noninteractive exec
+
+The maintainer also approved a separate SDK `acq exec` path, rather than weakening
+interactive foreground refusal or returning to CLI job-inventory inference.
+It uses the authenticated disposable worker with explicit opaque argv, guest cwd,
+unprivileged user and noncredential session environment. Standard input is closed
+and no TTY is allocated. Shell-profile sandboxes avoid OpenCode preparation;
+fresh OpenCode sandboxes retain current-invocation preparation and profile checks.
+All paths retain host-record, trust, workspace, lifecycle-lock and instance checks.
+
+Execution is bounded to 300 seconds and one MiB combined stdout/stderr, buffered
+as bytes until verified STARTED, EXITED and stream closure. Durable quarantine
+precedes dispatch and is cleared only after terminal protocol, host rechecks and
+native identity reinspection succeed. Failure, worker loss, malformed/oversized
+output or cancellation retains quarantine, even if guest cleanup may have succeeded.
+The host worker group is terminated and reaped; that alone is not guest cleanup
+proof. JSON mode routes requested guest output to stderr and keeps one envelope on
+stdout; guest exit status is preserved. No arbitrary host command is dispatched.
+
+The accepted concurrency hazard above applies equally to this path. It does not
+promise atomic validation, unchanged boot, never-auto-start or interactive stdin.
+Synthetic tests are not hardware qualification; native release-oracle reruns and
+independent adversarial review remain required before qualification is claimed.
+
 The compressed SDK adds approximately 52–56 MB per supported platform, including
 its CLI, native extension and firmware library. macOS requires 14+; Linux wheels
 require glibc 2.28+. These SDK floors may narrow the application's existing matrix.

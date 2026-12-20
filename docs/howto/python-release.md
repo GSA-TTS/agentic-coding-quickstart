@@ -115,7 +115,24 @@ GitHub provides an optional approval comment, **not a custom evidence form**.
 See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
 The administrator's environment approval starts Stage C of the same workflow run.
 
-### Diagnosing an unclassified MSB create failure
+### Native execution diagnostics
+
+Run `release_host` against the exact branch candidate before interpreting local
+source or a different `acq` on PATH as qualification. The oracle first creates
+a shell sandbox and executes a fixed arithmetic-output probe. A create pass
+followed by an exec failure is an execution/admission failure, not proof that
+OpenCode preparation failed. Fixed error categories now distinguish unsupported
+transport, admission/protocol refusal, host trust, unavailable backend and
+timeouts. They never include arbitrary guest output or credential-bearing errors.
+
+Non-interactive MSB exec uses a bounded SDK worker: closed stdin, no TTY, a
+300-second execution budget and one MiB combined buffered output. Output is
+emitted only after terminal/stream closure and host checks; `--json` keeps the
+single stdout envelope and sends requested guest output to stderr. A command
+expecting interactive stdin or more output is outside this path's contract.
+Interactive `run`, `attach` and `shell` remain refused pending their separate
+transport qualification. Declining advisory inference does not explain a failed
+required shell-execution probe and does not turn it into a pass.
 
 During fresh preparation, exclude concurrent lifecycle changes to the target:
 do not stop, restart, replace or reconfigure it through another shell, direct
@@ -128,6 +145,8 @@ see [ADR-0082](../adr/0082-bundle-private-sdk-preparation-payload.md).
 It does not waive credential protection, payload verification, cleanup or host
 qualification. If interference is suspected, do not treat that run as acceptance
 evidence; inspect the target and repeat under exclusive operation.
+
+### Diagnosing an unclassified MSB create failure
 
 The host command reports only fixed safe categories by default. When a candidate
 MSB create is unclassified, add `--retain-failed-msb-state`. It retains that one

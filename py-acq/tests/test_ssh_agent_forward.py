@@ -782,16 +782,22 @@ def _kit_agent_execs(seen):
 
 def _session_spy(monkeypatch):
     """Observe the owned foreground handoff without bypassing acknowledgment."""
-    from acq_py import fresh_launch
+    from acq_py import fresh_launch, sdk_exec
 
     seen = []
-    original = fresh_launch.admit_legacy_locked
+    original = sdk_exec.run
+    interactive = fresh_launch.admit_legacy_locked
 
-    def admit(name, record, workspace, env, **kwargs):
+    def admit(name, argv, workspace, env, **kwargs):
+        seen.append([f'{key}={value}' for key, value in env.items()])
+        return original(name, argv, workspace, env, **kwargs)
+
+    monkeypatch.setattr(sdk_exec, "run", admit)
+    def foreground(name, record, workspace, env, **kwargs):
         seen.append(list(env))
-        return original(name, record, workspace, env, **kwargs)
+        return interactive(name, record, workspace, env, **kwargs)
 
-    monkeypatch.setattr(fresh_launch, "admit_legacy_locked", admit)
+    monkeypatch.setattr(fresh_launch, 'admit_legacy_locked', foreground)
     return seen
 
 
@@ -831,9 +837,9 @@ def test_create_without_an_agent_has_no_route_bridge_or_session_socket(tmp_path,
     assert _vsock(_create_argv(seen)) == [] and _bridges(seen) == []
     assert not any("SSH_AUTH_SOCK=" in t for a in seen for t in a)
     assert _recorded("box") is None and "ssh-agent" not in err
-    monkeypatch.setattr(msb, "_run_stream", lambda argv, **k: seen.append(list(argv)) or 0)
+    sessions = _session_spy(monkeypatch)
     assert cli.main(["--backend", "msb", "exec", "box", "--", "true"]) == 0
-    assert not any(t.startswith("SSH_AUTH_SOCK=") for t in seen[-1])
+    assert not any(t.startswith("SSH_AUTH_SOCK=") for t in sessions[-1])
 
 
 def test_create_with_a_non_socket_agent_path_skips_the_forward_and_succeeds(tmp_path, monkeypatch, capsys):
@@ -885,9 +891,9 @@ def test_start_from_a_shell_without_an_agent_disconnects_the_forward(tmp_path, m
     assert _recorded("box") is None
     assert err.count("the forwarded ssh-agent was disconnected from 'box'") == 1
     assert not any(t.startswith("SSH_AUTH_SOCK=") for a in _kit_agent_execs(seen) for t in a)
-    monkeypatch.setattr(msb, "_run_stream", lambda argv, **k: seen.append(list(argv)) or 0)
+    sessions = _session_spy(monkeypatch)
     assert cli.main(["--backend", "msb", "exec", "box", "--", "true"]) == 0
-    assert not any(t.startswith("SSH_AUTH_SOCK=") for t in seen[-1])
+    assert not any(t.startswith("SSH_AUTH_SOCK=") for t in sessions[-1])
 
 
 @needs_unix_sockets
