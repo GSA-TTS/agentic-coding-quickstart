@@ -804,6 +804,34 @@ def test_a_signal_for_acq_alone_ends_the_session_child_before_acq_exits(session_
     assert out == "" and "Traceback" not in err
 
 
+def test_fresh_host_cleanup_uses_shared_signal_grace_then_bounded_reap(monkeypatch):
+    from acq_py import fresh_launch, fresh_launch_ownership
+
+    calls = []
+
+    class Child:
+        def poll(self):
+            return None
+
+        def send_signal(self, signum):
+            calls.append(('signal', signum))
+
+        def wait(self, timeout):
+            calls.append(('wait', timeout))
+            if len([item for item in calls if item[0] == 'wait']) == 1:
+                raise subprocess.TimeoutExpired('fixture', timeout)
+            return -signal.SIGKILL
+
+        def kill(self):
+            calls.append(('kill',))
+
+    monkeypatch.setattr(hostexec, '_SESSION_SIGNAL_GRACE_S', 7.0)
+    owner = fresh_launch.LaunchOwnership('box')
+    owner.proc = Child()
+    assert fresh_launch_ownership._end_host(owner)
+    assert calls == [('signal', signal.SIGTERM), ('wait', 7.0), ('kill',), ('wait', 1)]
+
+
 @posix_only
 def test_a_child_that_ignores_the_signal_is_killed_after_the_grace_period(monkeypatch, tmp_path):
     monkeypatch.setattr(hostexec, "_SESSION_SIGNAL_GRACE_S", 0.5)

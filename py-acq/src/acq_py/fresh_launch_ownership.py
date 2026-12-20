@@ -260,7 +260,7 @@ def _end_host(owner: LaunchOwnership) -> bool:
             return True
         owner.proc.send_signal(owner.ending_signal)
         try:
-            owner.proc.wait(timeout=1)
+            owner.proc.wait(timeout=hostexec._SESSION_SIGNAL_GRACE_S)
         except subprocess.TimeoutExpired:
             owner.proc.kill()
             owner.proc.wait(timeout=1)
