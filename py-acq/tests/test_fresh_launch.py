@@ -1064,7 +1064,7 @@ def test_signal_inside_popen_return_defers_until_handle_owned(operational, monke
             signal.getsignal(signum)(signum, None)
 
         def wait(self, timeout):
-            assert timeout == 1
+            assert timeout == fresh_launch.hostexec._SESSION_SIGNAL_GRACE_S
             events.append("reaped")
             return -signum
 
