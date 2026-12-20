@@ -8,8 +8,22 @@ import pytest
 from acq_py import sdk_preparation as sdk
 from acq_py.runtime_preparation import PreparationError, build_argv
 from sdk_preparation_helpers import (
-    IDENTITY, NULL, PATHS, SUCCESS, Event, Handle, Kind, Sandbox, Stdin,
-    call, exited, output, started, types,
+    IDENTITY,
+    NULL,
+    PATHS,
+    SUCCESS,
+    Event,
+    Handle,
+    Kind,
+    Sandbox,
+    Stdin,
+    call,
+    exited,
+    output,
+    started,
+)
+from sdk_preparation_helpers import (
+    types as types,  # Registers the synthetic SDK fixture.
 )
 
 
@@ -31,7 +45,7 @@ def test_fast_output_real_shaped_bytes_and_fixed_invocation():
     asyncio.run(scenario())
 
 
-def test_context_connects_with_ping_without_start_or_name_reconnect(monkeypatch):
+def test_context_observes_running_before_dispatch_without_explicit_start(monkeypatch):
     async def scenario():
         sandbox = Sandbox(Handle([started(), output(), exited()]))
         sandbox.name, sandbox.id = "test-vm", "native-instance"
@@ -56,6 +70,32 @@ def test_context_connects_with_ping_without_start_or_name_reconnect(monkeypatch)
         assert observed == [("recheck",), ("get", "test-vm"), ("ping",),
                             ("recheck",), ("recheck",)]
         assert len(sandbox.calls) == 1
+    asyncio.run(scenario())
+
+
+def test_restart_after_ping_is_an_accepted_unobservable_hazard(monkeypatch):
+    """Synthetic contract example, not proof of native run identity or exclusion."""
+    async def scenario():
+        sandbox = Sandbox(Handle([started(), output(), exited()]))
+        sandbox.name, sandbox.id = 'test-vm', 'native-instance'
+        sandbox.boot = 'validated-boot'
+
+        async def get(name):
+            return sandbox
+
+        async def ping():
+            # Another client restarts the same resource after the observation.
+            sandbox.boot = 'new-boot'
+
+        sandbox.ping = ping
+        loaded = SimpleNamespace(config=SimpleNamespace(home='/trusted/msb'),
+            context=SimpleNamespace(sandboxes=SimpleNamespace(get=get)))
+        monkeypatch.setattr(sdk, 'require_loaded_context', lambda value: None)
+        result = await sdk.prepare_context(loaded, 'test-vm', IDENTITY,
+            target_home='/trusted/msb', target_id='native-instance', recheck=lambda: None,
+            state=sdk.CleanupState(), **PATHS, env={}, timeout=0.5)
+        assert result.identity == IDENTITY and sandbox.boot == 'new-boot'
+        assert len(sandbox.calls) == 1  # No observable generation fence is promised.
     asyncio.run(scenario())
 
 

@@ -64,10 +64,12 @@ def _sdk_types() -> tuple[Any, Any]:
 async def prepare_context(loaded: LoadedSDKContext, name: str, expected: InvocationIdentity,
                           *, recheck: Callable[[], None], target_home: str,
                           target_id: str, **kwargs: Any) -> PreparationResult:
-    """Connect once via get + ping (never auto-start), under caller's barrier.
+    """Observe running state via ping, under the caller's cooperative barrier.
 
     The native id fences SDK operations; it is not the acq-held instance token.
     Caller recheck validates that separate host authority before and after use.
+    Execution may auto-start or reconnect after ping if another client changes
+    the target. ADR-0082 accepts that hazard; this is not a boot-identity fence.
     """
     disposition = kwargs["state"]
     try:

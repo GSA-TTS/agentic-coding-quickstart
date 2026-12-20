@@ -167,6 +167,11 @@ scripts/release_tools.py
 scripts/release_sbx_probe.py
 .github/workflows/python-release.yml
 scripts/check-sdk-preparation-mutations
+scripts/build_sdk_payload.py
+scripts/sdk-payload-pins.json
+scripts/sdk-requirements-linux-aarch64.txt
+scripts/sdk-requirements-linux-x86_64.txt
+scripts/sdk-requirements-macos-arm64.txt
 .github/workflows/python-quality.yml
 .github/workflows/python-vectors.yml
 .github/workflows/tier3-release-gate.yml

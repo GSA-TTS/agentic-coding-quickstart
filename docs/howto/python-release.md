@@ -117,6 +117,18 @@ The administrator's environment approval starts Stage C of the same workflow run
 
 ### Diagnosing an unclassified MSB create failure
 
+During fresh preparation, exclude concurrent lifecycle changes to the target:
+do not stop, restart, replace or reconfigure it through another shell, direct
+`msb` command or SDK client. Acq locks coordinate cooperating acq processes only.
+MSB 0.8.4 may auto-start a stopped target or reconnect to a newer boot after a
+running-state check. Acq's resource checks and quarantine detect some changes,
+but do not guarantee atomic validation/execution or unchanged boot identity.
+This operational hazard is accepted for supported use, not only preview releases;
+see [ADR-0082](../adr/0082-bundle-private-sdk-preparation-payload.md).
+It does not waive credential protection, payload verification, cleanup or host
+qualification. If interference is suspected, do not treat that run as acceptance
+evidence; inspect the target and repeat under exclusive operation.
+
 The host command reports only fixed safe categories by default. When a candidate
 MSB create is unclassified, add `--retain-failed-msb-state`. It retains that one
 failed run's private MSB state and prints its local path; it does not collect or

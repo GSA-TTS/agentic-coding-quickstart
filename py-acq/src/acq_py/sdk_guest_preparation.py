@@ -1,7 +1,7 @@
 """Synchronous lifecycle seam over the isolated SDK loader, not a resolver.
 
-No packaging or runtime selection is activated. The caller must initialize the
-private loader in an exclusive process; missing selection refuses before dispatch.
+Installed selection verifies the bundled payload. Only an exclusive disposable
+worker initializes the private loader; missing selection refuses before dispatch.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +29,22 @@ from .runtime_preparation import (
 
 
 def runtime_config() -> sdk_context_runtime.SDKContextRuntimeConfig:
-    """Production packaging/selection deliberately unselected; no ambient import."""
-    raise PreparationError("private SDK runtime selection unavailable; no CLI fallback")
+    """Select the authenticated installed payload; never an ambient SDK."""
+    from .sdk_selection import select_runtime
+    return select_runtime()
+
+
+def inspect_identity(config: sdk_context_runtime.SDKContextRuntimeConfig, name: str) -> str:
+    """Capture native identity in a bounded, read-only disposable SDK worker."""
+    request = json.dumps({'operation': 'inspect', 'config': asdict(config), 'name': name}).encode()
+    raw = _child(request, config, 19.0)
+    doc = sdk_context_runtime._json(raw)
+    if (type(doc) is not dict or set(doc) != {'ok', 'id', 'name', 'status'}
+            or doc['ok'] is not True or doc['name'] != name or doc['status'] != 'running'
+            or type(doc['id']) is not str or not doc['id'] or len(doc['id']) > 256
+            or any(ord(c) < 33 or ord(c) > 126 for c in doc['id'])):
+        raise PreparationError('native SDK identity inspection refused')
+    return doc['id']
 
 
 def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
@@ -174,6 +188,14 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
                     recheck: Callable[[], None], target_home: str = "",
                     target_id: str = "", **kwargs: Any) -> PreparationResult:
     config = runtime_config()
+    captured_native_identity = not target_id
+    if config.home == '' and target_home:
+        config = replace(config, home=target_home)
+        sdk_context_runtime._private(sdk_context_runtime._absolute(target_home), directory=True)
+    if not target_id and config.home == target_home:
+        recheck()
+        target_id = inspect_identity(config, name)
+        recheck()
     if (config.home != target_home or type(target_id) is not str or not target_id):
         raise PreparationError("CLI native identity or matching SDK home unavailable")
     timeout = kwargs.get("timeout", 30.0)
@@ -197,6 +219,8 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
             raise PreparationError("SDK child execution refused")
         result = parse_result(identity, returncode=0, stdout=doc["stdout"].encode())
         recheck()
+        if captured_native_identity and inspect_identity(config, name) != target_id:
+            raise PreparationError('native sandbox changed after preparation')
         _clear_quarantine(name)
         return result
     except _RetentionUnconfirmed:
