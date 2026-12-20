@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import os
 import platform
 import re
@@ -34,7 +35,7 @@ def verify_layout(root: Path, digest: str, target: str) -> SDKContextRuntimeConf
     if not os.access(config.msb_path, os.X_OK):
         raise ValueError('SDK CLI is not executable')
     _, raw = _read(_absolute(config.config_path), 4096)
-    if _json(raw) != {}:
+    if not isinstance(raw, bytes) or _json(raw) != {}:
         raise ValueError('SDK configuration must be private and empty')
     return config
 
@@ -42,7 +43,7 @@ def verify_layout(root: Path, digest: str, target: str) -> SDKContextRuntimeConf
 def select_runtime() -> SDKContextRuntimeConfig:
     """Return a verified template; the locked target supplies its home later."""
     try:
-        from . import _build_info
+        _build_info = importlib.import_module('acq_py._build_info')
         digest = _build_info.SDK_MANIFEST_SHA256
         target = _build_info.SDK_PLATFORM
         if (type(digest) is not str or not re.fullmatch('[0-9a-f]{64}', digest)
