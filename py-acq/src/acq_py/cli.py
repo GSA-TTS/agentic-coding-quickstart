@@ -332,7 +332,13 @@ def build_parser() -> _Parser:
     rm_parser = sub.add_parser("rm", help="remove a sandbox")
     rm_parser.add_argument("name", help="sandbox name")
 
-    exec_parser = sub.add_parser("exec", help="run a command inside a sandbox")
+    exec_contract = ("Python/MSB: non-interactive; closed stdin, buffered output, "
+                     "300s/1MiB limits")
+    exec_parser = sub.add_parser(
+        "exec",
+        help=f"run a command inside a sandbox ({exec_contract})",
+        description=exec_contract,
+    )
     exec_parser.add_argument("name", help="sandbox name")
     exec_parser.add_argument(
         "cmd", nargs=argparse.REMAINDER, help="command to run (opaque after `--`)"

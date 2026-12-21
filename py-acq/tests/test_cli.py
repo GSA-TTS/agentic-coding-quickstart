@@ -379,6 +379,14 @@ def test_kit_apply_help_describes_external_refs():
     assert "local kit directory" in text and "pinned git+https ref" in text
 
 
+def test_exec_help_describes_python_msb_bounded_noninteractive_contract():
+    proc = run_cli("exec", "--help")
+    assert proc.returncode == 0
+    text = " ".join(proc.stdout.split())
+    assert "Python/MSB: non-interactive" in text
+    assert "closed stdin, buffered output, 300s/1MiB limits" in text
+
+
 @pytest.mark.parametrize("verb", ["create", "run"])
 def test_kit_help_describes_local_and_remote_refs(verb):
     proc = run_cli(verb, "--help")
