@@ -41,6 +41,18 @@ STUB
 
 teardown() { acq_teardown_stubs; }
 
+wait_for_ready_file() {
+  local file=$1 runner=$2 message=$3 deadline=$((SECONDS + 5))
+  while [ ! -s "$file" ] && [ "$SECONDS" -lt "$deadline" ]; do
+    command sleep 0.1
+  done
+  if [ ! -s "$file" ]; then
+    kill -TERM "$runner" 2>/dev/null || true
+    wait "$runner" 2>/dev/null || true
+    fail "$message"
+  fi
+}
+
 @test "py-acq sharded runner: rejects invalid shard and worker counts before pytest" {
   local value
   for value in 0 01 abc '2;exit' 999999999999999999999999999999; do
@@ -90,12 +102,12 @@ STUB
   env ACQ_PYTEST_PYTHON="$STUBDIR/fake-python" ACQ_PYTEST_JOBS=2 PYTEST_SLEEP=1 \
     bash "$RUNNER_ROOT/scripts/test-py-acq-sharded" >"$STUBDIR/runner.out" 2>&1 &
   local runner=$!
-  local tries=0
-  while [ "$(wc -l < "$PYTEST_CHILD_PIDS" 2>/dev/null || echo 0)" -lt 2 ] && [ "$tries" -lt 50 ]; do
-    sleep 0.1
-    tries=$((tries + 1))
-  done
-  [ "$(wc -l < "$PYTEST_CHILD_PIDS")" -eq 2 ] || fail 'runner did not launch two shards'
+  wait_for_ready_file "$PYTEST_CHILD_PIDS" "$runner" 'runner did not launch two shards'
+  [ "$(wc -l < "$PYTEST_CHILD_PIDS")" -eq 2 ] || {
+    kill -TERM "$runner" 2>/dev/null || true
+    wait "$runner" 2>/dev/null || true
+    fail 'runner did not launch two shards'
+  }
   kill -TERM "$runner"
   kill -TERM "$runner" 2>/dev/null || true
   if wait "$runner"; then
@@ -118,12 +130,7 @@ STUB
   env ACQ_PYTEST_PYTHON="$STUBDIR/fake-python" ACQ_PYTEST_JOBS=1 PYTEST_SLEEP=1 PYTEST_DESCENDANT=1 \
     bash "$RUNNER_ROOT/scripts/test-py-acq-sharded" >"$STUBDIR/runner.out" 2>&1 &
   local runner=$!
-  local tries=0
-  while [ ! -s "$PYTEST_DESCENDANT_PIDS" ] && [ "$tries" -lt 50 ]; do
-    sleep 0.1
-    tries=$((tries + 1))
-  done
-  [ -s "$PYTEST_DESCENDANT_PIDS" ] || fail 'runner did not launch the resistant descendant'
+  wait_for_ready_file "$PYTEST_DESCENDANT_PIDS" "$runner" 'runner did not launch the resistant descendant'
   kill -TERM "$runner"
   if wait "$runner"; then
     fail 'runner did not preserve SIGTERM exit status'
