@@ -1116,7 +1116,7 @@ def test_guest_command_flags_before_separator_still_pass_through(monkeypatch, tm
     rc, doc, output = _main(capfd, "--backend", "msb", "exec", "box", "grep", "--json", "--", "x")
     assert rc == 0
     assert doc is None
-    assert "[synthetic SDK exec]" in output
+    assert output == "[stub exec] grep --json -- x\n"
     assert json.loads(log.read_text().splitlines()[0])['argv'] == ["grep", "--json", "--", "x"]
 
 
