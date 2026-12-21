@@ -2,6 +2,44 @@
 
 import pytest
 
+
+@pytest.mark.parametrize('members,exited,allowed', [
+    ('123 123 Z\n', True, True), ('123 123 Z\n124 123 S\n', True, False),
+    ('123 123 S\n', False, False), ('unparseable', True, False),
+])
+def test_group_permission_error_requires_exited_leader_and_no_live_members(monkeypatch, members, exited, allowed):
+    import os
+    from types import SimpleNamespace
+
+    proc = SimpleNamespace(pid=123, returncode=None)
+    reaped = []
+    proc.wait = lambda timeout: reaped.append(timeout) or 0
+    monkeypatch.setattr(sdk_guest_preparation.os, 'killpg',
+                        lambda *args: (_ for _ in ()).throw(PermissionError(1, 'denied')))
+    monkeypatch.setattr(sdk_guest_preparation.os, 'waitid', lambda *args:
+                        SimpleNamespace(si_code=os.CLD_EXITED) if exited else None)
+    monkeypatch.setattr(sdk_guest_preparation.hostexec, 'which', lambda name: '/usr/bin/ps')
+    monkeypatch.setattr(sdk_guest_preparation.subprocess, 'run', lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout=members))
+    if allowed:
+        sdk_guest_preparation._terminate_worker_group(proc)
+        assert reaped == [1]
+    else:
+        with pytest.raises(PermissionError):
+            sdk_guest_preparation._terminate_worker_group(proc)
+
+
+def test_group_access_denied_is_not_treated_as_zombie_permission(monkeypatch):
+    import errno
+    from types import SimpleNamespace
+    monkeypatch.setattr(sdk_guest_preparation.os, 'killpg',
+        lambda *args: (_ for _ in ()).throw(PermissionError(errno.EACCES, 'denied')))
+    monkeypatch.setattr(sdk_guest_preparation, '_exited_group_without_live_members',
+                        lambda *args: pytest.fail('EACCES must not invoke zombie exception'))
+    with pytest.raises(PermissionError) as caught:
+        sdk_guest_preparation._signal_worker_group(SimpleNamespace(pid=123), 15)
+    assert caught.value.errno == errno.EACCES
+
 from acq_py import fresh_launch, kit_msb, sdk_context_runtime, sdk_guest_preparation
 from acq_py.runtime_preparation import InvocationIdentity, PreparationError
 

@@ -6,6 +6,7 @@ worker initializes the private loader; missing selection refuses before dispatch
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -19,7 +20,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from . import kit_msb, msb_preparation, sdk_context_runtime, security
+from . import hostexec, kit_msb, msb_preparation, sdk_context_runtime, security
 from .runtime_preparation import (
     InvocationIdentity,
     PreparationError,
@@ -90,22 +91,51 @@ def _wait_worker(proc: subprocess.Popen[bytes], deadline: float) -> int:
         time.sleep(0.01)
 
 
+def _signal_worker_group(proc: subprocess.Popen[bytes], signum: int) -> None:
+    try:
+        os.killpg(proc.pid, signum)
+    except ProcessLookupError:
+        pass
+    except PermissionError as exc:
+        # Darwin may reject signaling an all-zombie group. Keep the leader
+        # unreaped while checking membership so its group id cannot be reused.
+        if exc.errno != errno.EPERM or not _exited_group_without_live_members(proc):
+            raise
+
+
+def _exited_group_without_live_members(proc: subprocess.Popen[bytes]) -> bool:
+    observed = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+    if observed is None:
+        return False
+    ps = hostexec.which('ps')
+    if ps is None:
+        return False
+    result = subprocess.run([ps, '-axo', 'pid=,pgid=,stat='],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=False)
+    if result.returncode:
+        return False
+    found = False
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) != 3 or not fields[0].isdigit() or not fields[1].isdigit():
+            return False
+        if int(fields[1]) == proc.pid:
+            if not fields[2].startswith('Z'):
+                return False
+            found |= int(fields[0]) == proc.pid
+    return found
+
+
 def _terminate_worker_group(proc: subprocess.Popen[bytes]) -> None:
     """End the owned session; host termination says nothing about guest cleanup."""
     # The leader remains unreaped until all group signals finish, preventing
     # reuse of its PID/group even when the worker exited before its descendants.
     with msb_preparation._defer_spawn_termination(include_interrupt=True):
         try:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            _signal_worker_group(proc, signal.SIGTERM)
             time.sleep(0.1)
         finally:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            _signal_worker_group(proc, signal.SIGKILL)
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
