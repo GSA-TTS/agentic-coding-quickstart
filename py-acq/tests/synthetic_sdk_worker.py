@@ -6,13 +6,44 @@ import os
 import signal
 import subprocess
 import sys
+from enum import Enum
 from pathlib import Path
 from types import SimpleNamespace
 
 from acq_py import sdk_guest_preparation as parent
 from acq_py import sdk_preparation as transport
 from acq_py.sdk_exec_worker import execute_context
-from sdk_preparation_helpers import Kind, Stdin, exited, output, started
+
+
+class Kind(Enum):
+    STARTED = 'started'
+    STDOUT = 'stdout'
+    STDERR = 'stderr'
+    EXITED = 'exited'
+    FAILED = 'failed'
+    STDIN_ERROR = 'stdin_error'
+
+
+class Stdin:
+    @staticmethod
+    def null():
+        return None
+
+
+def event(kind, *, pid=None, data=None, code=None):
+    return SimpleNamespace(event_type=kind, pid=pid, data=data, code=code)
+
+
+def started():
+    return event(Kind.STARTED, pid=42)
+
+
+def output(data):
+    return event(Kind.STDOUT, data=data)
+
+
+def exited(code=0):
+    return event(Kind.EXITED, code=code)
 
 
 def supervised(request, timeout, **kwargs):
