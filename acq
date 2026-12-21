@@ -611,7 +611,14 @@ U
 acq usai-rotate-api-key — rotate the stored USAi API key
 
 Usage:
-  acq usai-rotate-api-key
+  acq usai-rotate-api-key [--restart]
+
+On msb the new key reaches running sandboxes immediately for NEW connections, but
+a session that is already open (an agent that is running) keeps the previous key
+until its connection ends. At a terminal, acq offers to restart the sandboxes it
+just re-fed (a full `acq restart`, so kit services come back too). --restart
+restarts them without asking. Without a terminal, nothing is restarted and the
+`acq restart NAME` commands are printed.
 U
       ;;
     version)
@@ -1691,8 +1698,34 @@ case "$subcommand" in
       echo "     (acq_backend_rotate_key). Rotate manually, then re-run." >&2
       exit 1
     fi
+    # --restart (msb): restart the sandboxes the rotation re-fed, without asking.
+    # Any other argument is a usage error (exit 2, as the Python implementation);
+    # sbx has no restart verb, so the flag is refused there rather than ignored.
+    for _rot_arg in "$@"; do
+      case "$_rot_arg" in
+        --restart)
+          if [ "${ACQ_RESOLVED_BACKEND}" != "msb" ]; then
+            echo "acq: usai-rotate-api-key --restart is only available on the msb backend" >&2
+            echo "     (the '${ACQ_RESOLVED_BACKEND}' backend has no restart verb)." >&2
+            exit 2
+          fi ;;
+        *)
+          echo "acq: usai-rotate-api-key: unsupported option '$_rot_arg'" >&2
+          echo "     usage: acq usai-rotate-api-key [--restart]" >&2
+          exit 2 ;;
+      esac
+    done
+    _ACQ_ROTATE_RESTART_FAILED=""
     acq_backend_rotate_key "$@"
-    acq_propagate_usai_rotation
+    _rot_prop_rc=0
+    acq_propagate_usai_rotation || _rot_prop_rc=$?
+    # The backend restarts running sessions only once the whole rotation has
+    # succeeded, so this runs after propagation and is told how it went.
+    if command -v acq_backend_rotate_finish >/dev/null 2>&1; then
+      acq_backend_rotate_finish "$_rot_prop_rc"
+    fi
+    [ "$_rot_prop_rc" -eq 0 ] || exit "$_rot_prop_rc"
+    [ -z "$_ACQ_ROTATE_RESTART_FAILED" ] || exit 1
     ;;
 
   create)

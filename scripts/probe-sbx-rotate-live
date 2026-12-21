@@ -1,0 +1,435 @@
+#!/usr/bin/env bash
+# probe-sbx-rotate-live - host-side diagnostic: does a live key rotation reach a
+# connection that is ALREADY open inside a running sbx sandbox?
+#
+# The msb backend does not apply a rotated key to a connection a process already
+# holds (see docs/adr/0082-offer-restart-after-msb-key-rotation.md). This probe asks
+# the same question of sbx: rotate a custom secret with the call acq's sbx rotation
+# makes (`sbx secret set-custom --placeholder P --value-stdin`) while a keep-alive
+# client holds a connection open, and see whether that connection picks up the new
+# value. Possible results:
+#
+#   A. a fresh connection gets the rotated key, the open one does NOT -> pinning (the msb result)
+#   B. both get the rotated key                                         -> sbx is not affected
+#   C. not even a fresh connection gets it                              -> the rotation is not live for an
+#                                                                          existing sandbox, or injection is
+#                                                                          not happening for this client path
+#
+# What it does, in ONE throwaway sandbox with a sandbox-SCOPED secret:
+#   1. creates a sandbox, then a scoped custom secret (invalid key) bound to the USAi host
+#   2. restarts it, so the secret is certainly loaded, then starts a keep-alive client in
+#      the guest. The client goes through the sandbox's HTTPS proxy (sbx injects credentials
+#      there), reusing one tunnel and one TLS connection, and logs each request's status
+#   3. rotates to your stored global USAi key (acq.usai) with `sbx secret set-custom
+#      --value-stdin`, piped on stdin: the value never reaches argv or this script's output
+#   4. compares a fresh connection against the open one
+#   5. stops/starts the sandbox and re-checks (the known workaround)
+#
+# Safety:
+# - Needs a stored global key (`acq secret set -g usai`, on either backend). It is read
+#   from acq's secret store and passed through a pipe to sbx.
+# - Only the sandbox and the scoped secret THIS run creates are removed. The sandbox name
+#   must start with 'rotprobe-'. Your global sbx secrets and other sandboxes are untouched.
+# - The guest sees only sbx's placeholder, never a real key. The placeholder is passed to
+#   the client with `sbx exec -e`; it is not a secret.
+# - Prints HTTP statuses and error names, never a key.
+# - Does not change your network policy. If the USAi host is not allowed, it says so.
+# - Needs: sbx (0.51+ for --value-stdin), a stored acq key, network to api.gsa.usai.gov.
+#   Cannot run inside a sandbox. Needs python3 in the guest image.
+#
+# Usage:
+#   bash ./scripts/probe-sbx-rotate-live [--keep] [--skip-restart] [SANDBOX_NAME]
+# Defaults: sandbox name rotprobe-sbx. --keep leaves the sandbox and secret in place.
+# Env: PROBE_WAIT=SECS bounds each wait (default 90).
+set -u
+
+KEEP=""
+SKIP_RESTART=""
+SANDBOX="rotprobe-sbx"
+WAIT="${PROBE_WAIT:-90}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --keep) KEEP=1 ;;
+    --skip-restart) SKIP_RESTART=1 ;;
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) SANDBOX="$1" ;;
+  esac
+  shift
+done
+
+case "$SANDBOX" in
+  rotprobe-[A-Za-z0-9.-]*) ;;
+  *) echo "sandbox name must start with 'rotprobe-' and use letters, digits, '.' or '-' (this probe removes the sandbox it creates): $SANDBOX" >&2; exit 2 ;;
+esac
+
+SCRIPT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+# TMPDIR only when it is absolute, else /tmp (as acq_tmp_dir does).
+TMP_BASE="/tmp"
+case "${TMPDIR:-}" in /*) TMP_BASE="$TMPDIR" ;; esac
+OUT_DIR=$(mktemp -d "$TMP_BASE/probe-sbx-rotate-live.XXXXXX") || { echo "cannot create a private output directory under $TMP_BASE" >&2; exit 1; }
+LOG="$OUT_DIR/transcript.log"
+LONG_LOG="$OUT_DIR/open-connection.log"
+GUEST_ERR="$OUT_DIR/guest.err"
+HOST="api.gsa.usai.gov"
+API_PATH="/api/v1/models"
+ENV_NAME="ROTPROBE_API_KEY"
+DUMMY_KEY="acq-rotprobe-invalid-key"
+# An explicit placeholder, so nothing has to be parsed out of `sbx secret ls`.
+PLACEHOLDER="sbx-cs-rotprobe-$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')"
+LONG_PID=""
+CREATED_SANDBOX=""
+CREATED_SECRET=""
+
+say()  { printf '%s\n' "$*" | tee -a "$LOG"; }
+step() { say ""; say "== $* =="; }
+note() { say "  $*"; }
+
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); note "ok   $1"; }
+bad()  { FAIL=$((FAIL+1)); note "BAD  $1"; [ -n "${2:-}" ] && note "     $2"; }
+abort() { bad "$1" "${2:-}"; exit 1; }
+
+# run_bounded SECS CMD... - run CMD, killing it after SECS. The watcher's output is
+# sent to /dev/null so a lingering `sleep` cannot hold a command-substitution pipe open.
+run_bounded() {
+  local secs="$1" pid watcher rc
+  shift
+  "$@" <&0 &   # explicit: a background job would otherwise get /dev/null for stdin
+  pid=$!
+  ( sleep "$secs"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid"; rc=$?
+  kill "$watcher" 2>/dev/null; wait "$watcher" 2>/dev/null
+  return "$rc"
+}
+
+stop_long() {
+  if [ -n "$LONG_PID" ]; then
+    kill "$LONG_PID" 2>/dev/null
+    wait "$LONG_PID" 2>/dev/null
+  fi
+  LONG_PID=""
+}
+
+cleanup() {
+  trap - EXIT INT TERM
+  stop_long
+  if [ -z "$KEEP" ]; then
+    step "cleanup"
+    # The scoped secret first, while its sandbox still exists; then the sandbox.
+    if [ -n "$CREATED_SECRET" ]; then
+      run_bounded 60 sbx secret rm --placeholder "$PLACEHOLDER" --sandbox "$SANDBOX" -f >/dev/null 2>&1 </dev/null || true
+    fi
+    if [ -n "$CREATED_SANDBOX" ]; then
+      if run_bounded 120 sbx rm --force "$SANDBOX" >/dev/null 2>&1 </dev/null; then
+        note "removed sandbox $SANDBOX"
+      else
+        note "could not remove sandbox $SANDBOX; run: sbx rm --force $SANDBOX"
+      fi
+    fi
+    if [ -n "$CREATED_SECRET" ]; then
+      if run_bounded 60 sbx secret ls 2>/dev/null </dev/null | grep -Fq -- "$PLACEHOLDER"; then
+        note "the scoped secret is still listed; remove it with: sbx secret rm --placeholder $PLACEHOLDER --sandbox $SANDBOX -f"
+      else
+        note "removed scoped secret $PLACEHOLDER"
+      fi
+    fi
+  elif [ -n "$CREATED_SANDBOX$CREATED_SECRET" ]; then
+    say ""; say "--keep: sandbox '$SANDBOX' and its scoped secret (placeholder $PLACEHOLDER) left in place."
+  fi
+  say ""; say "transcript: $LOG   (guest stderr: $GUEST_ERR)"
+}
+# INT/TERM must END the script (a returning handler would let the next step run after cleanup).
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# ---------------------------------------------------------------------------
+# Guest programs. The client reaches the host through the sandbox's HTTPS proxy
+# when one is set (a CONNECT tunnel, then TLS inside it), because sbx injects
+# credentials in that proxy, and reuses one connection across requests.
+# Each loop line is "<epoch> <status> <new|reused> <local-port>": status is an HTTP
+# code or ERR:<name>:<message>, and new/reused is decided from the socket's local
+# TCP port (the same port as the previous request = the same connection), not from
+# what the client library believes. A line starting with '#' is information.
+# ---------------------------------------------------------------------------
+read -r -d '' PY_COMMON <<'EOF' || true
+import base64, http.client, os, ssl, time, urllib.parse
+host = os.environ["SBXPROBE_HOST"]; path = os.environ["SBXPROBE_PATH"]; key = os.environ["SBXPROBE_KEY"]
+san = lambda s: "_".join(str(s).split())[:80]
+proxy = ""
+for n in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"):
+    if os.environ.get(n):
+        proxy = os.environ[n]; break
+pu = urllib.parse.urlsplit(proxy if "://" in proxy else ("http://" + proxy if proxy else ""))
+use_proxy = bool(proxy) and pu.scheme == "http" and bool(pu.hostname)
+ctx = ssl.create_default_context()
+def connect(timeout=20):
+    if use_proxy:
+        c = http.client.HTTPSConnection(pu.hostname, pu.port or 80, timeout=timeout, context=ctx)
+        hdr = {}
+        if pu.username:
+            tok = "%s:%s" % (urllib.parse.unquote(pu.username), urllib.parse.unquote(pu.password or ""))
+            hdr["Proxy-Authorization"] = "Basic " + base64.b64encode(tok.encode()).decode()
+        c.set_tunnel(host, 443, headers=hdr)
+        return c
+    return http.client.HTTPSConnection(host, timeout=timeout, context=ctx)
+def request(c, extra=None):
+    h = {"Authorization": "Bearer " + key, "Accept": "application/json"}
+    h.update(extra or {})
+    c.request("GET", path, headers=h)
+    r = c.getresponse(); r.read()
+    return r
+EOF
+
+read -r -d '' PY_LOOP <<'EOF' || true
+print("# via %s" % ("proxy %s:%s (CONNECT tunnel)" % (pu.hostname, pu.port or 80) if use_proxy
+      else ("direct (proxy %r not used)" % (proxy and pu.scheme) if proxy else "direct (no proxy set)")), flush=True)
+def local_port(c):
+    # The local TCP port of the socket the request actually used. A changed port
+    # means a NEW connection even if the client library reconnected silently.
+    try:
+        return c.sock.getsockname()[1]
+    except Exception:
+        return 0
+conn = None
+last_port = None
+while True:
+    port = 0
+    try:
+        if conn is None:
+            conn = connect()
+        r = request(conn)
+        st = str(r.status)
+        port = local_port(conn)
+        if (r.getheader("connection") or "").lower() == "close":
+            conn.close(); conn = None
+    except Exception as e:
+        st = "ERR:" + san(type(e).__name__) + ":" + san(e)
+        port = local_port(conn) if conn is not None else 0
+        try: conn.close()
+        except Exception: pass
+        conn = None
+    kind = "reused" if (port and port == last_port) else "new"
+    print(int(time.time()), st, kind, port, flush=True)
+    last_port = port or None
+    time.sleep(2)
+EOF
+
+read -r -d '' PY_ONESHOT <<'EOF' || true
+try:
+    c = connect(20)
+    r = request(c, {"Connection": "close"})
+    print(r.status)
+except Exception as e:
+    print("ERR:" + san(type(e).__name__) + ":" + san(e))
+EOF
+
+# sbx_exec CMD... - run CMD in the sandbox with the probe's variables set.
+# ONLY call this in the background (run_bounded and start_long do): it `exec`s sbx so
+# the backgrounded process IS sbx, and a kill reaches it instead of a wrapper subshell.
+sbx_exec() {
+  exec sbx exec --no-progress -e "SBXPROBE_HOST=$HOST" -e "SBXPROBE_PATH=$API_PATH" -e "SBXPROBE_KEY=$PLACEHOLDER" "$SANDBOX" -- "$@"
+}
+gx() { run_bounded 60 sbx_exec "$@" </dev/null; }
+
+# fresh_status: status of a brand-new connection (one request, Connection: close).
+fresh_status() {
+  run_bounded 90 sbx_exec python3 -c "$PY_COMMON
+$PY_ONESHOT" 2>>"$GUEST_ERR" </dev/null | tr -d '\r\n'
+}
+
+# fresh_status_settled: retry a transport error (ERR:...) a few times; an HTTP status is an answer.
+fresh_status_settled() {
+  local tries="${1:-4}" out="" i=0
+  while [ "$i" -lt "$tries" ]; do
+    out=$(fresh_status)
+    case "$out" in [0-9][0-9][0-9]) printf '%s' "$out"; return 0 ;; esac
+    i=$((i + 1)); sleep 5
+  done
+  printf '%s' "$out"
+}
+
+# The long-lived client: a host-side background `sbx exec` whose stdout is the log, so
+# nothing has to survive inside the guest after an exec session ends.
+start_long() {
+  stop_long
+  : >"$LONG_LOG"
+  sbx_exec python3 -u -c "$PY_COMMON
+$PY_LOOP" >"$LONG_LOG" 2>>"$GUEST_ERR" </dev/null &
+  LONG_PID=$!
+}
+
+req_lines() { grep -v '^#' "$LONG_LOG" 2>/dev/null | awk 'NF'; }
+line_count() { printf '%s\n' "$1" | awk 'NF' | wc -l | tr -d ' '; }
+last_field() { printf '%s\n' "$2" | awk 'NF{l=$0} END{n=split(l,a," "); print (n>='"$1"')?a['"$1"']:""}'; }
+has_http_status() { printf '%s\n' "$1" | awk '$2 ~ /^[0-9][0-9][0-9]$/ {f=1} END{exit !f}'; }
+
+wait_first_status() {
+  local waited=0
+  while [ "$waited" -lt "$WAIT" ]; do
+    has_http_status "$(req_lines)" && return 0
+    if [ -n "$LONG_PID" ] && ! kill -0 "$LONG_PID" 2>/dev/null; then return 1; fi
+    sleep 3; waited=$((waited + 3))
+  done
+  return 1
+}
+
+wait_new_lines() {
+  local pre="$1" waited=0
+  while [ "$waited" -lt "$WAIT" ]; do
+    [ "$(line_count "$(req_lines)")" -ge $((pre + 2)) ] && return 0
+    sleep 3; waited=$((waited + 3))
+  done
+  return 1
+}
+
+# --- 0. preconditions ------------------------------------------------------
+step "preconditions"
+command -v sbx >/dev/null 2>&1 && ok "sbx on PATH ($(sbx version 2>/dev/null | head -1))" || { bad "sbx not on PATH"; exit 1; }
+if sbx secret set-custom --help 2>&1 | grep -q -- '--value-stdin'; then
+  ok "sbx secret set-custom supports --value-stdin"
+else
+  bad "this sbx has no 'secret set-custom --value-stdin' (needs 0.51 or newer)"; exit 1
+fi
+# Exit status only: the value is discarded here and never printed.
+if ( . "$SCRIPT_DIR/acq.backends/secret-store.sh" && acq_secret_has usai "" ) >/dev/null 2>&1; then
+  ok "a global USAi key is stored (acq.usai); it will be used for the rotation"
+else
+  bad "no readable global USAi key found" "store one first: acq secret set -g usai"
+  exit 1
+fi
+if run_bounded 30 sbx ls -q 2>/dev/null </dev/null | tr -d '\r' | grep -Fxq -- "$SANDBOX"; then
+  bad "a sandbox named '$SANDBOX' already exists; this probe will not touch it" "pass a different name (it must start with 'rotprobe-')"
+  exit 1
+fi
+if run_bounded 30 sbx policy ls 2>&1 </dev/null | grep -Fqi -- "$HOST"; then
+  ok "the network policy mentions $HOST"
+else
+  note "WARN the network policy does not mention $HOST. If the baseline cannot connect, allow it first:"
+  note "     sbx policy allow network $HOST"
+fi
+
+# --- 1. create the sandbox and a scoped secret with an INVALID key ---------
+step "create sandbox '$SANDBOX' and a scoped custom secret with a synthetic invalid key"
+CREATED_SANDBOX=1
+if run_bounded 300 sbx create --no-input --name "$SANDBOX" shell >"$OUT_DIR/create.log" 2>&1 </dev/null; then
+  ok "sbx create returned 0"
+else
+  abort "sbx create failed (is sbx signed in and its daemon running?)" "$(tail -4 "$OUT_DIR/create.log")"
+fi
+CREATED_SECRET=1  # set before the write, so a half-finished store is still cleaned up
+if printf '%s' "$DUMMY_KEY" | run_bounded 60 sbx secret set-custom --sandbox "$SANDBOX" --host "$HOST" \
+     --env "$ENV_NAME" --placeholder "$PLACEHOLDER" --value-stdin >"$OUT_DIR/secret.log" 2>&1; then
+  ok "stored a scoped custom secret ($PLACEHOLDER) holding a synthetic invalid key"
+else
+  abort "sbx secret set-custom failed" "$(tail -4 "$OUT_DIR/secret.log")"
+fi
+run_bounded 120 sbx stop "$SANDBOX" >/dev/null 2>&1 </dev/null && ok "stopped the sandbox so the secret is certainly loaded when it starts" \
+  || note "could not stop the sandbox; continuing (the next exec starts it if needed)"
+
+# --- 2. start the long-lived client ----------------------------------------
+step "start a keep-alive client in the guest (polls every 2s, one connection)"
+tools=$(gx sh -c 'for t in python3 node curl; do command -v $t >/dev/null 2>&1 && printf "%s " "$t"; done' 2>>"$GUEST_ERR" | tr -d '\r')
+note "guest tools: ${tools:-none}"
+case " $tools " in *" python3 "*) ;; *) abort "python3 is not in the guest image; this probe's client needs it" ;; esac
+proxies=$(gx sh -c 'env | grep -i "^[a-z_]*proxy=" | sed "s#//[^/@]*@#//***@#" | sed "s#=.*//#=...//#" ' 2>>"$GUEST_ERR" | tr -d '\r' | tr '\n' ' ')
+note "guest proxy variables (credentials hidden): ${proxies:-none}"
+start_long
+note "waiting up to ${WAIT}s for the first HTTP status from the open connection..."
+if ! wait_first_status; then
+  note "client log:"; head -5 "$LONG_LOG" 2>/dev/null | sed 's/^/    | /' | tee -a "$LOG"
+  [ -s "$GUEST_ERR" ] && { note "guest stderr tail:"; tail -3 "$GUEST_ERR" | sed 's/^/    | /' | tee -a "$LOG"; }
+  abort "no HTTP status within ${WAIT}s; the guest could not reach $HOST through sbx (network policy, proxy or CA), so the test is BLOCKED"
+fi
+note "client path: $(grep '^#' "$LONG_LOG" | head -1 | sed 's/^# //')"
+base_persist=$(last_field 2 "$(req_lines)")
+base_fresh=$(fresh_status_settled)
+note "baseline (invalid key): open connection=${base_persist:-none} fresh=${base_fresh:-none}"
+case "$base_fresh" in
+  401|403) ok "baseline fresh connection is rejected ($base_fresh) as expected for an invalid key" ;;
+  *) abort "baseline fresh status is '${base_fresh:-none}', not 401/403; cannot establish the failing state" ;;
+esac
+
+# --- 3. rotate to the REAL key with the call acq's sbx rotation makes -------
+step "rotate: set-custom --placeholder --value-stdin with your stored global key (no prompt)"
+pre_n=$(line_count "$(req_lines)")
+# Value flows store -> pipe -> sbx stdin only; no trailing newline is added.
+if { ( . "$SCRIPT_DIR/acq.backends/secret-store.sh" && acq_secret_resolve usai "" ) 2>/dev/null; } \
+     | run_bounded 60 sbx secret set-custom --sandbox "$SANDBOX" --host "$HOST" --env "$ENV_NAME" \
+         --placeholder "$PLACEHOLDER" --value-stdin >"$OUT_DIR/rotate.log" 2>&1; then
+  ok "sbx accepted the rotation"
+else
+  abort "the rotation (sbx secret set-custom) failed" "$(tail -4 "$OUT_DIR/rotate.log")"
+fi
+imm_fresh=$(fresh_status)
+note "immediately after rotation: fresh=${imm_fresh:-none}"
+note "waiting up to ${WAIT}s for the open connection to poll again..."
+wait_new_lines "$pre_n" || note "(the open connection produced fewer than 2 new lines in ${WAIT}s)"
+
+# --- 4. compare -------------------------------------------------------------
+step "compare the open connection with a fresh one"
+post_new=$(req_lines | tail -n +"$((pre_n + 1))")
+printf '%s\n' "$post_new" | sed 's/^/    | /' | tee -a "$LOG"
+post_persist=$(last_field 2 "$post_new")
+post_conn=$(last_field 3 "$post_new")
+post_fresh=$(fresh_status_settled)
+first200=$(printf '%s\n' "$post_new" | awk '$2=="200"{print NR; exit}')
+pre_port=$(req_lines | head -n "$pre_n" | awk 'NF{p=$4} END{print p}')
+post_ports=$(printf '%s\n' "$post_new" | awk 'NF{print $4}' | sort -u | tr '\n' ' ')
+post_port_count=$(printf '%s\n' "$post_new" | awk 'NF{print $4}' | sort -u | awk 'NF' | wc -l | tr -d ' ')
+note "open connection's local port: before the rotation ${pre_port:-?}; after: ${post_ports:-none}"
+SAME_SOCKET=""
+if [ -n "$pre_port" ] && [ "$pre_port" != 0 ] && [ "$post_port_count" = 1 ] && [ "${post_ports%% *}" = "$pre_port" ]; then
+  SAME_SOCKET=1
+  note "the same TCP connection (local port $pre_port) answered before and after the rotation"
+fi
+note "after rotation: open=${post_persist:-none} (${post_conn:-?}) fresh=${post_fresh:-none}"
+[ -z "$first200" ] || note "the open connection first answered 200 on poll $first200 after the rotation (about $((first200 * 2))s)"
+
+step "verdict"
+if [ "$post_fresh" != "200" ]; then
+  VERDICT="C: even a NEW connection is not authenticated after rotation (fresh=${post_fresh:-none}). Either the rotated value is not live for an already-created sandbox, or credential injection is not happening for this client path. The restart check below tells these apart."
+elif [ "$post_persist" = "200" ] && [ -n "$SAME_SOCKET" ]; then
+  VERDICT="B: sbx is NOT affected. The SAME TCP connection (local port $pre_port) that failed with the invalid key now authenticates with the rotated key, as a fresh one does."
+elif [ "$post_persist" = "200" ]; then
+  VERDICT="B?: the open client authenticates now, but it was NOT on the same TCP connection as before the rotation (local ports: before ${pre_port:-?}, after ${post_ports:-none}), so this does not show that an open connection picks up a rotation. Inconclusive; re-run."
+elif [ "$post_conn" = "reused" ]; then
+  VERDICT="A: CONFIRMED connection pinning on sbx. A fresh connection gets 200 but the open connection (still reused) keeps failing with ${post_persist:-?}."
+else
+  VERDICT="D: fresh=200 but the open client is on a NEW connection and still fails (${post_persist:-?}). Not simple connection pinning; something else holds the old state."
+fi
+say "  $VERDICT"
+
+# --- 5. the known workaround -------------------------------------------------
+if [ -z "$SKIP_RESTART" ]; then
+  step "stop/start the sandbox and re-check (the reported workaround)"
+  stop_long
+  if run_bounded 120 sbx stop "$SANDBOX" >/dev/null 2>&1 </dev/null; then
+    ok "stop completed"
+    start_long   # `sbx exec` starts a stopped sandbox
+    wait_first_status >/dev/null 2>&1
+    r_persist=$(last_field 2 "$(req_lines)")
+    r_fresh=$(fresh_status_settled)
+    note "after restart: open=${r_persist:-none} fresh=${r_fresh:-none}"
+    case "$r_fresh" in
+      200) ok "fresh connection authenticates after restart (the stored key is valid)" ;;
+      401|403) bad "fresh connection is rejected after restart (HTTP $r_fresh)" "your stored key may be invalid or expired, or the rotation did not take" ;;
+      *)
+        if [ "$r_persist" = "200" ]; then
+          note "fresh check gave '${r_fresh:-none}' (no HTTP answer) but the restarted open client got 200: the key is valid; the one-shot probe failed to connect"
+        else
+          bad "no HTTP answer after restart (fresh=${r_fresh:-none}, open=${r_persist:-none})" "inconclusive: a connection problem, not evidence about the key; see $GUEST_ERR"
+        fi ;;
+    esac
+  else
+    bad "sbx stop failed; skipping the re-check"
+  fi
+fi
+
+step "summary"
+say "  checks passed: $PASS   failed: $FAIL"
+say "  verdict: $VERDICT"
+[ "$FAIL" -eq 0 ]

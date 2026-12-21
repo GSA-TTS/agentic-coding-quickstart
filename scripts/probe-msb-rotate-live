@@ -1,0 +1,498 @@
+#!/usr/bin/env bash
+# probe-msb-rotate-live - host-side diagnostic: does a live key rotation reach a
+# connection that is ALREADY open inside a running msb sandbox?
+#
+# Background (docs/adr/0082-offer-restart-after-msb-key-rotation.md): after `acq usai-rotate-api-key`
+# (which re-feeds running sandboxes via `msb modify --secret`), an existing
+# sandbox can keep returning "Authentication Failed" until it is stopped and
+# started. msb's own source says a live rotation applies to NEW guest connections
+# only ("in-flight connections keep the snapshot they started with"). This probe
+# measures which of the following is true on a real host:
+#
+#   A. new connections get the rotated key, long-lived connections do NOT
+#      (a keep-alive client keeps sending the old key)            -> pinning
+#   B. both new and long-lived connections get the rotated key     -> not reproduced
+#   C. not even NEW connections get the rotated key                -> refeed itself broken
+#
+# What it does (all in ONE throwaway sandbox, sandbox-scoped key only):
+#   1. creates the sandbox bound to a synthetic, INVALID USAi key (the failing state)
+#   2. starts keep-alive HTTPS clients in the guest polling the USAi models endpoint:
+#      a Node (or Python) one whose connection reuse is observable, plus, when the
+#      guest can run it, a Bun one (OpenCode's own runtime and fetch)
+#   3. records msb's own dry-run classification of the rotation (live vs restart)
+#   4. rotates to your stored GLOBAL USAi key (acq.usai, e.g. in your keychain) via
+#      `acq secret set SANDBOX usai`, piped on stdin (no prompt)
+#   5. compares a fresh connection against the long-lived clients
+#   6. stops/starts the sandbox and re-checks (the known workaround)
+#
+# Safety:
+# - Requires a global USAi key already stored (`acq secret set -g usai`). Step 4
+#   copies it into the sandbox-scoped slot through a pipe: the value is never in
+#   argv, never in a shell variable, never in this script's output.
+# - Only a sandbox-SCOPED key (acq.<sandbox>.usai) is written and later removed.
+#   Your global key and your other sandboxes are not touched.
+# - The guest only ever sees msb's placeholder, never a real key.
+# - Prints statuses (HTTP codes) and error names, never environment or secret values.
+# - Needs: msb, acq, network access to the kit repo and api.gsa.usai.gov.
+#   Cannot run inside a sandbox.
+#
+# Usage:
+#   ./scripts/probe-msb-rotate-live [--keep] [--skip-restart] [SANDBOX_NAME]
+# Defaults: sandbox name rotprobe-live. The name must start with 'rotprobe-' and must not
+# already exist: the probe only ever removes what it created. --keep leaves them in place.
+# Env: PROBE_CLIENT=node|python3 forces the primary guest client (default: node, else python3).
+#      PROBE_NO_BUN=1 skips the Bun client. PROBE_WAIT=SECS bounds each wait (default 90).
+set -u
+
+KEEP=""
+SKIP_RESTART=""
+SANDBOX="rotprobe-live"
+WAIT="${PROBE_WAIT:-90}"
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --keep) KEEP=1 ;;
+    --skip-restart) SKIP_RESTART=1 ;;
+    -h|--help) sed -n '2,/^set -u$/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "unknown option: $1" >&2; exit 2 ;;
+    *) SANDBOX="$1" ;;
+  esac
+  shift
+done
+
+case "$SANDBOX" in
+  rotprobe-[A-Za-z0-9_-]*) ;;
+  *) echo "sandbox name must start with 'rotprobe-' (this probe removes the sandbox it creates): $SANDBOX" >&2; exit 2 ;;
+esac
+
+SCRIPT_DIR=$(cd "$(dirname "$0")/.." && pwd)
+ACQ="$SCRIPT_DIR/acq"
+BE=(--backend msb)
+# TMPDIR only when it is absolute, else /tmp (as acq_tmp_dir does): a relative
+# TMPDIR would put the transcript and workspace under the current directory.
+TMP_BASE="/tmp"
+case "${TMPDIR:-}" in /*) TMP_BASE="$TMPDIR" ;; esac
+OUT_DIR=$(mktemp -d "$TMP_BASE/probe-msb-rotate-live.XXXXXX") || { echo "cannot create a private output directory under $TMP_BASE" >&2; exit 1; }
+LOG="$OUT_DIR/transcript.log"
+WORKDIR=""
+USAI_HOST="api.gsa.usai.gov"
+USAI_ENV="USAI_API_KEY"
+GLOG="/tmp/acq-rotprobe-persist.log"
+GLOG_BUN="/tmp/acq-rotprobe-bun.log"
+DUMMY_KEY="acq-rotprobe-invalid-key"
+CLIENT_KIND=""
+BUN_CMD=""
+
+say()  { printf '%s\n' "$*" | tee -a "$LOG"; }
+step() { say ""; say "== $* =="; }
+note() { say "  $*"; }
+
+PASS=0; FAIL=0
+ok()   { PASS=$((PASS+1)); note "ok   $1"; }
+bad()  { FAIL=$((FAIL+1)); note "BAD  $1"; [ -n "${2:-}" ] && note "     $2"; }
+
+gx() { "$ACQ" "${BE[@]}" exec "$SANDBOX" -- "$@" </dev/null; }
+
+# What THIS run created: nothing is removed that it did not make, so a mistyped
+# name or an early failure can never delete a user's own sandbox or key.
+CREATED_KEY=""
+CREATED_SANDBOX=""
+
+cleanup() {
+  trap - EXIT INT TERM
+  if [ -z "$KEEP" ]; then
+    step "cleanup"
+    if [ -n "$CREATED_SANDBOX" ]; then
+      "$ACQ" "${BE[@]}" rm "$SANDBOX" >/dev/null 2>&1 && note "removed sandbox $SANDBOX" || true
+    fi
+    if [ -n "$CREATED_KEY" ]; then
+      "$ACQ" "${BE[@]}" secret rm "$SANDBOX" usai >/dev/null 2>&1 && note "removed scoped key acq.$SANDBOX.usai" || true
+    fi
+  elif [ -n "$CREATED_SANDBOX$CREATED_KEY" ]; then
+    say ""; say "--keep: sandbox '$SANDBOX' and key 'acq.$SANDBOX.usai' left in place."
+  fi
+  [ -n "$WORKDIR" ] && rm -rf "$WORKDIR" 2>/dev/null || true
+  say ""; say "transcript: $LOG   (guest stderr: $LOG.guesterr)"
+}
+# INT/TERM must END the script (a handler that returns would let the next step,
+# which copies the user's key into the scoped slot, run after cleanup).
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+abort() { bad "$1" "${2:-}"; exit 1; }
+
+# ---------------------------------------------------------------------------
+# Guest programs. Each prints one line per request: "<epoch> <status> <conn>".
+# <status> is an HTTP code or ERR:<code>:<message> (whitespace folded to "_").
+# <conn> is new|reused for node/python; Bun's fetch does not expose it ("fetch").
+# ---------------------------------------------------------------------------
+# Point node/bun at a system CA bundle (acq's kits install the TLS-intercept CA there).
+CA_SNIPPET='for c in "${NODE_EXTRA_CA_CERTS:-}" /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+  if [ -n "$c" ] && [ -r "$c" ]; then export NODE_EXTRA_CA_CERTS="$c"; break; fi
+done'
+
+read -r -d '' JS_CLIENT <<'EOF' || true
+const https = require('https');
+const agent = new https.Agent({ keepAlive: true, maxSockets: 1 });
+const key = process.env.USAI_API_KEY || '';
+const now = () => Math.floor(Date.now() / 1000);
+const san = (s) => String(s).replace(/\s+/g, '_').slice(0, 80);
+function tick() {
+  const req = https.request({ host: 'api.gsa.usai.gov', path: '/api/v1/models', method: 'GET', agent,
+    headers: { Authorization: 'Bearer ' + key } }, (res) => {
+    res.resume();
+    res.on('end', () => { console.log(now(), res.statusCode, req.reusedSocket ? 'reused' : 'new'); setTimeout(tick, 2000); });
+  });
+  req.on('error', (e) => { console.log(now(), 'ERR:' + san(e.code || e.name || 'error') + ':' + san(e.message), req.reusedSocket ? 'reused' : 'new'); setTimeout(tick, 2000); });
+  req.setTimeout(20000, () => req.destroy(new Error('timeout')));
+  req.end();
+}
+tick();
+EOF
+
+read -r -d '' PY_CLIENT <<'EOF' || true
+import http.client, os, time
+key = os.environ.get("USAI_API_KEY", "")
+conn = None
+san = lambda s: "_".join(str(s).split())[:80]
+while True:
+    reused = conn is not None
+    try:
+        if conn is None:
+            conn = http.client.HTTPSConnection("api.gsa.usai.gov", timeout=20)
+        conn.request("GET", "/api/v1/models", headers={"Authorization": "Bearer " + key})
+        r = conn.getresponse(); r.read(); st = str(r.status)
+        if r.getheader("connection", "").lower() == "close":
+            conn.close(); conn = None
+    except Exception as e:
+        st = "ERR:" + san(type(e).__name__) + ":" + san(e)
+        try: conn.close()
+        except Exception: pass
+        conn = None
+    print(int(time.time()), st, "reused" if reused else "new", flush=True)
+    time.sleep(2)
+EOF
+
+read -r -d '' BUN_CLIENT <<'EOF' || true
+const key = process.env.USAI_API_KEY || '';
+const now = () => Math.floor(Date.now() / 1000);
+const san = (s) => String(s).replace(/\s+/g, '_').slice(0, 80);
+async function tick() {
+  try {
+    const r = await fetch('https://api.gsa.usai.gov/api/v1/models',
+      { headers: { Authorization: 'Bearer ' + key }, signal: AbortSignal.timeout(20000) });
+    await r.arrayBuffer();
+    console.log(now(), r.status, 'fetch');
+  } catch (e) {
+    console.log(now(), 'ERR:' + san((e && (e.code || e.name)) || 'error') + ':' + san(e && e.message), 'fetch');
+  }
+  setTimeout(tick, 2000);
+}
+tick();
+EOF
+
+read -r -d '' JS_ONESHOT <<'EOF' || true
+const https = require('https');
+const san = (s) => String(s).replace(/\s+/g, '_').slice(0, 80);
+const r = https.request({ host: 'api.gsa.usai.gov', path: '/api/v1/models', agent: false,
+  headers: { Authorization: 'Bearer ' + (process.env.USAI_API_KEY || ''), Connection: 'close' } },
+  (res) => { res.resume(); res.on('end', () => console.log(res.statusCode)); });
+r.on('error', (e) => console.log('ERR:' + san(e.code || e.name || 'error') + ':' + san(e.message)));
+r.setTimeout(20000, () => r.destroy(new Error('timeout')));
+r.end();
+EOF
+
+read -r -d '' PY_ONESHOT <<'EOF' || true
+import http.client, os
+san = lambda s: "_".join(str(s).split())[:80]
+try:
+    c = http.client.HTTPSConnection("api.gsa.usai.gov", timeout=20)
+    c.request("GET", "/api/v1/models", headers={"Authorization": "Bearer " + os.environ.get("USAI_API_KEY", ""), "Connection": "close"})
+    r = c.getresponse(); r.read(); print(r.status)
+except Exception as e:
+    print("ERR:" + san(type(e).__name__) + ":" + san(e))
+EOF
+
+# fresh_status: status of a brand-new connection, made by the SAME client kind as
+# the long-lived probe so the only difference is connection reuse (not CA trust).
+fresh_status() {
+  if [ "$CLIENT_KIND" = node ]; then
+    gx sh -c "$CA_SNIPPET"'
+      node -e "$1"' sh "$JS_ONESHOT" 2>>"$LOG.guesterr" | tr -d '\r\n'
+  else
+    gx sh -c 'python3 -c "$1"' sh "$PY_ONESHOT" 2>>"$LOG.guesterr" | tr -d '\r\n'
+  fi
+}
+
+# fresh_status_settled: like fresh_status, but a transport error (ERR:...) is retried
+# a few times, because the first new connection after a cold start can be slow. An
+# HTTP status (any code) is a real answer and is returned at once.
+fresh_status_settled() {
+  local tries="${1:-4}" out="" i=0
+  while [ "$i" -lt "$tries" ]; do
+    out=$(fresh_status)
+    case "$out" in [0-9][0-9][0-9]) printf '%s' "$out"; return 0 ;; esac
+    i=$((i + 1)); sleep 5
+  done
+  printf '%s' "$out"
+}
+
+# curl_diag: informational cross-check only (never used for verdicts).
+curl_diag() {
+  gx sh -c 'command -v curl >/dev/null 2>&1 || { echo "curl: not installed in guest"; exit 0; }
+    out=$(curl -sS -m 30 -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $USAI_API_KEY" \
+      https://api.gsa.usai.gov/api/v1/models 2>&1); echo "curl exit=$? out=$out"' 2>/dev/null | tr -d '\r'
+}
+
+guest_log() { gx sh -c "cat $1 2>/dev/null" 2>/dev/null | tr -d '\r'; }
+
+# last_field N TEXT: Nth whitespace field of the last non-empty line.
+last_field() { printf '%s\n' "$2" | awk 'NF{l=$0} END{n=split(l,a," "); print (n>='"$1"')?a['"$1"']:""}'; }
+line_count() { printf '%s\n' "$1" | awk 'NF' | wc -l | tr -d ' '; }
+has_http_status() { printf '%s\n' "$1" | awk '$2 ~ /^[0-9][0-9][0-9]$/ {f=1} END{exit !f}'; }
+
+# wait_first_status LOGPATH — up to $WAIT s for the first real HTTP status line.
+wait_first_status() {
+  local path="$1" waited=0
+  while [ "$waited" -lt "$WAIT" ]; do
+    has_http_status "$(guest_log "$path")" && return 0
+    sleep 3; waited=$((waited + 3))
+  done
+  return 1
+}
+
+# wait_new_lines LOGPATH PRE_N — up to $WAIT s for two lines after the first PRE_N.
+wait_new_lines() {
+  local path="$1" pre="$2" waited=0
+  while [ "$waited" -lt "$WAIT" ]; do
+    [ "$(line_count "$(guest_log "$path")")" -ge $((pre + 2)) ] && return 0
+    sleep 3; waited=$((waited + 3))
+  done
+  return 1
+}
+
+# start_client KIND LOGPATH — start a detached long-lived client in the guest.
+start_client() {
+  local kind="$1" path="$2" prog
+  case "$kind" in
+    node) prog="$JS_CLIENT" ;;
+    bun) prog="$BUN_CLIENT" ;;
+    *) prog="$PY_CLIENT" ;;
+  esac
+  gx sh -c '
+    prog="$1"; kind="$2"; log="$3"; bunc="$4"
+    : > "$log"
+    case "$kind" in
+      node)
+        '"$CA_SNIPPET"'
+        printf "%s\n" "$prog" > /tmp/acq-rotprobe-persist.js
+        nohup node /tmp/acq-rotprobe-persist.js >>"$log" 2>&1 </dev/null & ;;
+      bun)
+        '"$CA_SNIPPET"'
+        printf "%s\n" "$prog" > /tmp/acq-rotprobe-bun.js
+        nohup sh -c "$bunc /tmp/acq-rotprobe-bun.js" >>"$log" 2>&1 </dev/null & ;;
+      *)
+        printf "%s\n" "$prog" > /tmp/acq-rotprobe-persist.py
+        nohup python3 -u /tmp/acq-rotprobe-persist.py >>"$log" 2>&1 </dev/null & ;;
+    esac
+    echo started' sh "$prog" "$kind" "$path" "$BUN_CMD" >/dev/null 2>&1
+}
+
+start_all_clients() {
+  start_client "$CLIENT_KIND" "$GLOG"
+  [ -n "$BUN_CMD" ] && start_client bun "$GLOG_BUN"
+  return 0
+}
+
+# --- 0. preconditions ------------------------------------------------------
+step "preconditions"
+command -v msb >/dev/null 2>&1 && ok "msb on PATH ($(msb --version 2>/dev/null | head -1))" || { bad "msb not on PATH"; exit 1; }
+[ -x "$ACQ" ] && ok "acq found ($ACQ)" || { bad "acq not executable at $ACQ" "run: bash scripts/fix-exec-bits"; exit 1; }
+# These two change what the rotation under test does; a stray export would skew it.
+unset ACQ_SECRET_TEST_VALUE ACQ_SECRET_NO_LIVE_REFEED
+# Exit status only: the value is discarded here and never printed.
+if ( . "$SCRIPT_DIR/acq.backends/secret-store.sh" && acq_secret_has usai "" ) >/dev/null 2>&1; then
+  ok "a global USAi key is stored (acq.usai); it will be used for the rotation"
+else
+  bad "no readable global USAi key found" "store one first: acq secret set -g usai"
+  exit 1
+fi
+if msb list -q 2>/dev/null | tr -d '\r' | grep -Fxq -- "$SANDBOX"; then
+  bad "a sandbox named '$SANDBOX' already exists; this probe will not touch it" "pass a different name (it must start with 'rotprobe-')"
+  exit 1
+fi
+# The exact scoped slot (acq.<sandbox>.usai), not the resolved value: a global key
+# would otherwise make every name look taken.
+if ( . "$SCRIPT_DIR/acq.backends/secret-store.sh" \
+     && key=$(_acq_secret_key usai "$SANDBOX") && acq_secret_get "$key" ) >/dev/null 2>&1; then
+  bad "a scoped USAi key for '$SANDBOX' already exists; this probe will not overwrite it" "pass a different name, or run: acq --backend msb secret rm $SANDBOX usai"
+  exit 1
+fi
+
+# --- 1. create with an INVALID scoped key ----------------------------------
+step "create sandbox '$SANDBOX' bound to a synthetic invalid key (scoped)"
+CREATED_KEY=1  # set before the write, so a half-finished store is still cleaned up
+printf '%s\n' "$DUMMY_KEY" | "$ACQ" "${BE[@]}" secret set "$SANDBOX" usai >/dev/null 2>&1 \
+  && ok "stored synthetic scoped key acq.$SANDBOX.usai" \
+  || abort "could not store the scoped synthetic key"
+WORKDIR=$(mktemp -d "$TMP_BASE/rotprobe-ws.XXXXXX")
+CREATED_SANDBOX=1
+if printf 'N\n' | ACQ_NO_PROMPT=1 "$ACQ" "${BE[@]}" create shell "$WORKDIR" --name "$SANDBOX" >"$LOG.create" 2>&1; then
+  ok "acq create returned 0"
+else
+  abort "acq create failed" "$(tail -5 "$LOG.create")"
+fi
+msb list -q 2>/dev/null | tr -d '\r' | grep -Fxq -- "$SANDBOX" && ok "sandbox is listed" || abort "sandbox not listed"
+
+# --- 2. start the long-lived clients ---------------------------------------
+step "start keep-alive clients in the guest (poll every 2s)"
+want="${PROBE_CLIENT:-}"
+if [ -z "$want" ]; then
+  if gx sh -c 'command -v node' >/dev/null 2>&1; then want=node
+  elif gx sh -c 'command -v python3' >/dev/null 2>&1; then want=python3
+  fi
+fi
+case "$want" in
+  node|python3) CLIENT_KIND="$want" ;;
+  *) abort "no node or python3 in the guest image; cannot run the keep-alive client" ;;
+esac
+note "primary client: $CLIENT_KIND (connection reuse observable)"
+if [ -z "${PROBE_NO_BUN:-}" ]; then
+  if gx sh -c 'command -v bun' >/dev/null 2>&1; then
+    BUN_CMD="bun"
+  else
+    # A compiled bun executable runs as the bun CLI under BUN_BE_BUN=1; the
+    # OpenCode binary is one. Accept it only if it actually evaluates JS.
+    be=$(gx sh -c 'BUN_BE_BUN=1 opencode -e "console.log(\"bun-ok\")" 2>/dev/null' 2>/dev/null | tr -d '\r\n')
+    [ "$be" = "bun-ok" ] && BUN_CMD="BUN_BE_BUN=1 opencode"
+  fi
+fi
+if [ -n "$BUN_CMD" ]; then
+  note "bun client: via '${BUN_CMD}' (OpenCode's runtime; reuse not observable)"
+else
+  note "bun client: unavailable in the guest (PROBE_NO_BUN set, or no bun / BUN_BE_BUN-capable opencode)"
+fi
+note "guest tools: $(gx sh -c 'for t in node python3 curl bun opencode; do command -v $t >/dev/null 2>&1 && printf "%s " "$t"; done' 2>/dev/null | tr -d '\r')"
+start_all_clients
+note "waiting up to ${WAIT}s for the first HTTP status from the primary client..."
+if ! wait_first_status "$GLOG"; then
+  base_log=$(guest_log "$GLOG")
+  note "primary client log tail:"; printf '%s\n' "$base_log" | tail -5 | sed 's/^/    | /' | tee -a "$LOG"
+  note "informational curl cross-check: $(curl_diag)"
+  [ -s "$LOG.guesterr" ] && { note "guest stderr tail:"; tail -3 "$LOG.guesterr" | sed 's/^/    | /' | tee -a "$LOG"; }
+  abort "no HTTP status within ${WAIT}s; the guest could not complete a request to $USAI_HOST, so the test is BLOCKED"
+fi
+base_log=$(guest_log "$GLOG")
+base_persist=$(last_field 2 "$base_log")
+base_fresh=$(fresh_status)
+note "baseline (invalid key): long-lived=${base_persist:-none} fresh=${base_fresh:-none}"
+if [ -n "$BUN_CMD" ]; then
+  wait_first_status "$GLOG_BUN" >/dev/null 2>&1
+  note "baseline bun long-lived=$(last_field 2 "$(guest_log "$GLOG_BUN")")"
+fi
+note "informational curl cross-check (not used for verdicts): $(curl_diag)"
+case "$base_fresh" in
+  401|403) ok "baseline fresh connection is rejected ($base_fresh) as expected for an invalid key" ;;
+  *) abort "baseline fresh status is '${base_fresh:-none}', not 401/403; cannot establish the failing state" ;;
+esac
+
+# --- 3. what does msb itself say about this rotation? ----------------------
+step "msb's own plan for rotating $USAI_ENV on the running sandbox (dry run, dummy value)"
+plan=$(USAI_API_KEY="probe-dry-run-dummy" msb modify "$SANDBOX" --secret "${USAI_ENV}@${USAI_HOST}" --dry-run --format json 2>&1 </dev/null)
+printf '%s\n' "$plan" | grep -E '"(field|change|disposition|reason|status|policy|message)"' | sed 's/^/    | /' | tee -a "$LOG"
+printf '%s\n' "$plan" | grep -q '"disposition": *"live"' && ok "msb classifies the rotation as live" \
+  || bad "msb does not classify the rotation as live" "see plan above"
+
+# --- 4. rotate to the REAL key via acq -------------------------------------
+step "rotate: copy your stored global USAi key into the scoped slot for $SANDBOX (no prompt)"
+# Value flows store -> pipe -> `acq secret set` stdin only. acq then stores it and
+# refeeds just this sandbox (`msb modify SANDBOX --secret`), as a real rotation does.
+{ ( . "$SCRIPT_DIR/acq.backends/secret-store.sh" && acq_secret_resolve usai "" ) 2>/dev/null; printf '\n'; } \
+  | "$ACQ" "${BE[@]}" secret set "$SANDBOX" usai >>"$LOG.rotate" 2>&1 \
+  || abort "acq secret set failed" "$(tail -3 "$LOG.rotate" 2>/dev/null)"
+note "rotation applied ($(grep -c 'Applied to' "$LOG.rotate" 2>/dev/null || echo 0) 'Applied to' line(s) from acq)"
+# Count lines only AFTER the rotation returned, so earlier old-key lines are excluded.
+pre_n=$(line_count "$(guest_log "$GLOG")")
+pre_bun=0; [ -n "$BUN_CMD" ] && pre_bun=$(line_count "$(guest_log "$GLOG_BUN")")
+imm_fresh=$(fresh_status)
+note "immediately after rotation: fresh=${imm_fresh:-none}"
+note "waiting up to ${WAIT}s for the long-lived client(s) to poll again..."
+wait_new_lines "$GLOG" "$pre_n" || note "(primary client produced fewer than 2 new lines in ${WAIT}s)"
+[ -n "$BUN_CMD" ] && { wait_new_lines "$GLOG_BUN" "$pre_bun" || note "(bun client produced fewer than 2 new lines)"; }
+
+# --- 5. compare -------------------------------------------------------------
+step "compare long-lived vs fresh after rotation"
+post_new=$(guest_log "$GLOG" | awk 'NF' | tail -n +"$((pre_n + 1))")
+note "primary ($CLIENT_KIND) lines since rotation:"
+printf '%s\n' "$post_new" | sed 's/^/    | /' | tee -a "$LOG"
+post_persist=$(last_field 2 "$post_new")
+post_conn=$(last_field 3 "$post_new")
+post_fresh=$(fresh_status)
+reconnects=$(printf '%s\n' "$post_new" | awk '$3=="new"' | wc -l | tr -d ' ')
+note "after rotation: long-lived=${post_persist:-none} (${post_conn:-?}) fresh=${post_fresh:-none} new-connections-since-rotation=$reconnects"
+BUN_RESULT=""
+if [ -n "$BUN_CMD" ]; then
+  bun_new=$(guest_log "$GLOG_BUN" | awk 'NF' | tail -n +"$((pre_bun + 1))")
+  note "bun lines since rotation:"
+  printf '%s\n' "$bun_new" | sed 's/^/    | /' | tee -a "$LOG"
+  BUN_RESULT=$(last_field 2 "$bun_new")
+  note "after rotation: bun long-lived=${BUN_RESULT:-none}"
+fi
+note "informational curl cross-check: $(curl_diag)"
+
+step "verdict"
+if [ "$post_fresh" != "200" ]; then
+  VERDICT="C: even a NEW connection is not authenticated after rotation (fresh=${post_fresh:-none}). The refeed itself is not taking effect, or your stored global key is no longer valid. Do the restart step to tell these apart."
+elif [ "$post_persist" = "200" ]; then
+  VERDICT="B: NOT reproduced here. Both fresh and long-lived connections authenticate after rotation (long-lived log: ${post_conn:-?})."
+elif [ "$post_conn" = "reused" ]; then
+  VERDICT="A: CONFIRMED connection pinning. A fresh connection gets 200 but the long-lived connection (still reused) keeps failing with ${post_persist:-?}."
+else
+  VERDICT="D: fresh=200 but the long-lived client is on a NEW connection and still fails (${post_persist:-?}). Not simple connection pinning; something else holds the old state."
+fi
+say "  $VERDICT"
+if [ -n "$BUN_CMD" ]; then
+  case "$BUN_RESULT" in
+    200) say "  bun (OpenCode's fetch): authenticates after rotation with the same long-lived loop." ;;
+    401|403) say "  bun (OpenCode's fetch): STILL ${BUN_RESULT} after rotation while a fresh connection gets ${post_fresh:-?}: its pooled connection is pinned." ;;
+    *) say "  bun (OpenCode's fetch): inconclusive (${BUN_RESULT:-no status})." ;;
+  esac
+fi
+
+# --- 6. the known workaround -------------------------------------------------
+if [ -z "$SKIP_RESTART" ]; then
+  step "stop/start the sandbox and re-check (the reported workaround)"
+  if "$ACQ" "${BE[@]}" stop "$SANDBOX" >/dev/null 2>&1 && "$ACQ" "${BE[@]}" start "$SANDBOX" >/dev/null 2>&1; then
+    ok "stop/start completed"
+    start_all_clients
+    wait_first_status "$GLOG" >/dev/null 2>&1
+    r_persist=$(last_field 2 "$(guest_log "$GLOG")")
+    r_fresh=$(fresh_status_settled)
+    note "after restart: long-lived=${r_persist:-none} fresh=${r_fresh:-none}"
+    if [ -n "$BUN_CMD" ]; then
+      wait_first_status "$GLOG_BUN" >/dev/null 2>&1
+      note "after restart: bun long-lived=$(last_field 2 "$(guest_log "$GLOG_BUN")")"
+    fi
+    case "$r_fresh" in
+      200) ok "fresh connection authenticates after restart (the stored key is valid)" ;;
+      401|403) bad "fresh connection is rejected after restart (HTTP $r_fresh)" "your stored global key may be invalid or expired" ;;
+      *)
+        # A transport error says nothing about the key. If the long-lived client
+        # (restarted with the sandbox) authenticated, the key is fine and this is
+        # only the one-shot probe failing to connect.
+        if [ "$r_persist" = "200" ]; then
+          note "fresh check gave '${r_fresh:-none}' (no HTTP answer) but the restarted long-lived client got 200: the key is valid; this is the one-shot probe failing to connect, not an authentication problem"
+        else
+          bad "no HTTP answer after restart (fresh=${r_fresh:-none}, long-lived=${r_persist:-none})" "inconclusive: this is a connection problem, not evidence about the key; see $LOG.guesterr"
+        fi ;;
+    esac
+  else
+    bad "stop/start failed; skipping the re-check"
+  fi
+fi
+
+step "summary"
+say "  checks passed: $PASS   failed: $FAIL"
+say "  verdict: $VERDICT"
+[ "$FAIL" -eq 0 ]

@@ -5648,6 +5648,32 @@ could not be identified and must be inspected separately.
 
 ---
 
+## 102. A running agent still fails authentication after a key rotation (msb)
+
+**Symptom.** `acq usai-rotate-api-key` (or `acq secret set -g usai`) reports
+`Applied to N sandbox(es); no recreate needed.`, yet an agent that was already
+running in one of them keeps answering `Authentication Failed`. A new session, or
+stopping and starting the sandbox, works.
+
+**Cause.** msb swaps the rotated value in for connections opened after the
+change. A process that already holds an open connection to the provider (an agent
+harness keeps its HTTPS connection alive) keeps sending the previous key until
+that connection ends. acq's attach-time key check opens a new connection, so it
+passes while the running session still fails. Measured live with
+`scripts/probe-msb-rotate-live`; see
+[ADR-0082](adr/0082-offer-restart-after-msb-key-rotation.md).
+
+**Fix.** Restart the sandbox: `acq restart NAME`. It re-runs kit startup, so
+kit daemons come back. `acq usai-rotate-api-key` now offers this for the
+sandboxes it re-fed (default yes at a terminal), and `--restart` does it without
+asking.
+
+**Check on your host.** `scripts/probe-msb-rotate-live` creates a throwaway
+sandbox, rotates a scoped key to your stored global one, and reports whether an
+open connection picked it up. It removes what it created.
+
+---
+
 ## Contributing
 
 When you discover a new failure mode:

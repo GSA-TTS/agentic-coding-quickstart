@@ -8,6 +8,8 @@ import dataclasses
 import hashlib
 import json
 import os
+import shlex
+import subprocess
 import sys
 
 from .. import (
@@ -18,9 +20,11 @@ from .. import (
     gitrepos,
     hostexec,
     lock,
+    msb,
     provider_creds,
     secretstore,
     state,
+    timeouts,
 )
 from . import common
 
@@ -746,9 +750,13 @@ def _rotate_lines(results: list[dict]) -> list[str]:
     return lines
 
 
-def _rotate_report(results: list[dict], emit_json: bool) -> int:
+def _rotate_report(results: list[dict], emit_json: bool, restart: dict | None = None) -> int:
     """Success when every backend re-fed everything, else exit 1 naming what
-    was not re-fed. Either way ``backends`` reports each backend's outcome."""
+    was not re-fed. Either way ``backends`` reports each backend's outcome.
+
+    ``restart`` (JSON only) is :func:`_restart_outcome`'s record of the msb
+    sandboxes whose open sessions still hold the previous key; its keys are
+    added to ``data`` only when some sandbox was re-fed."""
     missed = [r for r in results if r.get("not_refed")]
     public = [{k: v for k, v in r.items() if k != "remediation"} for r in results]
     if not missed:
@@ -758,6 +766,7 @@ def _rotate_report(results: list[dict], emit_json: bool) -> int:
             "rotated": True,
             "backends": public,
         }
+        data.update(restart or {})
         if emit_json:
             print(json.dumps(envelope.success(_ROTATE, data)))
         else:
@@ -776,6 +785,7 @@ def _rotate_report(results: list[dict], emit_json: bool) -> int:
     if emit_json:
         doc = envelope.error(_ROTATE, errors.FAILURE, message, remediation="; ".join(remediations))
         doc["error"]["backends"] = public
+        doc["error"].update(restart or {})
         print(json.dumps(doc))
     else:
         print(f"acq: {message}", file=sys.stderr)
@@ -795,9 +805,13 @@ def _rotate_refeed_all(names: list[str], backend: str, value: str) -> list[dict]
     return results
 
 
-def _rotate_locked(backend: str, value: str, emit_json: bool) -> int:
+def _rotate_locked(backend: str, value: str, emit_json: bool) -> tuple[int | None, list[dict]]:
     """Rotation under the usai provider lock: preflight every backend that
     will be re-fed, store, then re-feed.
+
+    Returns ``(exit_code, [])`` for a failure already reported, else
+    ``(None, results)``: the caller reports once the locks are released, so a
+    restart (which takes them itself) can run first.
 
     A preflight refusal names its backend and changes nothing. The other
     backend may instead report that it cannot be re-fed (sbx whose secret list
@@ -806,13 +820,13 @@ def _rotate_locked(backend: str, value: str, emit_json: bool) -> int:
     try:
         names, skipped = _rotation_backends(backend)
     except common._ADAPTER_ERRORS as exc:
-        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json)
+        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json), []
     ready: list[str] = []
     for name in names:
         try:
             unfed = common._adapter(name).rotate_preflight(primary=name == backend)
         except common._ADAPTER_ERRORS as exc:
-            return common._operational_failure(_ROTATE, exc.code, f"{name}: {exc.message}", exc.remediation, emit_json)
+            return common._operational_failure(_ROTATE, exc.code, f"{name}: {exc.message}", exc.remediation, emit_json), []
         if unfed is None:
             ready.append(name)
         else:
@@ -822,15 +836,111 @@ def _rotate_locked(backend: str, value: str, emit_json: bool) -> int:
     try:
         migration.migrate_tree()
     except migration.MigrationError as exc:
-        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json)
+        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json), []
     try:
         secretstore.store_locked(secretstore.key_for(provider_creds.USAI_PROVIDER_ID), value)
     except common._ADAPTER_ERRORS as exc:
-        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json)
-    return _rotate_report(_rotate_refeed_all(ready, backend, value) + skipped, emit_json)
+        return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json), []
+    return None, _rotate_refeed_all(ready, backend, value) + skipped
 
 
-def run_usai_rotate_api_key(emit_json: bool, backend: str) -> int:
+def _restart_targets(results: list[dict]) -> list[str]:
+    """The msb sandboxes this rotation re-fed that are still running. Only those
+    are offered a restart: one that kept its own key did not take the new value,
+    and ``acq restart`` would START one that has stopped since.
+
+    If msb cannot say what is running (it times out, fails, or cannot be
+    started), every re-fed name is returned, so the notice is never silently
+    dropped and the committed rotation report is never lost."""
+    refed = [name for r in results if r["backend"] == "msb" for name in r["refed"]]
+    if not refed:
+        return []
+    try:
+        running = msb.running_names(timeout=timeouts.rotate_timeout_s())
+    except (subprocess.TimeoutExpired, msb.MsbError):
+        running = None
+    return refed if running is None else [name for name in refed if name in running]
+
+
+def _cmd_name(name: str) -> str:
+    """``name`` as it should appear in a pasteable ``acq restart NAME``."""
+    return shlex.quote(name)
+
+
+def _restart_notice(targets: list[str]) -> list[str]:
+    return [
+        f"the new key is live for new connections in: {', '.join(common._printable(t) for t in targets)}",
+        "  Running sessions in them (an agent that is already open) keep the previous key",
+        "  until their connection ends, and will fail authentication until then.",
+    ]
+
+
+def _restart_one(name: str) -> bool:
+    """A full ``acq restart NAME`` (stop, start, kit startup re-run), so a kit
+    daemon is never left dead. Its own report goes to stderr: stdout is the
+    rotation's, and under ``--json`` it must stay one document."""
+    import contextlib
+
+    from . import lifecycle
+
+    # Anything that goes wrong in the restart is reported for THIS sandbox and
+    # never escapes: the key is already stored and re-fed, so the rotation's own
+    # result (and the other sandboxes' restarts) must survive it.
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            return lifecycle._start_verb("restart", name, False, "msb") == errors.EXIT_SUCCESS
+    except (*common._ADAPTER_ERRORS, state.StateSchemaError, lock.LockTimeout, OSError) as exc:
+        print(f"acq: restart of '{common._printable(name)}' failed: {getattr(exc, 'message', None) or exc}", file=sys.stderr)
+        return False
+
+
+def _restart_outcome(targets: list[str], restart: bool, emit_json: bool, prompt: bool = True) -> tuple[dict, bool]:
+    """Offer, or (``--restart``) do, the restart of ``targets``.
+
+    Returns ``(fields, ok)``: ``fields`` is the JSON record (empty when nothing
+    was re-fed) and ``ok`` is False when a restart was attempted and failed.
+    A restart failing does not undo the rotation: the key stays stored and
+    the sandbox still takes it on its next start. At a terminal the answer
+    defaults to yes (``[Y/n]``); with no terminal, ``ACQ_NO_PROMPT`` or
+    ``--json`` nothing is restarted unless ``--restart`` asked for it. ``prompt``
+    is False when msb is not the backend the user named (a rotation on sbx also
+    re-feeds msb): the sandboxes are then named, never offered a restart.
+    """
+    if not targets:
+        return {}, True
+    from . import configure
+
+    if not emit_json:
+        print("acq: " + "\n".join(_restart_notice(targets)), file=sys.stderr)
+    go = restart
+    if not go and prompt and configure.interactive(emit_json):
+        print("  Restarting ends any session running in them (nothing is recreated).", file=sys.stderr)
+        go = configure.confirm(configure.Terminal(), f"Restart {len(targets)} sandbox(es) now?", True)
+    if not go:
+        if not emit_json:
+            print("  To pick the key up, restart them:\n"
+                  + "\n".join(f"    acq restart {_cmd_name(name)}" for name in targets), file=sys.stderr)
+        return {"restart_needed": targets}, True
+    done: list[str] = []
+    failed: list[str] = []
+    for name in targets:
+        if name.startswith("-") or any(common._is_control(ch) for ch in name):
+            # Not safe to hand to the restart as an argument; leave it to the user.
+            failed.append(name)
+            print(f"acq: not restarting '{common._printable(name)}' automatically; run: acq restart {_cmd_name(name)}",
+                  file=sys.stderr)
+            continue
+        print(f"acq: restarting '{name}'...", file=sys.stderr)
+        if _restart_one(name):
+            done.append(name)
+        else:
+            failed.append(name)
+            print(f"acq: could not restart '{name}'; run 'acq restart {_cmd_name(name)}' to pick up the new key.",
+                  file=sys.stderr)
+    return {"restarted": done, "restart_failed": failed}, not failed
+
+
+def run_usai_rotate_api_key(emit_json: bool, backend: str, restart: bool = False) -> int:
     """``acq usai-rotate-api-key`` — rotate the global USAi key (ADR-0012).
 
     Reads the new key on stdin only (silently, after a prompt, on a terminal).
@@ -846,6 +956,11 @@ def run_usai_rotate_api_key(emit_json: bool, backend: str) -> int:
     ``backends`` reports each backend's outcome; the store keeps the new key, so
     re-running with the same key retries. The key never appears in argv,
     output or errors.
+
+    msb swaps a rotated key in for NEW connections only, so a session that is
+    already open keeps the previous key until its connection ends. The msb
+    sandboxes this rotation re-fed are therefore offered a full restart (see
+    :func:`_restart_outcome`); ``restart`` (``--restart``) does it unasked.
     """
     value = common._read_secret_value("Enter the new USAi API key: ")
     problem = None if value.strip() else "no new USAi key provided on stdin"
@@ -860,8 +975,40 @@ def run_usai_rotate_api_key(emit_json: bool, backend: str) -> int:
         )
     try:
         with lock.provider_credential_lock(provider_creds.USAI_PROVIDER_ID), lock.secret_store_lock():
-            return _rotate_locked(backend, value, emit_json)
+            early, results = _rotate_locked(backend, value, emit_json)
     except lock.LockTimeout as exc:
         return common._operational_failure(
             _ROTATE, errors.TIMEOUT, str(exc), "retry once the other command finishes; nothing was changed", emit_json
         )
+    if early is not None:
+        return early
+    # A restart takes the sandbox and secret-store locks itself, so it runs
+    # after the rotation's exclusive ones are released. The JSON document is
+    # printed last (it carries the restart outcome); human output reports first.
+    return _report_with_restart(results, restart, emit_json, backend == "msb")
+
+
+def _report_with_restart(results: list[dict], restart: bool, emit_json: bool, prompt: bool) -> int:
+    """Report the rotation and run (or offer) the restart; the rotation's own
+    report is always printed, even when the restart phase raises or is interrupted."""
+    targets = _restart_targets(results)
+    if any(r.get("not_refed") for r in results):
+        # A partial rotation only names the sandboxes that took the key (as Bash
+        # does): they hold open sessions on the old one, but nothing is asked or
+        # restarted until the rotation is complete.
+        prompt, restart = False, False
+    fields: dict = {}
+    restarted_ok = True
+    rc = errors.EXIT_FAILURE
+    try:
+        if emit_json:
+            fields, restarted_ok = _restart_outcome(targets, restart, True, prompt)
+            rc = _rotate_report(results, True, fields)
+        else:
+            rc = _rotate_report(results, False)
+            fields, restarted_ok = _restart_outcome(targets, restart, False, prompt)
+    except BaseException:
+        if emit_json and not fields:
+            _rotate_report(results, True, {"restart_needed": targets} if targets else None)
+        raise
+    return rc if restarted_ok else errors.EXIT_FAILURE
