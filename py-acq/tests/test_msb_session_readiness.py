@@ -1,9 +1,11 @@
 """Public Python CLI refuses stopped MSB sessions before touching the guest."""
 
 import json
+import os
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -47,7 +49,8 @@ elif args[:1] == ["exec"]:
 elif args[:1] == ["inspect"]:
     mount = {"guest": "/var/lib/acq/host", "host": os.environ["READINESS_HOST_CONFIG"],
              "type": "Bind", "options": {"readonly": True}}
-    print(json.dumps({"name": "box", "created_at": "strict-instance",
+    print(json.dumps({"name": "box", "created_at": "strict-instance", "status": "Running", "pending_changes": [],
+                      "storage": {"path": os.environ["MSB_HOME"] + "/sandboxes/box"},
                       "active_config": {"mounts": [mount]}}))
 elif args == ["start", "box"]:
     catalog.write_text("running")
@@ -69,6 +72,8 @@ def readiness_backend(tmp_path, monkeypatch):
     monkeypatch.setenv("READINESS_CATALOG", str(catalog))
     monkeypatch.setenv("READINESS_LOG", str(log))
     monkeypatch.setenv("ACQ_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setenv("MSB_HOME", str(tmp_path / "msb"))
+    monkeypatch.setenv("FAKE_LOG", str(tmp_path / "sdk.jsonl"))
     state.record_write("msb", "box", agent="shell", workspace="/work", ro_host_config=True)
     from acq_py import security
     monkeypatch.setenv("READINESS_HOST_CONFIG", str(security.host_config_dir("box")))
@@ -145,7 +150,14 @@ def test_explicit_start_then_session_succeeds(readiness_backend, verb):
     assert json.loads(proc.stdout)["data"]["exit_code"] == 0
     calls = [json.loads(line) for line in log.read_text().splitlines()[before:]]
     assert any(call[0] == "inspect" for call in calls)
-    assert sum(call[0] == "exec" for call in calls) >= 3  # trust probes and session
+    execs = [call for call in calls if call[0] == "exec" and "--help" not in call]
+    if verb == "exec":
+        assert len(execs) == 2  # trust probes only; user command is SDK data
+        sdk = [json.loads(line) for line in Path(os.environ["FAKE_LOG"]).read_text().splitlines()]
+        assert len(sdk) == 1 and sdk[0]["transport"] == "sdk"
+        assert sdk[0]["argv"] == ["true"] and sdk[0]["tty"] is False
+    else:
+        assert len(execs) >= 3  # trust probes and interactive session
 
 
 @pytest.mark.parametrize("verb", ["exec", "shell"])

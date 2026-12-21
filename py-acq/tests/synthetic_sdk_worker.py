@@ -9,7 +9,8 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from acq_py import sdk_guest_preparation as parent, sdk_preparation as transport
+from acq_py import sdk_guest_preparation as parent
+from acq_py import sdk_preparation as transport
 from acq_py.sdk_exec_worker import execute_context
 from sdk_preparation_helpers import Kind, Stdin, exited, output, started
 
@@ -17,7 +18,7 @@ from sdk_preparation_helpers import Kind, Stdin, exited, output, started
 def supervised(request, timeout, **kwargs):
     # Explicit synthetic fixture controls only; never inherit credential values.
     env = {key: value for key, value in os.environ.items()
-           if key.startswith(('FAKE_', 'ACQ_MSB_STUB_')) or key in ('MSB_HOME', 'PYTHONPATH')}
+           if key.startswith(('FAKE_', 'ACQ_MSB_STUB_')) or key in ('MSB_HOME', 'PYTHONPATH', 'ACQ_MSB_BIN')}
     entry = "from synthetic_sdk_worker import main; import os; os._exit(main())"
     from acq_py import msb_preparation
     with msb_preparation._defer_spawn_termination(include_interrupt=True):
@@ -68,7 +69,12 @@ class Handle:
             record(event='ready', pid=os.getpid())
             await asyncio.sleep(20)
         else:
-            self.events.extend([output(b'[synthetic SDK exec]\n'), exited()])
+            if os.environ.get('ACQ_MSB_BIN') == '__stub__':
+                text = '[stub exec] ' + ' '.join(self.argv) + '\n'
+            else:
+                text = '[synthetic SDK exec]\n'
+            self.events.extend([output(text.encode()),
+                exited(int(os.environ.get('ACQ_MSB_STUB_EXEC_EXIT', '0')))])
         return await self.recv()
 
     async def kill(self):
@@ -85,7 +91,9 @@ def main():
     async def ping():
         return None
     async def exec_stream(cmd, args, **kwargs):
-        return Handle()
+        handle = Handle()
+        handle.argv = [cmd, *args]
+        return handle
     sandbox.ping, sandbox.exec_stream = ping, exec_stream
     loaded = SimpleNamespace(config=SimpleNamespace(home=request['target_home']),
         context=SimpleNamespace(sandboxes=SimpleNamespace(get=get)))

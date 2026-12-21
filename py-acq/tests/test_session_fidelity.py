@@ -1399,9 +1399,10 @@ def test_fresh_child_killed_by_sigterm_gives_143(fresh_fake, monkeypatch):
 
 @posix_only
 @pytest.mark.parametrize('profile', ['legacy', 'fresh'])
-@pytest.mark.parametrize('signum', [signal.SIGINT, signal.SIGTERM, signal.SIGHUP])
+@pytest.mark.parametrize('signal_name', ['SIGINT', 'SIGTERM', 'SIGHUP'])
 def test_sdk_exec_parent_cancellation_reaps_worker_and_retains_quarantine(
-        request, monkeypatch, profile, signum):
+        request, monkeypatch, profile, signal_name):
+    signum = getattr(signal, signal_name)
     from acq_py import kit_msb
     fake = request.getfixturevalue('fresh_fake' if profile == 'fresh' else 'fake')
     if profile == 'legacy':
