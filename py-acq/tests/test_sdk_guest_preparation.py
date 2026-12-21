@@ -40,6 +40,46 @@ def test_group_access_denied_is_not_treated_as_zombie_permission(monkeypatch):
         sdk_guest_preparation._signal_worker_group(SimpleNamespace(pid=123), 15)
     assert caught.value.errno == errno.EACCES
 
+
+def test_quarantine_sync_accepts_canonical_ancestor_alias(tmp_path, monkeypatch):
+    target = tmp_path / 'real'
+    target.mkdir()
+    alias = tmp_path / 'alias'
+    alias.symlink_to(target, target_is_directory=True)
+    root = alias / 'host-config'
+    root.mkdir()
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write',
+                        lambda name, key, value: (root / key).write_text(value))
+    sdk_guest_preparation._persist_quarantine('box')
+    assert (target / 'host-config/fresh-quarantine').read_text() == '1'
+
+
+def test_quarantine_sync_refuses_host_config_symlink(tmp_path, monkeypatch):
+    target = tmp_path / 'real'
+    target.mkdir()
+    root = tmp_path / 'host-config'
+    root.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write',
+                        lambda *args: pytest.fail('symlink refusal must precede write'))
+    with pytest.raises(OSError, match='must not be a symlink'):
+        sdk_guest_preparation._persist_quarantine('box')
+
+
+def test_quarantine_sync_refuses_leaf_replaced_during_write(tmp_path, monkeypatch):
+    root = tmp_path / 'host-config'
+    root.mkdir()
+    target = tmp_path / 'replacement'
+    target.mkdir()
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    def write(*args):
+        root.rmdir()
+        root.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write', write)
+    with pytest.raises(OSError):
+        sdk_guest_preparation._persist_quarantine('box')
+
 from acq_py import fresh_launch, kit_msb, sdk_context_runtime, sdk_guest_preparation
 from acq_py.runtime_preparation import InvocationIdentity, PreparationError
 

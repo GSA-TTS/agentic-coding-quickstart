@@ -143,9 +143,18 @@ def _terminate_worker_group(proc: subprocess.Popen[bytes]) -> None:
 
 
 def _persist_quarantine(name: str) -> None:
-    kit_msb.hc_write(name, "fresh-quarantine", "1")
     root = security.host_config_dir(name)
-    for directory in (root, *root.parents):
+    if root.is_symlink():
+        raise OSError('host-config directory must not be a symlink')
+    kit_msb.hc_write(name, "fresh-quarantine", "1")
+    # Check the original leaf after writing as well; canonicalization must not
+    # follow a host-config symlink substituted by a concurrent writer.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    for directory in root.resolve(strict=True).parents:
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             os.fsync(fd)
