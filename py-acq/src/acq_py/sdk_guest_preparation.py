@@ -262,6 +262,7 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
         recheck()
         if captured_native_identity and inspect_identity(config, name) != target_id:
             raise PreparationError('native sandbox changed after preparation')
+        recheck()
         _clear_quarantine(name)
         return result
     except _RetentionUnconfirmed:

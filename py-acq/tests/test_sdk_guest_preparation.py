@@ -132,7 +132,46 @@ def test_child_success_rechecks_before_clearing_quarantine(monkeypatch):
     sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
         "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
         recheck=lambda: events.append("check"), target_home=config.home, target_id="native-id")
-    assert events == ["check", "quarantine", "check", "clear"]
+    assert events == ["check", "quarantine", "check", "check", "clear"]
+
+
+def test_host_change_during_final_same_id_inspection_retains_quarantine(monkeypatch, tmp_path):
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "", "/trusted/config")
+    monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
+    events = []
+    host_changed = False
+
+    def inspect(*args):
+        nonlocal host_changed
+        events.append("inspect")
+        if events.count("inspect") == 2:
+            host_changed = True
+        return "native-id"
+
+    def recheck():
+        events.append("check")
+        if host_changed:
+            raise PreparationError("host state changed")
+
+    monkeypatch.setattr(sdk_guest_preparation, "inspect_identity", inspect)
+    marker = tmp_path / "fresh-quarantine"
+
+    def persist(*args):
+        events.append("quarantine")
+        marker.write_text("1")
+
+    monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", persist)
+    monkeypatch.setattr(sdk_guest_preparation, "_clear_quarantine", lambda *args: marker.unlink())
+    monkeypatch.setattr(sdk_guest_preparation, "_child", lambda *args:
+        b'{"ok":true,"uncertain":false,"stdout":"{\\"sourceOutcome\\":\\"live\\",\\"metadataOutcome\\":\\"not-requested\\"}"}')
+
+    with pytest.raises(PreparationError, match="durable quarantine retained"):
+        sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
+            "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
+            recheck=recheck, target_home=str(tmp_path))
+    assert events == ["check", "inspect", "check", "check", "quarantine", "check", "inspect", "check"]
+    assert marker.read_text() == "1"
 
 
 @pytest.mark.parametrize("program", ["import time; time.sleep(60)",
