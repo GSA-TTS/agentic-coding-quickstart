@@ -12,6 +12,20 @@ import sys
 from pathlib import Path
 
 
+def fixture_python(command):
+    """Use the installed console script's interpreter, not the global driver Python."""
+    launcher = Path(command[0])
+    if launcher.name == 'acq-py' and launcher.is_absolute() and launcher.is_file():
+        first = launcher.open('rb').readline(4096).decode('utf-8').strip()
+        interpreter = first.removeprefix('#!')
+        if (not first.startswith('#!') or not Path(interpreter).is_absolute()
+                or any(char.isspace() for char in interpreter)
+                or not os.access(interpreter, os.X_OK)):
+            raise ValueError('installed console script requires an explicit Python shebang')
+        return interpreter
+    return sys.executable
+
+
 def main():
     arguments = json.loads(sys.argv[1])
     if not isinstance(arguments, list) or not all(isinstance(arg, str) for arg in arguments):
@@ -33,7 +47,7 @@ def main():
         setup = ("from acq_py import state, _stub_msb; import sys; "
                  "state.record_write('msb', sys.argv[1], agent='shell', workspace='/work'); "
                  "_stub_msb._fresh_created(sys.argv[1], ['synthetic-legacy-image'])")
-        subprocess.run([sys.executable, "-c", setup, name], env=env, check=True)
+        subprocess.run([fixture_python(command), "-c", setup, name], env=env, check=True)
     return subprocess.run([*command, *arguments], env=env, check=False).returncode
 
 
