@@ -3,7 +3,7 @@ title: "Python release workflow"
 description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
 status: canonical
 tier: 3
-last_updated: "2026-12-16"
+last_updated: "2026-12-18"
 related_files: ["../adr/0081-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/python-release.yml", "../../scripts/release_host.py"]
 ---
 
@@ -26,18 +26,23 @@ Branch runs may build either branch sources or main ancestors. Source ancestry
 alone never authorizes a branch-edited workflow to publish. Test artifacts can
 be downloaded with the host command; they are not release qualification.
 
-1. Dispatch **Python release** on main with a full accepted source SHA
-   and `5.0.0-rc.N` version. This starts builds, not publication authorization.
+1. Dispatch **Python release** on main with a `5.0.0-rc.N` version. The full
+   source SHA is optional: leaving it empty defaults to the tip of main, resolved
+   once at run start. An explicit SHA may name an older accepted commit on main.
+   The run summary shows the resolved SHA, version and mode; the candidate manifest
+   is the authority for the source built. This starts builds, not publication
+   authorization. The approval tool shows the resolved SHA before typed confirmation,
+   and the host report shows that same resolved SHA.
 2. Stage A builds packages once. Stage B performs feasible native automated
    checks. The run provides external-host instructions and waits for Stage C
    environment approval.
 3. On each relevant provisioned VMM host, from the reviewed tooling checkout:
 
    ```sh
-   python -m scripts.release_host --run RUN_ID --output host-acceptance.json --inference
+   python3 -m scripts.release_host --run RUN_ID --output host-acceptance.json --inference
    ```
 
-   Use `python3` on hosts where `python` is absent. The tooling currently requires
+   The tooling currently requires
    Python 3.12+, GitHub CLI and host prerequisites; this is a maintainer tool, not
    a dependency imposed on end-user Python installation. `--dist DIR` supports
    retained offline candidates and requires `--manifest-sha256` obtained from the
