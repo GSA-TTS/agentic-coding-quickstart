@@ -157,6 +157,16 @@ kits, validates your USAi key, and attaches the agent.
 | `./acq version` | Show acq version + active backend |
 | `./acq doctor` | Backend health check + write default config |
 
+> [!WARNING]
+> With the **Python implementation** on **MSB**, `acq exec NAME -- CMD...` is a
+> bounded, non-interactive operation: stdin is closed; stdout and stderr are
+> buffered together up to 1 MiB; and the command has a 300-second execution
+> budget. Output is available only after the command's terminal stream closes.
+> Commands that require interactive stdin or live output streaming are unsupported
+> on this path. Do not substitute Python/MSB `run`, `attach`, or `shell`: their
+> interactive transport remains unqualified and refused. See the detailed
+> [Python/MSB execution contract](python-release.md#native-execution-diagnostics).
+
 ### Secrets
 
 Setting secrets up front is **optional** — `acq run` validates your USAi key and
