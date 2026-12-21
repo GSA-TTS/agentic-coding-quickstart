@@ -667,7 +667,7 @@ def create(
         # returning nonzero); the raw backend stderr is deliberately not surfaced.
         raise MsbError(
             errors.FAILURE,
-            f"msb create failed for sandbox '{name}'",
+            f"msb create failed for sandbox '{name}' (image {kits.redact_image_ref(image)})",
             "check msb logs and retry",
         )
     try:

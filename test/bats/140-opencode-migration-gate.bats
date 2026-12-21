@@ -140,6 +140,47 @@ SPEC
 
   assert_failure
   assert_output --partial 'required built-in opencode kit is unavailable'
+  assert_output --partial 'could not be fetched'
+  refute_output --partial 'invalid agent metadata'
+}
+
+@test "agent kit gate: a fetched kit with bad agent metadata says metadata, not fetch" {
+  # The kit dir is a global: acq_agent_builtin_kit_ready declares its own `kit`.
+  BAD_NAME_KIT="$STUBDIR/wrong-name-kit-msg"
+  _mk_opencode_agent_kit "$BAD_NAME_KIT" "hybrid/v1" "opencode" "not-opencode" "opencode"
+  acq_agent_builtin_kit_enabled() { [ "$1" = "opencode" ]; }
+  _acq_agent_builtin_kit_ref() { printf '%s\n' "$BAD_NAME_KIT"; }
+
+  # shellcheck disable=SC2034  # read by sourced _build_kit_list
+  ACQ_REQUIRED_AGENT_KIT=opencode
+  run _build_kit_list opencode
+
+  assert_failure
+  assert_output --partial 'required built-in opencode kit is unavailable'
+  assert_output --partial 'agent metadata is missing or invalid'
+  refute_output --partial 'could not be fetched'
+}
+
+@test "agent kit gate: an incomplete ~/.git is named, and the cause is the fetch" {
+  # The user-visible failure: git says "not a repository" for a leftover ~/.git,
+  # yet every kit path under it is refused. The refusal must name the entry, and
+  # the OpenCode gate must not blame the kit's metadata.
+  STUBDIR=$(cd "$STUBDIR" && pwd -P)
+  mkdir -p "$STUBDIR/home/.git"
+  export HOME="$STUBDIR/home"
+  unset ACQ_STATE_DIR XDG_STATE_HOME
+  acq_agent_builtin_kit_enabled() { [ "$1" = "opencode" ]; }
+  _acq_agent_builtin_kit_ref() { printf '%s\n' 'git+https://example.invalid/k.git#ref=deadbeef&dir=kits/opencode'; }
+
+  # shellcheck disable=SC2034  # read by sourced _build_kit_list
+  ACQ_REQUIRED_AGENT_KIT=opencode
+  run _build_kit_list opencode
+
+  assert_failure
+  assert_output --partial "blocked by: '$STUBDIR/home/.git' (a .git directory)"
+  assert_output --partial 'could not be fetched'
+  refute_output --partial 'invalid agent metadata'
+  assert [ -d "$STUBDIR/home/.git" ]
 }
 
 @test "agent kit gate: wrong opencode kit name fails closed" {
@@ -548,4 +589,20 @@ SPEC
   assert_success
   assert_equal "$(acq_host_config_read sbx genericmodereplacement generic-opencode)" generic-opencode
   assert_regex "$(_create_line sbx)" ' shell '
+}
+
+@test "agent kit gate: a stale fetch cause does not leak into a later not-ready check" {
+  # A cause left by one agent's failed fetch must not be reported for a call that
+  # returns early (here: agent kit disabled), or the message would blame the fetch.
+  # shellcheck disable=SC2034  # read by sourced acq_agent_builtin_kit_ready
+  ACQ_AGENT_KIT_FAILURE=fetch
+  acq_agent_builtin_kit_enabled() { return 1; }
+  acq_agent_builtin_kit_ready opencode || true
+  assert_equal "$ACQ_AGENT_KIT_FAILURE" ""
+  # shellcheck disable=SC2034  # read by sourced _build_kit_list
+  ACQ_REQUIRED_AGENT_KIT=opencode
+  ACQ_AGENT_KIT_FAILURE=fetch
+  run _build_kit_list opencode
+  assert_failure
+  refute_output --partial 'could not be fetched'
 }
