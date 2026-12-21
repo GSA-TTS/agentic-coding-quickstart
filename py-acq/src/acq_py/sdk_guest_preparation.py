@@ -1,11 +1,12 @@
 """Synchronous lifecycle seam over the isolated SDK loader, not a resolver.
 
-No packaging or runtime selection is activated. The caller must initialize the
-private loader in an exclusive process; missing selection refuses before dispatch.
+Installed selection verifies the bundled payload. Only an exclusive disposable
+worker initializes the private loader; missing selection refuses before dispatch.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import os
@@ -15,11 +16,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from . import kit_msb, msb_preparation, sdk_context_runtime, security
+from . import hostexec, kit_msb, msb_preparation, sdk_context_runtime, security
 from .runtime_preparation import (
     InvocationIdentity,
     PreparationError,
@@ -29,12 +30,26 @@ from .runtime_preparation import (
 
 
 def runtime_config() -> sdk_context_runtime.SDKContextRuntimeConfig:
-    """Production packaging/selection deliberately unselected; no ambient import."""
-    raise PreparationError("private SDK runtime selection unavailable; no CLI fallback")
+    """Select the authenticated installed payload; never an ambient SDK."""
+    from .sdk_selection import select_runtime
+    return select_runtime()
+
+
+def inspect_identity(config: sdk_context_runtime.SDKContextRuntimeConfig, name: str) -> str:
+    """Capture native identity in a bounded, read-only disposable SDK worker."""
+    request = json.dumps({'operation': 'inspect', 'config': asdict(config), 'name': name}).encode()
+    raw = _child(request, config, 19.0)
+    doc = sdk_context_runtime._json(raw)
+    if (type(doc) is not dict or set(doc) != {'ok', 'id', 'name', 'status'}
+            or doc['ok'] is not True or doc['name'] != name or doc['status'] != 'running'
+            or type(doc['id']) is not str or not doc['id'] or len(doc['id']) > 256
+            or any(ord(c) < 33 or ord(c) > 126 for c in doc['id'])):
+        raise PreparationError('native SDK identity inspection refused')
+    return doc['id']
 
 
 def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
-           timeout: float) -> bytes:
+           timeout: float, *, max_output_bytes: int = 4096) -> bytes:
     # No host secrets are inherited. Worker code is trusted, suppresses native
     # diagnostics and emits only a bounded protocol. No parent event loop exists.
     env = {"MSB_PATH": config.msb_path, "MSB_LIBKRUNFW_PATH": config.libkrunfw_path,
@@ -50,7 +65,8 @@ def _child(request: bytes, config: sdk_context_runtime.SDKContextRuntimeConfig,
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 env=env, start_new_session=True)
         deadline = time.monotonic() + timeout
-        output = _exchange(proc, request, timeout)
+        output = (_exchange(proc, request, timeout) if max_output_bytes == 4096 else
+                  _exchange(proc, request, timeout, max_output_bytes=max_output_bytes))
         if _wait_worker(proc, deadline) != 0:
             raise PreparationError("SDK child completion refused")
         return output
@@ -75,22 +91,51 @@ def _wait_worker(proc: subprocess.Popen[bytes], deadline: float) -> int:
         time.sleep(0.01)
 
 
+def _signal_worker_group(proc: subprocess.Popen[bytes], signum: int) -> None:
+    try:
+        os.killpg(proc.pid, signum)
+    except ProcessLookupError:
+        pass
+    except PermissionError as exc:
+        # Darwin may reject signaling an all-zombie group. Keep the leader
+        # unreaped while checking membership so its group id cannot be reused.
+        if exc.errno != errno.EPERM or not _exited_group_without_live_members(proc):
+            raise
+
+
+def _exited_group_without_live_members(proc: subprocess.Popen[bytes]) -> bool:
+    observed = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG)
+    if observed is None:
+        return False
+    ps = hostexec.which('ps')
+    if ps is None:
+        return False
+    result = subprocess.run([ps, '-axo', 'pid=,pgid=,stat='],
+        stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=False)
+    if result.returncode:
+        return False
+    found = False
+    for line in result.stdout.splitlines():
+        fields = line.split()
+        if len(fields) != 3 or not fields[0].isdigit() or not fields[1].isdigit():
+            return False
+        if int(fields[1]) == proc.pid:
+            if not fields[2].startswith('Z'):
+                return False
+            found |= int(fields[0]) == proc.pid
+    return found
+
+
 def _terminate_worker_group(proc: subprocess.Popen[bytes]) -> None:
     """End the owned session; host termination says nothing about guest cleanup."""
     # The leader remains unreaped until all group signals finish, preventing
     # reuse of its PID/group even when the worker exited before its descendants.
     with msb_preparation._defer_spawn_termination(include_interrupt=True):
         try:
-            try:
-                os.killpg(proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
+            _signal_worker_group(proc, signal.SIGTERM)
             time.sleep(0.1)
         finally:
-            try:
-                os.killpg(proc.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            _signal_worker_group(proc, signal.SIGKILL)
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
@@ -98,9 +143,18 @@ def _terminate_worker_group(proc: subprocess.Popen[bytes]) -> None:
 
 
 def _persist_quarantine(name: str) -> None:
-    kit_msb.hc_write(name, "fresh-quarantine", "1")
     root = security.host_config_dir(name)
-    for directory in (root, *root.parents):
+    if root.is_symlink():
+        raise OSError('host-config directory must not be a symlink')
+    kit_msb.hc_write(name, "fresh-quarantine", "1")
+    # Check the original leaf after writing as well; canonicalization must not
+    # follow a host-config symlink substituted by a concurrent writer.
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    for directory in root.resolve(strict=True).parents:
         fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         try:
             os.fsync(fd)
@@ -140,7 +194,8 @@ class _RetentionUnconfirmed(msb_preparation.CleanupUnconfirmed):
     """Exclusion restoration failed; never claim that durable retention succeeded."""
 
 
-def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
+def _exchange(proc: subprocess.Popen, request: bytes, timeout: float, *,
+              max_output_bytes: int = 4096) -> bytes:
     deadline = time.monotonic() + timeout
     output, sent = bytearray(), 0
     if proc.stdin is None or proc.stdout is None:
@@ -160,11 +215,11 @@ def _exchange(proc: subprocess.Popen, request: bytes, timeout: float) -> bytes:
                         selector.unregister(proc.stdin)
                         proc.stdin.close()
                 else:
-                    chunk = os.read(key.fd, 4097 - len(output))
+                    chunk = os.read(key.fd, min(65536, max_output_bytes + 1 - len(output)))
                     if not chunk:
                         selector.unregister(proc.stdout)
                     output.extend(chunk)
-                    if len(output) > 4096:
+                    if len(output) > max_output_bytes:
                         raise PreparationError("SDK child output limit exceeded")
         _wait_worker(proc, deadline)
     return bytes(output)
@@ -174,6 +229,14 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
                     recheck: Callable[[], None], target_home: str = "",
                     target_id: str = "", **kwargs: Any) -> PreparationResult:
     config = runtime_config()
+    captured_native_identity = not target_id
+    if config.home == '' and target_home:
+        config = replace(config, home=target_home)
+        sdk_context_runtime._private(sdk_context_runtime._absolute(target_home), directory=True)
+    if not target_id and config.home == target_home:
+        recheck()
+        target_id = inspect_identity(config, name)
+        recheck()
     if (config.home != target_home or type(target_id) is not str or not target_id):
         raise PreparationError("CLI native identity or matching SDK home unavailable")
     timeout = kwargs.get("timeout", 30.0)
@@ -196,6 +259,9 @@ def run_preparation(name: str, identity: InvocationIdentity, *,
                 or type(doc["stdout"]) is not str):
             raise PreparationError("SDK child execution refused")
         result = parse_result(identity, returncode=0, stdout=doc["stdout"].encode())
+        recheck()
+        if captured_native_identity and inspect_identity(config, name) != target_id:
+            raise PreparationError('native sandbox changed after preparation')
         recheck()
         _clear_quarantine(name)
         return result

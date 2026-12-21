@@ -76,6 +76,9 @@ on:
       - scripts/stage-posix-runtime
       - scripts/stage-windows-runtime
       - scripts/provider-input-validator-requirements-*.txt
+      - scripts/build_sdk_payload.py
+      - scripts/sdk-payload-pins.json
+      - scripts/sdk-requirements-*.txt
       - py-acq/src/**
       - py-acq/tests/test_build_asset_triggers.py
 
@@ -91,6 +94,7 @@ env:
   # records it, so bump it together with the runtime pins.
   ACQ_BUILD_RUNTIME_VERSION: 3.14.10
   ACQ_PREVIEW_VERSION: ${{ inputs.version }}
+  ACQ_REQUIRE_SDK: '1'
 
 jobs:
   build:
@@ -139,6 +143,11 @@ jobs:
             runtime_url: https://www.python.org/ftp/python/3.14.10/python-3.14.10-embed-amd64.zip
             runtime_sha256: 90905e64a840557d8c1bc4f5b74db3d7ee85e3ffb217611cac1c7813acea4159
     steps:
+      - name: Refuse release signing until SDK redistribution review is complete
+        if: inputs.sign
+        run: |
+          echo 'SDK redistribution clearance and native signing are not qualified; build unsigned test artifacts only' >&2
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ inputs.ref || github.ref }}
@@ -179,6 +188,34 @@ jobs:
           ACQ_BUILD_VERSION="${ACQ_PREVIEW_VERSION:-$(python3 -I -c 'import json; print(json.load(open("package.json"))["version"] + "-rc.0")')}"
           export ACQ_BUILD_VERSION
           scripts/assemble-release "$PLATFORM" runtime.archive "$RUNTIME_SHA256" wheelhouse dist --stage release-tree
+      - name: Build authenticated private SDK payload
+        if: matrix.platform != 'windows-x86_64'
+        env:
+          SDK_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          case "$SDK_PLATFORM" in
+            linux-x86_64) wheel_platform=manylinux_2_28_x86_64 ;;
+            linux-aarch64) wheel_platform=manylinux_2_28_aarch64 ;;
+            macos-arm64) wheel_platform=macosx_14_0_arm64 ;;
+            *) exit 2 ;;
+          esac
+          python3 -I -m pip download --only-binary=:all: --require-hashes \
+            --requirement "scripts/sdk-requirements-$SDK_PLATFORM.txt" \
+            --platform "$wheel_platform" --implementation cp --python-version 314 \
+            --abi abi3 --dest sdk-wheelhouse
+          PYTHONPATH=py-acq/src python3 -B scripts/build_sdk_payload.py \
+            --wheelhouse sdk-wheelhouse --platform "$SDK_PLATFORM" \
+            --output "$PWD/release-tree/py-acq/sdk" > sdk-manifest.sha256
+          python3 - "$SDK_PLATFORM" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path('release-tree/py-acq')
+          digest = pathlib.Path('sdk-manifest.sha256').read_text().strip()
+          (root / 'sdk-config.json').write_text('{}\n')
+          (root / 'sdk-config.json').chmod(0o600)
+          with (root / 'src/acq_py/_build_info.py').open('a') as stream:
+              stream.write(f'SDK_MANIFEST_SHA256 = {digest!r}\nSDK_PLATFORM = {sys.argv[1]!r}\n')
+          PY
       # Secrets are scoped to signing steps, never PR build steps.
       - name: Check optional Windows credentials
         id: windows-signing

@@ -2,6 +2,84 @@
 
 import pytest
 
+
+@pytest.mark.parametrize('members,exited,allowed', [
+    ('123 123 Z\n', True, True), ('123 123 Z\n124 123 S\n', True, False),
+    ('123 123 S\n', False, False), ('unparseable', True, False),
+])
+def test_group_permission_error_requires_exited_leader_and_no_live_members(monkeypatch, members, exited, allowed):
+    import os
+    from types import SimpleNamespace
+
+    proc = SimpleNamespace(pid=123, returncode=None)
+    reaped = []
+    proc.wait = lambda timeout: reaped.append(timeout) or 0
+    monkeypatch.setattr(sdk_guest_preparation.os, 'killpg',
+                        lambda *args: (_ for _ in ()).throw(PermissionError(1, 'denied')))
+    monkeypatch.setattr(sdk_guest_preparation.os, 'waitid', lambda *args:
+                        SimpleNamespace(si_code=os.CLD_EXITED) if exited else None)
+    monkeypatch.setattr(sdk_guest_preparation.hostexec, 'which', lambda name: '/usr/bin/ps')
+    monkeypatch.setattr(sdk_guest_preparation.subprocess, 'run', lambda *args, **kwargs:
+                        SimpleNamespace(returncode=0, stdout=members))
+    if allowed:
+        sdk_guest_preparation._terminate_worker_group(proc)
+        assert reaped == [1]
+    else:
+        with pytest.raises(PermissionError):
+            sdk_guest_preparation._terminate_worker_group(proc)
+
+
+def test_group_access_denied_is_not_treated_as_zombie_permission(monkeypatch):
+    import errno
+    from types import SimpleNamespace
+    monkeypatch.setattr(sdk_guest_preparation.os, 'killpg',
+        lambda *args: (_ for _ in ()).throw(PermissionError(errno.EACCES, 'denied')))
+    monkeypatch.setattr(sdk_guest_preparation, '_exited_group_without_live_members',
+                        lambda *args: pytest.fail('EACCES must not invoke zombie exception'))
+    with pytest.raises(PermissionError) as caught:
+        sdk_guest_preparation._signal_worker_group(SimpleNamespace(pid=123), 15)
+    assert caught.value.errno == errno.EACCES
+
+
+def test_quarantine_sync_accepts_canonical_ancestor_alias(tmp_path, monkeypatch):
+    target = tmp_path / 'real'
+    target.mkdir()
+    alias = tmp_path / 'alias'
+    alias.symlink_to(target, target_is_directory=True)
+    root = alias / 'host-config'
+    root.mkdir()
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write',
+                        lambda name, key, value: (root / key).write_text(value))
+    sdk_guest_preparation._persist_quarantine('box')
+    assert (target / 'host-config/fresh-quarantine').read_text() == '1'
+
+
+def test_quarantine_sync_refuses_host_config_symlink(tmp_path, monkeypatch):
+    target = tmp_path / 'real'
+    target.mkdir()
+    root = tmp_path / 'host-config'
+    root.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write',
+                        lambda *args: pytest.fail('symlink refusal must precede write'))
+    with pytest.raises(OSError, match='must not be a symlink'):
+        sdk_guest_preparation._persist_quarantine('box')
+
+
+def test_quarantine_sync_refuses_leaf_replaced_during_write(tmp_path, monkeypatch):
+    root = tmp_path / 'host-config'
+    root.mkdir()
+    target = tmp_path / 'replacement'
+    target.mkdir()
+    monkeypatch.setattr(sdk_guest_preparation.security, 'host_config_dir', lambda name: root)
+    def write(*args):
+        root.rmdir()
+        root.symlink_to(target, target_is_directory=True)
+    monkeypatch.setattr(sdk_guest_preparation.kit_msb, 'hc_write', write)
+    with pytest.raises(OSError):
+        sdk_guest_preparation._persist_quarantine('box')
+
 from acq_py import fresh_launch, kit_msb, sdk_context_runtime, sdk_guest_preparation
 from acq_py.runtime_preparation import InvocationIdentity, PreparationError
 
@@ -54,7 +132,46 @@ def test_child_success_rechecks_before_clearing_quarantine(monkeypatch):
     sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
         "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
         recheck=lambda: events.append("check"), target_home=config.home, target_id="native-id")
-    assert events == ["check", "quarantine", "check", "clear"]
+    assert events == ["check", "quarantine", "check", "check", "clear"]
+
+
+def test_host_change_during_final_same_id_inspection_retains_quarantine(monkeypatch, tmp_path):
+    config = sdk_context_runtime.SDKContextRuntimeConfig("/payload", "1" * 64,
+        "/payload/msb", "/payload/fw", "", "/trusted/config")
+    monkeypatch.setattr(sdk_guest_preparation, "runtime_config", lambda: config)
+    events = []
+    host_changed = False
+
+    def inspect(*args):
+        nonlocal host_changed
+        events.append("inspect")
+        if events.count("inspect") == 2:
+            host_changed = True
+        return "native-id"
+
+    def recheck():
+        events.append("check")
+        if host_changed:
+            raise PreparationError("host state changed")
+
+    monkeypatch.setattr(sdk_guest_preparation, "inspect_identity", inspect)
+    marker = tmp_path / "fresh-quarantine"
+
+    def persist(*args):
+        events.append("quarantine")
+        marker.write_text("1")
+
+    monkeypatch.setattr(sdk_guest_preparation, "_persist_quarantine", persist)
+    monkeypatch.setattr(sdk_guest_preparation, "_clear_quarantine", lambda *args: marker.unlink())
+    monkeypatch.setattr(sdk_guest_preparation, "_child", lambda *args:
+        b'{"ok":true,"uncertain":false,"stdout":"{\\"sourceOutcome\\":\\"live\\",\\"metadataOutcome\\":\\"not-requested\\"}"}')
+
+    with pytest.raises(PreparationError, match="durable quarantine retained"):
+        sdk_guest_preparation.run_preparation("vm", InvocationIdentity(
+            "attempt", "instance", "generation", "1" * 64, "2" * 64, "3" * 64),
+            recheck=recheck, target_home=str(tmp_path))
+    assert events == ["check", "inspect", "check", "check", "quarantine", "check", "inspect", "check"]
+    assert marker.read_text() == "1"
 
 
 @pytest.mark.parametrize("program", ["import time; time.sleep(60)",

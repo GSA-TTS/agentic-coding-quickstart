@@ -175,6 +175,7 @@ def test_exec_requires_command(monkeypatch, tmp_path, capsys):
 
 def test_exec_preserves_child_status(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path, catalog={"box": "running"})
+    state.record_write("msb", "box", agent="shell", workspace="/work")
     monkeypatch.setenv("ACQ_MSB_STUB_EXEC_EXIT", "42")
 
     rc, doc = _invoke(capsys, "--backend", "msb", "--json", "exec", "box", "--", "false")

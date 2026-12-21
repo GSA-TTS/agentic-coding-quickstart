@@ -8,8 +8,11 @@ last_updated: "2026-12-16"
 
 # Private SDK preparation packaging options
 
-AI-assisted proposal; **neither option is selected**. No production dependency,
-runtime pin, release activation, or native VM qualification is implied.
+AI-assisted proposal. The maintainer selected **bundled delivery**; see
+[ADR-0082](adr/0082-bundle-private-sdk-preparation-payload.md) and the
+[offline payload builder](sdk-payload-build.md). Installed selection and build
+wiring are implemented; release authorization and native qualification remain
+outstanding.
 
 | Option | Benefit | Cost / decision |
 | --- | --- | --- |
@@ -28,7 +31,8 @@ file via `sdk_context_runtime.py`. Install offline into a private staging tree:
   -r "$REVIEWED_SDK_LOCK"
 ```
 
-The lock and wheelhouse are future reviewed deliverables, not existing artifacts.
+Hash locks and exact wheel filenames now exist under `scripts/sdk-requirements-*.txt`
+and `scripts/sdk-payload-pins.json`. The wheelhouse is build-time input, not committed.
 Do not use `--no-deps` to hide unresolved dependencies. Test the resulting closure
 under shipped CPython **3.14.10** on each supported platform. Retain supplier
 licenses/notices, examine SPDX expressions for both wheels and bundled MSB,
@@ -47,7 +51,10 @@ native tasks but is **not** proof that guest execution terminated.
 - The inspected 0.8.4 CLI JSON includes `name`, `created_at`, active configuration
   and storage, but not SDK database identity. The adapter requires matching native
   identity and home; missing identity refuses, never derives identity from name or
-  timestamps. Supply an audited identity-bearing inspection contract before use.
+  timestamps. SDK inspection supplies resource identity but not an atomic join
+  to CLI active configuration or a stable boot token. ADR-0082 accepts this
+  concurrency hazard when operators exclude other clients' lifecycle changes;
+  no never-auto-start or unchanged-boot execution guarantee is claimed.
 - Machine-wide managed policy overlays explicit home, with no resolved-home
   Python accessor. Any managed policy refuses; administrators must exclude policy
   changes during execution. Absence checks are not a privileged-writer boundary.
@@ -56,8 +63,8 @@ native tasks but is **not** proof that guest execution terminated.
   crash reconciliation are not qualified. Production foreground admission raises
   `ForegroundTransportUnqualified` before spawn. Historical CLI ownership tests
   explicitly substitute the unqualified implementation; they are synthetic only.
-- Packaging/loader initialization remains intentionally unselected. Normal CLI
-  preparation refuses without it, with no ambient SDK or CLI fallback.
+- Delivery and installed loader selection are implemented. Unbuilt checkouts
+  still refuse without an authenticated payload, with no ambient or CLI fallback.
 
 ## Native operator qualification checklist
 

@@ -11,11 +11,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MUTANTS = (
     ("refresh-before-admission", "sdk_guest_preparation.py",
-     "        recheck()\n        _clear_quarantine(name)", "        _clear_quarantine(name)",
+     "        recheck()\n        if captured_native_identity", "        pass\n        if captured_native_identity",
      "test_sdk_guest_preparation.py", "test_child_success_rechecks_before_clearing_quarantine"),
-    ("stopped-no-autostart", "sdk_preparation.py",
+    ("explicit-ping-before-dispatch", "sdk_preparation.py",
      "sandbox.ping()", "sandbox.ensure_running()",
-     "test_sdk_preparation.py", "test_context_connects_with_ping_without_start_or_name_reconnect"),
+     "test_sdk_preparation.py", "test_context_observes_running_before_dispatch_without_explicit_start"),
     ("replacement-refusal", "sdk_preparation.py",
      'if type(error).__name__ == "SandboxReplacedError":', 'if False:',
      "test_sdk_preparation.py", "test_context_stopped_or_replaced_never_dispatches_or_reconnects"),

@@ -159,6 +159,7 @@ def _mounted_inputs(name: str, document: dict) -> fresh_inputs.PreparedInputs:
 
 def _ca_source(name: str, document: dict) -> Path:
     """Resolve only the host original public cert; never inspect/read a key."""
+    home = resolved_home(name, document)
     tls = document["active_config"]["network"]["tls"]
     if (tls.get("enabled") is not True or tls.get("verify_upstream") is not True
             or tls.get("bypass") != [] or tls.get("scoped_verify_upstream") != []):
@@ -167,13 +168,6 @@ def _ca_source(name: str, document: dict) -> Path:
     if custom is not None:
         source = Path(custom)
     else:
-        storage = Path(document["storage"]["path"])
-        if storage.name != name or storage.parent.name != "sandboxes":
-            raise fresh_launch._refuse("backend storage does not establish the resolved MSB home")
-        home = storage.parent.parent
-        override = os.environ.get("MSB_HOME")
-        if override is not None and Path(override) != home:
-            raise fresh_launch._refuse("MSB home override and backend storage disagree")
         source = home / "tls/ca.crt"
     storage = Path(document["storage"]["path"])
     if (not source.is_absolute() or source.name == "ca.key" or source.is_relative_to(storage)
@@ -185,6 +179,25 @@ def _ca_source(name: str, document: dict) -> Path:
         if isinstance(host, str) and source.is_relative_to(Path(host)):
             raise fresh_launch._refuse("interception CA source overlaps a guest mount")
     return source
+
+
+def resolved_home(name: str, document: dict) -> Path:
+    """Validate the catalog destination independently of the selected public CA."""
+    value = document['storage']['path']
+    if type(value) is not str:
+        raise fresh_launch._refuse('backend storage home unavailable')
+    storage = Path(value)
+    if (not storage.is_absolute() or '..' in storage.parts or str(storage) != value
+            or storage.name != name or storage.parent.name != 'sandboxes'):
+        raise fresh_launch._refuse('backend storage does not establish the resolved MSB home')
+    home = storage.parent.parent
+    for part in (home, *home.parents):
+        if part.is_symlink():
+            raise fresh_launch._refuse('backend storage home contains a symlink')
+    override = os.environ.get('MSB_HOME')
+    if override is not None and Path(override) != home:
+        raise fresh_launch._refuse('MSB home override and backend storage disagree')
+    return home
 
 
 def _public_ca(source: Path) -> bytes:

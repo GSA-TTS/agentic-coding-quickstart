@@ -50,6 +50,18 @@ with tempfile.TemporaryDirectory(prefix='.assemble-', dir=out) as tmp:
         sys.exit(0)
     if not (tree / 'py-acq/runtime').is_dir() or not (tree / 'acq').is_file():
         sys.exit('staged release tree is incomplete')
+    if platform != 'windows-x86_64' and (tree / 'py-acq/sdk').exists():
+        import ast
+        build_info = (tree / 'py-acq/src/acq_py/_build_info.py').read_text()
+        assignments = {node.targets[0].id: ast.literal_eval(node.value)
+                       for node in ast.parse(build_info).body if isinstance(node, ast.Assign)}
+        sys.path.insert(0, str(repo / 'py-acq/src'))
+        from acq_py.sdk_selection import verify_layout
+        if assignments.get('SDK_PLATFORM') != platform:
+            sys.exit('SDK platform identity missing or inconsistent')
+        verify_layout(tree / 'py-acq', assignments['SDK_MANIFEST_SHA256'], platform)
+    elif platform != 'windows-x86_64' and os.environ.get('ACQ_REQUIRE_SDK') == '1':
+        sys.exit('release requires an authenticated SDK payload')
     packed = Path(tmp) / spec['archive']
     if spec['format'] == 'zip':
         with zipfile.ZipFile(packed, 'w', zipfile.ZIP_DEFLATED) as zf:

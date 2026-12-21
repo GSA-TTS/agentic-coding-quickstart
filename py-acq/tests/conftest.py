@@ -173,6 +173,9 @@ def synthetic_msb_session(monkeypatch):
     monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._acknowledge_foreground)
     monkeypatch.setattr(fresh_launch.sdk_guest_preparation, "run_preparation",
                         fresh_launch.sdk_guest_preparation.run_preparation)
+    for name in ('runtime_config', 'inspect_identity', '_child'):
+        monkeypatch.setattr(fresh_launch.sdk_guest_preparation, name,
+                            getattr(fresh_launch.sdk_guest_preparation, name))
     original = fresh_launch._acknowledge_foreground
     install()
     return original

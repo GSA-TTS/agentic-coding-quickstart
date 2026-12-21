@@ -214,7 +214,9 @@ def run_exec(parsed, emit_json: bool, backend: str) -> int:
     if readiness is not None:
         return readiness
     if backend == "msb":
-        return fresh_attach(name, emit_json, command="exec", guest_command=command)
+        from . import sdk_session_exec
+
+        return sdk_session_exec.run(name, command, emit_json)
     try:
         record = state.record_read(backend, name)
     except state.StateSchemaError as exc:

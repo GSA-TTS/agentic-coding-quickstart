@@ -153,6 +153,8 @@ jobs:
             '.github/CODEOWNERS' \
             '.github/workflows/build-assets.yml' \
             'scripts/assemble-release' \
+            'scripts/build_sdk_payload.py' \
+            'scripts/sdk-payload-pins.json' \
             'scripts/gen-provenance' \
             '.github/workflows/release.yml' \
             '.github/workflows/tier3-release-gate.yml' \

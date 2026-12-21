@@ -74,6 +74,7 @@ from .fresh_launch_profile import _session_instance as _session_instance
 from .fresh_launch_profile import _stage_ca as _stage_ca
 from .fresh_launch_profile import existing_profile as existing_profile
 from .fresh_launch_profile import require_session_backend as require_session_backend
+from .fresh_launch_profile import resolved_home as resolved_home
 from .fresh_launch_profile import session_guard_locked as session_guard_locked
 from .fresh_launch_profile import session_instance_matches as session_instance_matches
 from .fresh_launch_profile import terminal_refusal as terminal_refusal
@@ -160,8 +161,8 @@ def _prepare_locked(name: str) -> Iterator[tuple[Callable[[], None], str]]:
             name, identity, node=msb_preparation.PROFILE_NODE, artifact=inputs.guest_artifact,
             provider_root=inputs.guest_root, global_dir=GLOBAL_CONFIG,
             base_config=inputs.guest_base_config, ca_bundle=ca, usai=inputs.usai, recheck=recheck,
-            target_home=str(Path(before["storage"]["path"]).parent.parent),
-            target_id=before.get("id", ""),
+            target_home=str(resolved_home(name, before)),
+            target_id="",  # CLI inspection has no native id; capture it through the SDK.
         )
         recheck()
         require_current(result, identity)

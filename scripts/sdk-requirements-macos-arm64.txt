@@ -1,0 +1,3 @@
+# CPython 3.10+ abi3; macOS 14+ arm64. Reviewed wheel pair only.
+microsandbox==0.8.4 --hash=sha256:3f77510afecbd2098650d9937795592c1f14131bbc62f3e4f94b7521f8a6101c
+microsandbox-core==0.8.4 --hash=sha256:15f569f23fba2ea20b4693d0b07bcd4a80122055926966289ea450927d88ba0f

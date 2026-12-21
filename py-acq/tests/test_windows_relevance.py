@@ -47,6 +47,7 @@ REQUIRED = {
     "py-acq/setup.py", "py-acq/MANIFEST.in", "py-acq/recovery_build.py",
     "scripts/build-uninstaller", "scripts/run-uninstaller",
     "scripts/stage-windows-runtime", "scripts/gen-install-assets",
+    "scripts/build_sdk_payload.py", "scripts/sdk-payload-pins.json",
     ".github/workflows/build-assets.yml", "scripts/assemble-release", "scripts/gen-provenance",
     "scripts/qualify-backend-cell", "scripts/setup-provider-input-validator",
     "scripts/test-acq-lib.sh", "scripts/refresh-kitbundle",
@@ -81,6 +82,9 @@ NOT_INPUTS = {
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",
+    "scripts/sdk-requirements-linux-aarch64.txt",
+    "scripts/sdk-requirements-linux-x86_64.txt",
+    "scripts/sdk-requirements-macos-arm64.txt",
     # prose, governance and repo metadata no Windows test reads
     "docs/", "checklists/", "governance/",
     "AGENTS.md", "CHANGELOG.md", "CODE_OF_CONDUCT.md", "CONTEXT-GUIDE.md",

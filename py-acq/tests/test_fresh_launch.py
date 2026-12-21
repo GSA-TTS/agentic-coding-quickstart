@@ -314,7 +314,7 @@ def test_held_session_snapshot_never_falls_back_to_native_identity(monkeypatch):
     assert not fresh_launch.session_instance_matches("box", "original")
 
 
-@pytest.mark.parametrize("route", ["exec", "shell", "attach", "typed-run", "named-run"])
+@pytest.mark.parametrize("route", ["shell", "attach", "typed-run", "named-run"])
 @pytest.mark.parametrize("replacement", ["before-lock", "quarantined", "during-ack"])
 def test_all_session_routes_select_and_acknowledge_under_one_lock(
         operational, monkeypatch, capsys, route, replacement):
@@ -458,7 +458,7 @@ def test_all_session_routes_select_and_acknowledge_under_one_lock(
 
 @pytest.mark.parametrize("ending", ["normal", "term", "hup", "handoff", "uncertain", "ack-refused", "preparation-failed", "interrupt-ack",
                                     "hup-control", "hup-recheck", "hup-sync"])
-@pytest.mark.parametrize("verb", ["attach", "exec", "shell"])
+@pytest.mark.parametrize("verb", ["attach", "shell"])
 def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operational, monkeypatch, capsys, ending, verb, request):
     import signal
 
@@ -1064,7 +1064,7 @@ def test_signal_inside_popen_return_defers_until_handle_owned(operational, monke
             signal.getsignal(signum)(signum, None)
 
         def wait(self, timeout):
-            assert timeout == 1
+            assert timeout == fresh_launch.hostexec._SESSION_SIGNAL_GRACE_S
             events.append("reaped")
             return -signum
 

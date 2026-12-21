@@ -47,6 +47,9 @@ def _packaged_inputs():
         "stage-posix-runtime", "stage-windows-runtime"))
     inputs.update(p.relative_to(ROOT).as_posix() for p in
                   (ROOT / "scripts").glob("provider-input-validator-requirements-*.txt"))
+    inputs.update({'scripts/build_sdk_payload.py', 'scripts/sdk-payload-pins.json'})
+    inputs.update(p.relative_to(ROOT).as_posix() for p in
+                  (ROOT / 'scripts').glob('sdk-requirements-*.txt'))
     return inputs
 
 
