@@ -1907,15 +1907,22 @@ verify_attestation() {
     info "  attestation unavailable: gh missing; continuing"
     return 0
   fi
-  # gh gained `attestation` in 2.49; an older gh (e.g. a distribution package)
-  # cannot verify, which is the same as having no verifier.
-  if ! gh attestation verify --help >/dev/null 2>&1; then
+  # A gh without the attestation command is the same as having no verifier.
+  if ! gh attestation verify --help > "$tmpdir/attestation.help" 2>&1; then
     info "  attestation unavailable: this gh has no 'attestation' command; continuing"
     return 0
   fi
+  # Supported user baseline: gh >= 2.100.0, plus the required JSON capabilities.
+  if ! gh --version 2>/dev/null | awk '
+      NR == 1 && $1 == "gh" && $2 == "version" && $3 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+        split($3, v, "."); supported = (v[1] > 2 || (v[1] == 2 && v[2] >= 100))
+      } END { exit !supported }' ||
+      ! grep -Eq -- '(^|[[:space:]])--format[[:space:]]' "$tmpdir/attestation.help" ||
+      ! grep -Eq -- '(^|[[:space:]])--jq[[:space:]]' "$tmpdir/attestation.help"; then
+    die "attestation check requires gh 2.100.0 or newer with --format json and --jq; upgrade gh to verify the download"
+  fi
   att_rc=0
-  # gh's built-in jq parses JSON without requiring a host jq or Python. Only
-  # verified, nonempty results may emit the exact token; human output is unstable.
+  # gh's built-in jq validates JSON without host jq/Python or unstable human text.
   gh attestation verify "$1" --repo "$repo" --format json --jq '
     if type == "array" and length > 0 and all(.[];
       (.attestation | type == "object" and length > 0) and
@@ -1936,7 +1943,7 @@ verify_attestation() {
     info "  attestation absent for $ARCHIVE; continuing"
   else
     # Raw remote diagnostics may contain sensitive URLs or terminal controls.
-    die "attestation verification failed for $ARCHIVE"
+    die "attestation verification failed for $ARCHIVE; check gh authentication and network access, then run gh attestation verify on the archive with --repo"
   fi
 }
 

@@ -987,15 +987,33 @@ IDSTUB
 }
 
 _plant_attestation_gh() {
+  command -v jq >/dev/null 2>&1 || skip "test-only jq unavailable; attestation filter evaluation UNVERIFIED"
   cat > "$STUBDIR/gh" <<'SHIM'
 #!/bin/sh
 case "$*" in
-  *--help*) [ "$GH_RESULT" = old ] && { echo 'unknown command "attestation" for "gh"' >&2; exit 1; }; exit 0 ;;
+  --version)
+    case "$GH_RESULT" in
+      old-version) echo 'gh version 2.99.0 (test)' ;;
+      malformed-version) echo 'gh version unknown' ;;
+      baseline-version) echo 'gh version 2.100.0 (test)' ;;
+      *) echo 'gh version 2.102.1 (test)' ;;
+    esac
+    exit 0 ;;
+  *--help*)
+    [ "$GH_RESULT" = old ] && { echo 'unknown command "attestation" for "gh"' >&2; exit 1; }
+    [ "$GH_RESULT" = unsupported-format ] || echo '      --format string Output format: {json}'
+    [ "$GH_RESULT" = unsupported-jq ] || echo '  -q, --jq expression Filter JSON output'
+    exit 0 ;;
 esac
 printf '%s\n' "$*" >> "$STUBDIR/gh.log"
+filter=
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = --jq ]; then shift; filter=$1; break; fi
+  shift
+done
+valid='[{"attestation":{"bundle":{}},"verificationResult":{"signature":{"certificate":{"issuer":"test"}},"statement":{"subject":[{}]}}}]'
 case "$GH_RESULT" in
-  # gh itself parses/verifies the JSON and applies the requested built-in filter.
-  success) echo 'acq-attestation-verified'; exit 0 ;;
+  success|baseline-version) raw=$valid ;;
   absent-ok) echo 'Warning: no attestations found' >&2; exit 0 ;;
   silent-ok) exit 0 ;;
   absent) echo 'no attestations found' >&2; exit 1 ;;
@@ -1004,15 +1022,20 @@ case "$GH_RESULT" in
   auth) echo 'HTTP 401: Bad credentials' >&2; exit 1 ;;
   unsupported-format) echo 'unknown flag: --format' >&2; exit 1 ;;
   sensitive-error) printf 'private-remote-diagnostic\033[31m\n' >&2; exit 1 ;;
-  malformed) echo '{broken'; exit 0 ;;
-  empty-array) echo '[]'; exit 0 ;;
-  unverified) echo '[{"verificationResult":{}}]'; exit 0 ;;
+  malformed) raw='{broken' ;;
+  empty-array) raw='[]' ;;
+  unverified) raw='[{"verificationResult":{}}]' ;;
+  missing-subject) raw=$(printf '%s\n' "$valid" | jq 'del(.[0].verificationResult.statement.subject)') ;;
+  empty-subject) raw=$(printf '%s\n' "$valid" | jq '.[0].verificationResult.statement.subject = []') ;;
+  missing-certificate) raw=$(printf '%s\n' "$valid" | jq 'del(.[0].verificationResult.signature.certificate)') ;;
+  empty-certificate) raw=$(printf '%s\n' "$valid" | jq '.[0].verificationResult.signature.certificate = {}') ;;
   human-only) echo 'Verification succeeded'; exit 0 ;;
   absent-failed) echo 'no attestations found' >&2; echo 'signature invalid' >&2; exit 1 ;;
   absent-payload) echo '{"message":"no attestations found"}'; exit 0 ;;
   absent-404) echo "Error: HTTP 404: Not Found (https://api.github.com/repos/example/acq/attestations/sha256:abc?per_page=30)" >&2; exit 1 ;;
   unrelated-404) echo 'HTTP 404: Not Found (https://api.github.com/user)' >&2; exit 1 ;;
 esac
+if [ -n "$filter" ]; then printf '%s\n' "$raw" | jq -r "$filter"; else printf '%s\n' "$raw"; fi
 SHIM
   chmod +x "$STUBDIR/gh"
   export STUBDIR
@@ -1055,7 +1078,7 @@ SHIM
   _plant_attestation_gh
   local result
   # Exit 0 alone, human wording, and absence text in a payload are not proof.
-  for result in failed transport auth unsupported-format sensitive-error silent-ok malformed empty-array unverified human-only absent-failed absent-payload unrelated-404; do
+  for result in failed transport auth sensitive-error silent-ok malformed empty-array unverified missing-subject empty-subject missing-certificate empty-certificate human-only absent-failed absent-payload unrelated-404; do
     GH_RESULT="$result" run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
     assert_failure 1
     assert_output --partial 'attestation verification failed'
@@ -1063,6 +1086,25 @@ SHIM
     [ ! -e "$(_install_dir)" ]
     [ ! -e "$HOME/.local/bin" ]
   done
+}
+
+@test "installer: missing gh attestation JSON capabilities fail closed with a fixed upgrade message" {
+  _plant_attestation_gh
+  local result
+  for result in old-version malformed-version unsupported-format unsupported-jq; do
+    GH_RESULT="$result" run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
+    assert_failure 1
+    assert_output --partial 'attestation check requires gh 2.100.0 or newer with --format json and --jq; upgrade gh to verify the download'
+    [ ! -e "$STUBDIR/gh.log" ]
+    [ ! -e "$(_install_dir)" ]
+  done
+}
+
+@test "installer: supported gh attestation baseline evaluates verified JSON" {
+  _plant_attestation_gh
+  GH_RESULT=baseline-version run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
+  assert_success
+  assert_output --partial 'verified attestation'
 }
 
 @test "installer: attestation is skipped for local assets and when opted out" {
