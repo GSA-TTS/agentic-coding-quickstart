@@ -994,12 +994,24 @@ case "$*" in
 esac
 printf '%s\n' "$*" >> "$STUBDIR/gh.log"
 case "$GH_RESULT" in
-  success) echo 'Verification succeeded'; exit 0 ;;
+  # gh itself parses/verifies the JSON and applies the requested built-in filter.
+  success) echo 'acq-attestation-verified'; exit 0 ;;
   absent-ok) echo 'Warning: no attestations found' >&2; exit 0 ;;
   silent-ok) exit 0 ;;
   absent) echo 'no attestations found' >&2; exit 1 ;;
   failed) echo 'Verification FAILED: signature invalid' >&2; exit 1 ;;
   transport) echo 'connection refused' >&2; exit 1 ;;
+  auth) echo 'HTTP 401: Bad credentials' >&2; exit 1 ;;
+  unsupported-format) echo 'unknown flag: --format' >&2; exit 1 ;;
+  sensitive-error) printf 'private-remote-diagnostic\033[31m\n' >&2; exit 1 ;;
+  malformed) echo '{broken'; exit 0 ;;
+  empty-array) echo '[]'; exit 0 ;;
+  unverified) echo '[{"verificationResult":{}}]'; exit 0 ;;
+  human-only) echo 'Verification succeeded'; exit 0 ;;
+  absent-failed) echo 'no attestations found' >&2; echo 'signature invalid' >&2; exit 1 ;;
+  absent-payload) echo '{"message":"no attestations found"}'; exit 0 ;;
+  absent-404) echo "Error: HTTP 404: Not Found (https://api.github.com/repos/example/acq/attestations/sha256:abc?per_page=30)" >&2; exit 1 ;;
+  unrelated-404) echo 'HTTP 404: Not Found (https://api.github.com/user)' >&2; exit 1 ;;
 esac
 SHIM
   chmod +x "$STUBDIR/gh"
@@ -1012,14 +1024,16 @@ SHIM
   GH_RESULT=success run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
   assert_success
   assert_output --partial 'verified attestation'
-  grep -Eq '^attestation verify .*acq-.*tar.gz --repo example/acq$' "$STUBDIR/gh.log"
+  grep -Eq '^attestation verify .*acq-.*tar.gz --repo example/acq --format json --jq ' "$STUBDIR/gh.log"
+  grep -Fq 'verificationResult.signature.certificate' "$STUBDIR/gh.log"
+  grep -Fq 'verificationResult.statement.subject' "$STUBDIR/gh.log"
 }
 
 @test "installer: absent GitHub archive attestation is informational" {
   _plant_attestation_gh
   local result
   # absent-ok: some gh releases warn about missing attestations yet exit 0.
-  for result in absent absent-ok; do
+  for result in absent absent-ok absent-404; do
     rm -rf "$(_install_dir)"; rm -f "$HOME/.local/bin/acq-python"
     GH_RESULT="$result" run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
     assert_success
@@ -1040,11 +1054,12 @@ SHIM
 @test "installer: failed attestation and unknown verifier errors fail closed" {
   _plant_attestation_gh
   local result
-  # silent-ok: exit 0 without gh's success line is not proof of verification.
-  for result in failed transport silent-ok; do
+  # Exit 0 alone, human wording, and absence text in a payload are not proof.
+  for result in failed transport auth unsupported-format sensitive-error silent-ok malformed empty-array unverified human-only absent-failed absent-payload unrelated-404; do
     GH_RESULT="$result" run sh "$REPO_ROOT/install.sh" --source https://github.com/example/acq/releases/download/v1 --yes
     assert_failure 1
     assert_output --partial 'attestation verification failed'
+    refute_output --partial 'private-remote-diagnostic'
     [ ! -e "$(_install_dir)" ]
     [ ! -e "$HOME/.local/bin" ]
   done

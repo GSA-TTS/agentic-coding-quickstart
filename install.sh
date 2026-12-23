@@ -1914,15 +1914,28 @@ verify_attestation() {
     return 0
   fi
   att_rc=0
-  gh attestation verify "$1" --repo "$repo" > "$tmpdir/attestation.log" 2>&1 || att_rc=$?
-  # Absence is checked first: some gh releases print "no attestations found" yet
-  # exit 0. Success then needs gh's own success line, not just exit status 0.
-  if LC_ALL=C grep -Eiq 'no attestations found|no attestations associated|HTTP 404: Not Found' "$tmpdir/attestation.log"; then
-    info "  attestation absent for $ARCHIVE; continuing"
-  elif [ "$att_rc" -eq 0 ] && LC_ALL=C grep -q 'Verification succeeded' "$tmpdir/attestation.log"; then
+  # gh's built-in jq parses JSON without requiring a host jq or Python. Only
+  # verified, nonempty results may emit the exact token; human output is unstable.
+  gh attestation verify "$1" --repo "$repo" --format json --jq '
+    if type == "array" and length > 0 and all(.[];
+      (.attestation | type == "object" and length > 0) and
+      (.verificationResult.signature.certificate | type == "object" and length > 0) and
+      (.verificationResult.statement | type == "object") and
+      (.verificationResult.statement.subject | type == "array" and length > 0))
+    then "acq-attestation-verified" else error("invalid verification result") end
+  ' > "$tmpdir/attestation.result" 2> "$tmpdir/attestation.log" || att_rc=$?
+  # Some gh versions report absence with exit 0. Require empty stdout and only
+  # known absence diagnostics, never payload text or a mixed verifier failure.
+  att_repo=$(printf '%s\n' "$repo" | sed 's/\./\\./g')
+  att_absence="^((Warning: |Error: |error: )?(no attestations found|no attestations associated)( with .*| for .*)?|Error: HTTP 404: Not Found \(https://api\.github\.com/repos/$att_repo/attestations/sha256:[a-fA-F0-9]+[^)]*\))$"
+  if [ "$att_rc" -eq 0 ] && [ "$(cat "$tmpdir/attestation.result")" = acq-attestation-verified ]; then
     ok "  verified attestation for $ARCHIVE"
+  elif [ ! -s "$tmpdir/attestation.result" ] &&
+      LC_ALL=C grep -Eiq "$att_absence" "$tmpdir/attestation.log" &&
+      ! LC_ALL=C grep -Eiv "$att_absence|^$" "$tmpdir/attestation.log" >/dev/null; then
+    info "  attestation absent for $ARCHIVE; continuing"
   else
-    cat "$tmpdir/attestation.log" >&2
+    # Raw remote diagnostics may contain sensitive URLs or terminal controls.
     die "attestation verification failed for $ARCHIVE"
   fi
 }
