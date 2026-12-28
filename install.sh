@@ -1907,23 +1907,43 @@ verify_attestation() {
     info "  attestation unavailable: gh missing; continuing"
     return 0
   fi
-  # gh gained `attestation` in 2.49; an older gh (e.g. a distribution package)
-  # cannot verify, which is the same as having no verifier.
-  if ! gh attestation verify --help >/dev/null 2>&1; then
+  # A gh without the attestation command is the same as having no verifier.
+  if ! gh attestation verify --help > "$tmpdir/attestation.help" 2>&1; then
     info "  attestation unavailable: this gh has no 'attestation' command; continuing"
     return 0
   fi
+  # Supported user baseline: gh >= 2.100.0, plus the required JSON capabilities.
+  if ! gh --version 2>/dev/null | awk '
+      NR == 1 && $1 == "gh" && $2 == "version" && $3 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ {
+        split($3, v, "."); supported = (v[1] > 2 || (v[1] == 2 && v[2] >= 100))
+      } END { exit !supported }' ||
+      ! grep -Eq -- '(^|[[:space:]])--format[[:space:]]' "$tmpdir/attestation.help" ||
+      ! grep -Eq -- '(^|[[:space:]])--jq[[:space:]]' "$tmpdir/attestation.help"; then
+    die "attestation check requires gh 2.100.0 or newer with --format json and --jq; upgrade gh to verify the download"
+  fi
   att_rc=0
-  gh attestation verify "$1" --repo "$repo" > "$tmpdir/attestation.log" 2>&1 || att_rc=$?
-  # Absence is checked first: some gh releases print "no attestations found" yet
-  # exit 0. Success then needs gh's own success line, not just exit status 0.
-  if LC_ALL=C grep -Eiq 'no attestations found|no attestations associated|HTTP 404: Not Found' "$tmpdir/attestation.log"; then
-    info "  attestation absent for $ARCHIVE; continuing"
-  elif [ "$att_rc" -eq 0 ] && LC_ALL=C grep -q 'Verification succeeded' "$tmpdir/attestation.log"; then
+  # gh's built-in jq validates JSON without host jq/Python or unstable human text.
+  gh attestation verify "$1" --repo "$repo" --format json --jq '
+    if type == "array" and length > 0 and all(.[];
+      (.attestation | type == "object" and length > 0) and
+      (.verificationResult.signature.certificate | type == "object" and length > 0) and
+      (.verificationResult.statement | type == "object") and
+      (.verificationResult.statement.subject | type == "array" and length > 0))
+    then "acq-attestation-verified" else error("invalid verification result") end
+  ' > "$tmpdir/attestation.result" 2> "$tmpdir/attestation.log" || att_rc=$?
+  # Some gh versions report absence with exit 0. Require empty stdout and only
+  # known absence diagnostics, never payload text or a mixed verifier failure.
+  att_repo=$(printf '%s\n' "$repo" | sed 's/\./\\./g')
+  att_absence="^((Warning: |Error: |error: )?(no attestations found|no attestations associated)( with .*| for .*)?|Error: HTTP 404: Not Found \(https://api\.github\.com/repos/$att_repo/attestations/sha256:[a-fA-F0-9]+[^)]*\))$"
+  if [ "$att_rc" -eq 0 ] && [ "$(cat "$tmpdir/attestation.result")" = acq-attestation-verified ]; then
     ok "  verified attestation for $ARCHIVE"
+  elif [ ! -s "$tmpdir/attestation.result" ] &&
+      LC_ALL=C grep -Eiq "$att_absence" "$tmpdir/attestation.log" &&
+      ! LC_ALL=C grep -Eiv "$att_absence|^$" "$tmpdir/attestation.log" >/dev/null; then
+    info "  attestation absent for $ARCHIVE; continuing"
   else
-    cat "$tmpdir/attestation.log" >&2
-    die "attestation verification failed for $ARCHIVE"
+    # Raw remote diagnostics may contain sensitive URLs or terminal controls.
+    die "attestation verification failed for $ARCHIVE; check gh authentication and network access, then run gh attestation verify on the archive with --repo"
   fi
 }
 

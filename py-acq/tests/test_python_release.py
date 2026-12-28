@@ -79,6 +79,11 @@ def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monke
     assert 'acq_channel="${ACQ_INSTALL_CHANNEL-python}"' in sh
     assert 'DEFAULT_VERSION="5.0.0-rc.1"' in sh
     assert 'embedded archive hash mismatch' in sh
+    verifier = before.decode().split('verify_attestation() {', 1)[1].split('\n}\n', 1)[0]
+    assert verifier in sh
+    assert '--format json --jq' in verifier
+    assert 'verificationResult.signature.certificate' in verifier
+    assert 'Verification succeeded' not in verifier
     assert 'Embedded archive hash mismatch' in ps
     assert ps.index('Embedded archive hash mismatch') > ps.index('$SumsName = "SHA256SUMS"')
     assert (ROOT / 'install.sh').read_bytes() == before
