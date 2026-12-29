@@ -393,6 +393,7 @@ def test_run_opencode_reattach_without_a_record_fails_closed(monkeypatch, tmp_pa
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(real), "--name", "orphan", "--json")
     assert rc == 1
     assert doc["error"]["code"] == "unsupported_capability"
+    assert "fresh plain OpenCode profile" in doc["error"]["message"]
     assert "data" not in doc
     assert launched == {}
     assert _jobs(tmp_path, "orphan") == []
@@ -603,6 +604,8 @@ def test_a_case_variant_workspace_spelling_is_refused_on_windows(monkeypatch, tm
     # NTFS is case-insensitive: an upper-case spelling of the directory holding
     # acq's state is that same directory, and must be refused like it.
     _env(monkeypatch, tmp_path)
+    if verb == "run":
+        qualified_session_fixture(monkeypatch)
     _forbid_launch(monkeypatch)
     rc, doc = _invoke(capsys, "--backend", "msb", verb, "opencode", str(tmp_path).upper(), "--name", "box", "--json")
     _assert_overlap_refused(rc, doc, "contains", "state directory")
@@ -841,22 +844,35 @@ def test_public_fresh_reattach_rechecks_inputs_and_result(monkeypatch, tmp_path,
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "fresh", "--json")
     assert rc == 1, doc
     assert "error" in doc and "data" not in doc
+    assert doc["error"]["code"] == ("security_exception" if change == "readonly" else "validation_failed")
     jobs = _jobs(tmp_path, "fresh")
     assert len(jobs) == len(jobs_before) + (1 if change == "result" else 0)
     assert not any(job["status"]["command"][3].startswith("acq-launch-") for job in jobs)
 
 
 def test_trusted_mount_alone_does_not_admit_legacy_opencode(monkeypatch, tmp_path, capsys):
+    from acq_py import fresh_launch
+
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
-    monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")
+    qualified_session_fixture(monkeypatch)
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "ok"}))
     _seed_record(_SEC_RECORD)
     _forbid_launch(monkeypatch)
     ws = tmp_path / "workspace"
     ws.mkdir()
+    checked = []
+    original = fresh_launch.existing_profile
+
+    def profile(name, record):
+        checked.append(name)
+        return original(name, record)
+
+    monkeypatch.setattr(fresh_launch, "existing_profile", profile)
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(ws), "--name", "sec", "--json")
     assert rc == 1
     assert "error" in doc and "data" not in doc
+    assert checked == ["sec"]
+    assert "foreground SDK transport" not in doc["error"]["message"]
     assert _jobs(tmp_path, "sec") == []
 
 
@@ -895,6 +911,7 @@ def test_fresh_reattach_refuses_input_defects_with_trusted_host_config(monkeypat
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "fresh", "--json")
     assert rc == 1, doc
     assert "error" in doc and "data" not in doc
+    assert doc["error"]["code"] == "validation_failed"
     assert _jobs(tmp_path, "fresh") == jobs_before
     assert not any(job["status"]["command"][3].startswith("acq-launch-") for job in jobs_before)
 

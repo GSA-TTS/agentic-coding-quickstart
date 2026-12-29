@@ -1821,7 +1821,7 @@ def _run_run(parsed, emit_json: bool, backend: str) -> int:
     # not just wait(): parent-only termination must not orphan an admitted job.
     try:
         if backend == "msb":
-            fresh_launch.require_session_backend()
+            fresh_launch.require_interactive_backend()
         with contextlib.ExitStack() as launches:
             return _run_run_owned(parsed, emit_json, backend, launches)
     except state.StateSchemaError as exc:

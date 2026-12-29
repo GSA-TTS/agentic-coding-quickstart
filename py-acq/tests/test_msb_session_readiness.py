@@ -1,4 +1,4 @@
-"""Public Python CLI refuses stopped MSB sessions before touching the guest."""
+"""SDK exec checks guest readiness; interactive shell refuses before those probes."""
 
 import json
 import os
@@ -90,6 +90,19 @@ def run_session(verb, json_mode):
     return subprocess.run(argv, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=10)
 
 
+def assert_shell_unqualified(proc, log, json_mode, *, offset=0):
+    assert proc.returncode == 1
+    assert "foreground SDK transport is unqualified" in proc.stdout + proc.stderr
+    if json_mode:
+        error = json.loads(proc.stdout)["error"]
+        assert error["code"] == "unsupported_capability"
+    else:
+        assert proc.stdout == ""
+    calls = [json.loads(line) for line in log.read_text().splitlines()[offset:]]
+    assert calls
+    assert all(call == ["--version"] or call[1:] == ["--help"] for call in calls)
+
+
 @pytest.mark.parametrize("verb", ["exec", "shell"])
 @pytest.mark.parametrize("json_mode", [False, True])
 @pytest.mark.parametrize("ro_required", [False, True])
@@ -98,6 +111,10 @@ def test_stopped_session_refuses_before_any_guest_probe(readiness_backend, verb,
     _, log = readiness_backend
     state.record_write("msb", "box", agent=agent, workspace="/work", ro_host_config=ro_required)
     proc = run_session(verb, json_mode)
+    if verb == "shell":
+        assert_shell_unqualified(proc, log, json_mode)
+        assert readiness_backend[0].read_text() == "stopped"
+        return
     assert proc.returncode == 1
     output = proc.stdout + proc.stderr
     assert "stopped" in output and "acq start box" in output
@@ -123,6 +140,10 @@ def test_missing_and_inspection_failure_are_distinct(readiness_backend, verb, js
     catalog, log = readiness_backend
     catalog.write_text(status)
     proc = run_session(verb, json_mode)
+    if verb == "shell":
+        assert_shell_unqualified(proc, log, json_mode)
+        assert catalog.read_text() == status
+        return
     assert proc.returncode == 1
     output = proc.stdout + proc.stderr
     assert "acq start" not in output and "stopped" not in output
@@ -135,9 +156,14 @@ def test_missing_and_inspection_failure_are_distinct(readiness_backend, verb, js
 
 
 @pytest.mark.parametrize("verb", ["exec", "shell"])
-def test_explicit_start_then_session_succeeds(readiness_backend, verb):
+def test_explicit_start_enables_exec_but_not_interactive_shell(readiness_backend, verb):
     catalog, log = readiness_backend
-    assert run_session(verb, True).returncode == 1
+    initial = run_session(verb, True)
+    if verb == "shell":
+        assert_shell_unqualified(initial, log, True)
+    else:
+        assert initial.returncode == 1
+        assert "stopped" in json.loads(initial.stdout)["error"]["message"]
     proc = subprocess.run(
         [sys.executable, "-m", "acq_py", "--backend", "msb", "--json", "start", "box"],
         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
@@ -146,18 +172,19 @@ def test_explicit_start_then_session_succeeds(readiness_backend, verb):
     assert catalog.read_text() == "running"
     before = len(log.read_text().splitlines())
     proc = run_session(verb, True)
+    if verb == "shell":
+        assert_shell_unqualified(proc, log, True, offset=before)
+        assert catalog.read_text() == "running"
+        return
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert json.loads(proc.stdout)["data"]["exit_code"] == 0
     calls = [json.loads(line) for line in log.read_text().splitlines()[before:]]
     assert any(call[0] == "inspect" for call in calls)
     execs = [call for call in calls if call[0] == "exec" and "--help" not in call]
-    if verb == "exec":
-        assert len(execs) == 2  # trust probes only; user command is SDK data
-        sdk = [json.loads(line) for line in Path(os.environ["FAKE_LOG"]).read_text().splitlines()]
-        assert len(sdk) == 1 and sdk[0]["transport"] == "sdk"
-        assert sdk[0]["argv"] == ["true"] and sdk[0]["tty"] is False
-    else:
-        assert len(execs) >= 3  # trust probes and interactive session
+    assert len(execs) == 2  # trust probes only; user command is SDK data
+    sdk = [json.loads(line) for line in Path(os.environ["FAKE_LOG"]).read_text().splitlines()]
+    assert len(sdk) == 1 and sdk[0]["transport"] == "sdk"
+    assert sdk[0]["argv"] == ["true"] and sdk[0]["tty"] is False
 
 
 @pytest.mark.parametrize("verb", ["exec", "shell"])
@@ -167,6 +194,10 @@ def test_inspection_timeout_is_bounded_and_does_not_touch_guest(readiness_backen
     catalog.write_text(status)
     monkeypatch.setenv("ACQ_LIST_TIMEOUT", "0.1")
     proc = run_session(verb, True)
+    if verb == "shell":
+        assert_shell_unqualified(proc, log, True)
+        assert catalog.read_text() == status
+        return
     assert proc.returncode == 1
     doc = json.loads(proc.stdout)
     assert doc["error"]["code"] == "timeout"
@@ -182,6 +213,10 @@ def test_running_guest_still_requires_confirmed_trust(readiness_backend, monkeyp
     catalog.write_text("running")
     monkeypatch.setenv("READINESS_WRITE_RESULT", write_result)
     proc = run_session(verb, True)
+    if verb == "shell":
+        assert_shell_unqualified(proc, log, True)
+        assert catalog.read_text() == "running"
+        return
     assert proc.returncode == 1
     assert json.loads(proc.stdout)["error"]["code"] == "security_exception"
     calls = [json.loads(line) for line in log.read_text().splitlines()]

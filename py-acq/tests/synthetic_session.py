@@ -5,11 +5,32 @@ from __future__ import annotations
 import os
 
 
-def install(*, explicit_cli_fixture=False):
+def allow_interactive_admission(monkeypatch):
+    """Explicit downstream-test opt-in, never an autouse or production bypass.
+
+    Retain the real session-version/protocol prerequisite on every invocation.
+    This models admission only; it does not qualify a foreground transport.
+    """
+    from acq_py import fresh_launch
+
+    monkeypatch.setattr(fresh_launch, "require_interactive_backend", _session_prerequisite)
+
+
+def _session_prerequisite():
+    from acq_py import fresh_launch
+
+    fresh_launch.require_session_backend()
+
+
+def install(*, explicit_cli_fixture=False, explicit_interactive_admission=False):
     """Select the historical transport only for the explicit bundled MSB fake."""
     from acq_py import fresh_launch, msb_preparation, sdk_guest_preparation
 
     original = fresh_launch._acknowledge_foreground
+    if explicit_interactive_admission:
+        if not explicit_cli_fixture:
+            raise ValueError("synthetic admission requires an explicit CLI fixture")
+        fresh_launch.require_interactive_backend = _session_prerequisite
     preparation = fresh_launch.sdk_guest_preparation.run_preparation
     child = sdk_guest_preparation._child
     config = sdk_guest_preparation.runtime_config

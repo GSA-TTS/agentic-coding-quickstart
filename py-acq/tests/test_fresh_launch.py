@@ -161,6 +161,9 @@ def test_changed_renderer_shape_refuses(selection):
 @pytest.fixture
 def operational(tmp_path, monkeypatch, selection):
     """Real mounted receipts/coordinator/parser; only backend/store boundaries fake."""
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Historical foreground ownership regressions are synthetic-only. Production
     # dispatch refuses this unevidenced CLI path; see the separate refusal test.
     monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
@@ -201,11 +204,16 @@ def operational(tmp_path, monkeypatch, selection):
     monkeypatch.delenv("MSB_HOME", raising=False)
     monkeypatch.setattr(msb, "msb_command", lambda: ["/trusted/msb"])
     monkeypatch.setattr(fresh_launch, "_public_ca", lambda path: b"public-certificate-fixture")
-    monkeypatch.setattr(msb_preparation, "_capabilities", lambda *args: None)
     monkeypatch.setattr(msb, "list_names", lambda: ["box"])
     monkeypatch.setattr(msb, "running_names", lambda: ["box"])
 
     def control(command, args, deadline):
+        if args == ["--version"]:
+            return b"msb 0.8.4"
+        if args[1:] == ["--help"]:
+            from acq_py import _stub_msb
+
+            return _stub_msb._FRESH_HELP[args[0]].encode()
         if args[0] == "inspect":
             events.append("inspect")
             return json.dumps(doc).encode()
@@ -584,6 +592,10 @@ def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operationa
         monkeypatch.setattr(fresh_launch, "_write_attempt", interrupted_sync)
 
     def control(command, args, deadline):
+        # Capability probes are not job operations. Keep the real session gate
+        # consuming the operational fixture's version/help responses.
+        if args == ["--version"] or args[1:] == ["--help"]:
+            return original(command, args, deadline)
         if ending == "hup-recheck" and args[:2] == ["inspect", "box"] and "ack" in events and "parent-hup" not in events:
             masked_hup()
         if args[0] in ("signal", "kill"):
@@ -627,15 +639,19 @@ def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operationa
         assert not list(operational.host.glob("preparation-ca-*"))
         return
     if ending == "preparation-failed":
+        attempted = []
+
         def refused(command, name, identity, *args):
+            attempted.append(name)
             return parse_result(identity, returncode=1, stdout=(
                 b'{"schemaVersion":"acq-runtime-model-outcome/v1","outcome":"failure",'
                 b'"stage":"membership","reason":"authentication","failureClass":"hard"}'))
         monkeypatch.setattr(msb_preparation, "_run_job", refused)
         assert invoke() != 0
+        assert attempted == ["box"]
         assert "foreground" not in events and "wait" not in events
         assert not list(operational.host.glob("preparation-ca-*"))
-        assert "error" in json.loads(capsys.readouterr().out)
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == "validation_failed"
         return
     if ending == "ack-refused":
         assert invoke() != 0
@@ -784,13 +800,16 @@ def test_session_ca_removed_on_acknowledgment_refusal_before_spawn(operational, 
 @pytest.mark.parametrize("condition", ["failed-preparation", "quarantine", "agent-args"])
 def test_other_agent_token_cannot_reattach_recorded_opencode(monkeypatch, tmp_path, capsys, condition):
     from acq_py import lock
+    from fresh_fixture import qualified_session_fixture
+
+    monkeypatch.setenv("ACQ_MSB_BIN", "__stub__")
+    qualified_session_fixture(monkeypatch)
 
     @contextmanager
     def sandbox(*args):
         yield
 
     monkeypatch.setattr(lock, "sandbox_lock", sandbox)
-    monkeypatch.setattr(fresh_launch, "require_session_backend", lambda: None)
     monkeypatch.setattr(msb, "exists", lambda name: True)
     monkeypatch.setattr(lifecycle.state, "record_read", lambda *args: {"agent": "opencode"})
     monkeypatch.setattr(lifecycle, "_scope_advice", lambda *args: pytest.fail("mismatch reached effects"))
@@ -806,7 +825,9 @@ def test_other_agent_token_cannot_reattach_recorded_opencode(monkeypatch, tmp_pa
                              publish=[], clone=False, agent_args=["serve"] if condition == "agent-args" else [])
     monkeypatch.setattr(lifecycle, "_create_opts", lambda *args: (lifecycle._NO_OPTS, None))
     assert lifecycle._run_run(parsed, True, "msb") != 0
-    assert "error" in json.loads(capsys.readouterr().out)
+    error = json.loads(capsys.readouterr().out)["error"]
+    assert error["code"] == ("validation_failed" if condition == "quarantine" else "unsupported_capability")
+    assert ("quarantined" if condition == "quarantine" else "fresh plain OpenCode profile") in error["message"]
 
 
 def test_real_kit_update_caller_refuses_before_kit_application(selection, monkeypatch, capsys):
@@ -834,6 +855,7 @@ def test_single_kit_apply_cannot_restore_snapshot_renderer(selection, monkeypatc
 @pytest.mark.parametrize("paginated", [False, True])
 def test_foreground_full_or_incomplete_inventory_refuses_before_spawn(monkeypatch, paginated):
     monkeypatch.setattr(msb, "msb_command", lambda: ["/trusted/msb"])
+    monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
 
     def control(command, args, deadline):
         assert args == ["jobs", "--all", "--limit", "100", "--format", "json", "box"]
@@ -842,7 +864,8 @@ def test_foreground_full_or_incomplete_inventory_refuses_before_spawn(monkeypatc
 
     monkeypatch.setattr(msb_preparation, "_control", control)
     monkeypatch.setattr(fresh_launch.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("inventory refusal launched"))
-    with pytest.raises((msb.MsbError, msb_preparation.ManagedJobError)):
+    with pytest.raises((msb.MsbError, msb_preparation.ManagedJobError),
+                       match="paginated job inventory|inventory has no room"):
         with fresh_launch.own_launch("box") as owner:
             fresh_launch._acknowledge_foreground("box", None, [], lambda: None, json_mode=False, ownership=owner)
 
@@ -850,12 +873,15 @@ def test_foreground_full_or_incomplete_inventory_refuses_before_spawn(monkeypatc
 @pytest.mark.parametrize("target", ["opencode", "box"])
 def test_run_early_record_schema_refusal_uses_structured_boundary(monkeypatch, tmp_path, capsys, target):
     from acq_py import state
+    from fresh_fixture import qualified_session_fixture
+
+    monkeypatch.setenv("ACQ_MSB_BIN", "__stub__")
+    qualified_session_fixture(monkeypatch)
 
     def unreadable(*args):
         raise state.StateSchemaError("synthetic unsupported record schema")
 
     monkeypatch.setattr(msb, "exists", lambda name: True)
-    monkeypatch.setattr(fresh_launch, "require_session_backend", lambda: None)
     monkeypatch.setattr(lifecycle.state, "record_read", unreadable)
     monkeypatch.setattr(lifecycle, "_create_opts", lambda *args: (lifecycle._NO_OPTS, None))
     monkeypatch.setattr(lifecycle, "_scope_advice", lambda *args: pytest.fail("schema refusal reached effects"))

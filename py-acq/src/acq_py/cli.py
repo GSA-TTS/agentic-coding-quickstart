@@ -253,7 +253,11 @@ def build_parser() -> _Parser:
         epilog=(
             "Any subcommand acq does not own is forwarded verbatim to the active "
             "backend binary with a notice on stderr; the backend's output and exit "
-            "status pass through unchanged (--json is inert for such passthrough)."
+            "status pass through unchanged (--json is inert for such passthrough). "
+            "MSB interactive run/attach/shell remain unsupported: foreground SDK transport is unqualified. "
+            "Use detached acq create or bounded noninteractive acq exec on MSB 0.8.4 with the "
+            "authenticated SDK payload; exec has no interactive stdin or TTY. SBX behavior is unchanged. "
+            "See docs/howto/python-interactive-limits.md."
         ),
     )
     parser.add_argument("--version", action="store_true", help="show version and exit")
@@ -304,7 +308,9 @@ def build_parser() -> _Parser:
     )
     create_parser.add_argument("--yes", "-y", action="store_true", help="consent to recreation")
 
-    run_parser = sub.add_parser("run", help="create+attach a sandbox, or re-attach an existing one")
+    run_parser = sub.add_parser("run", help="create+attach or re-attach (SBX); interactive MSB unavailable",
+        description="SBX creates and attaches, or re-attaches. MSB interactive transport is unqualified; "
+        "use detached acq create or bounded noninteractive acq exec instead.")
     run_parser.add_argument("target", help="AGENT (create+attach) or an existing sandbox name (re-attach)")
     run_parser.add_argument("path", nargs="?", help="workspace directory to mount (AGENT form)")
     run_parser.add_argument("extra_paths", nargs="*", help="additional PATH[:ro] mounts")
@@ -332,16 +338,22 @@ def build_parser() -> _Parser:
     rm_parser = sub.add_parser("rm", help="remove a sandbox")
     rm_parser.add_argument("name", help="sandbox name")
 
-    exec_parser = sub.add_parser("exec", help="run a command inside a sandbox")
+    exec_parser = sub.add_parser("exec", help="run a command (MSB: bounded noninteractive SDK exec; SBX unchanged)",
+        description="MSB exec requires 0.8.4 and the authenticated SDK payload: bounded noninteractive "
+        "execution with closed stdin and no TTY, not an interactive shell. SBX behavior is unchanged.")
     exec_parser.add_argument("name", help="sandbox name")
     exec_parser.add_argument(
         "cmd", nargs=argparse.REMAINDER, help="command to run (opaque after `--`)"
     )
 
-    attach_parser = sub.add_parser("attach", help="attach to an existing sandbox (interactive)")
+    attach_parser = sub.add_parser("attach", help="attach interactively (SBX); interactive MSB unavailable",
+        description="SBX attaches interactively. MSB interactive transport is unqualified; "
+        "use detached acq create or bounded noninteractive acq exec instead.")
     attach_parser.add_argument("name", help="sandbox name")
 
-    shell_parser = sub.add_parser("shell", help="open an interactive shell in a sandbox")
+    shell_parser = sub.add_parser("shell", help="open an interactive shell (SBX); interactive MSB unavailable",
+        description="SBX opens an interactive shell. MSB interactive transport is unqualified; "
+        "bounded noninteractive acq exec has closed stdin and no TTY, and does not enable an interactive shell.")
     shell_parser.add_argument("name", help="sandbox name")
 
     cp_parser = sub.add_parser("cp", help="copy files in or out of a sandbox (NAME:path syntax)")

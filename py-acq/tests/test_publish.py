@@ -301,7 +301,10 @@ def test_a_kit_with_volumes_and_ports_is_created(monkeypatch, tmp_path, capsys):
 
 @PROVIDER
 def test_publish_on_a_reattach_says_it_is_ignored(monkeypatch, tmp_path, capsys):
+    from fresh_fixture import qualified_session_fixture
+
     ws = _msb_env(monkeypatch, tmp_path)
+    qualified_session_fixture(monkeypatch)
     assert _invoke(capsys, "--backend", "msb", "create", "shell", str(ws), "--name", "re", "--json")[0] == 0
     monkeypatch.setattr(lifecycle, "_launch_after_envelope", lambda *a, **k: 0)
     rc, _, err = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "re",
