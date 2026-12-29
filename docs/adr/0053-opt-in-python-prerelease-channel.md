@@ -4,7 +4,7 @@ description: "Approved Python preview decisions, with Bash remaining the default
 status: approved
 tier: 2
 date: 2026-11-25
-last_updated: "2026-12-14"
+last_updated: "2026-12-29"
 decision_makers: ["Peter (repository admin)", "Bret Mogilefsky", "William Zujkowski"]
 category: deployment
 nist_controls: ["CM-3", "CM-5", "SA-11", "SI-7", "SR-3", "AC-6"]
@@ -121,6 +121,67 @@ same-user edits; they prevent recursive preservation or deletion of that content
 These are approved human decisions, not completed implementation or release
 authorization. Packaging, access verification and evidence collection remain
 prerequisites; publication requires separate explicit authorization.
+
+## Amendment (2026-12-29): Explicit verified preview version switching
+
+**Approved scope:** separately verified version directories and activation of
+only an owned preview command, after real launcher validation. This amends the
+flat-tree update behavior above; it does not relax same-version collision checks.
+Native acceptance remains a separate gate; see the
+[upgrade and rollback guide](../howto/python-preview-upgrades.md).
+
+Explicit differing-version transitions use
+`<preview-root>.versions/<exact-version>`. Fresh flat installations and
+same-version flat reinstalls retain their existing safeguards. Once the versioned
+layout exists, subsequent version selections use it. An existing flat
+preview root stays in place, as do earlier version directories and modified or
+unknown files. Reinvoking the installer with its existing explicit version,
+source and checksum options selects the requested release, including an older
+release for rollback. There is no catalog, automatic updater or garbage
+collection. A local receipt records identity but cannot authorize overwriting,
+deleting or executing retained content: activation requires fresh verification
+against the selected pinned assets. An occupied same-version destination with
+nonidentical archive files is refused, not repaired or silently bypassed.
+
+Before activation, validate the candidate through its real preview launcher and
+bundled runtime, checking version and source identity against verified release
+metadata. A caller-supplied substitute runtime or direct Python invocation is
+not that check. Validation discards caller runtime overrides; the installer may
+pin the real launcher to the checked bundled executable using `ACQ_RUNTIME`
+solely to prevent fallback to a host interpreter. A retained interpreter without
+execute permission is refused, not repaired or accepted through PATH fallback.
+Publish the verified directory without replacing another tree, then switch only
+the proven owned command. Until the activation commit point, the old command
+must remain usable; a failed or interrupted preparation may leave a retained
+candidate directory but must not unlink the old command.
+
+On POSIX, the activation point is an atomic replacement of the exact-owned
+public symlink. On Windows, two independent shim replacements are not a
+transaction. First convert only the exact legacy CMD shim into a stable delegate
+to the existing PS1 shim, preserving its old route. Then atomically replace the
+owned PS1 shim as the single activation point. Subsequent switches leave the CMD
+delegate unchanged. Standalone native invocation preserves arguments, including
+empty strings and quoted/backslash arguments, and exit codes under Windows
+PowerShell 5.1. In-process invocation delegates to the release launcher itself,
+preserving its PowerShell pipeline and interactive-console behavior without a
+custom stdout buffer. It retains that launcher's existing PS5.1 native-argument
+limitations; it does not promise the stronger standalone argv contract. Modified
+or foreign shims must not be adopted. Interrupted conversion must still launch
+the prior version.
+
+Rollback uses the same explicit verification and activation path, never an
+unverified backup receipt. Preview removal still removes only proven public
+commands and preserves every version tree. Executable rollback does **not**
+reverse shared-state or configuration migration. Bash defaults, PATH, shell
+profiles, backend infrastructure and release publication authority are unchanged.
+
+This layout is preferable to weakening flat-root collision checks, moving or
+recursively copying user trees, or introducing a selector database. The cost is
+retained disk usage and explicit operator reconciliation of occupied or modified
+destinations. Offline regression evidence belongs in
+`py-acq/tests/test_preview_upgrade.py` and
+`py-acq/tests/test_preview_windows.py`; these fixtures do not replace native
+real-package acceptance required by ADR-0081.
 
 ## Alternatives and Tradeoffs
 

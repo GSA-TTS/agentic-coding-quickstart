@@ -858,6 +858,8 @@ Options:
   -Help                Show this help.
 
 This installer never elevates, enables Windows features, or reboots.
+Different versions use <preview-root>.versions/<version>; prior trees are retained.
+Rollback requires the recorded prior pin and verified assets, not an unverified receipt.
 "@
 }
 
@@ -1197,6 +1199,9 @@ function Install-AcqZip {
     Write-Host "  install dir: $InstallDir"
 
     if ($DryRun) {
+        if ($previewVersionSwitch) {
+            Write-Host "  [dry-run] verify and retain $InstallDir.versions\$Version; validate real launchers before owned-command activation"
+        }
         if ($resolved.IsUrl) {
             Write-Host "  [dry-run] download $($resolved.Url)/$SumsName, $($resolved.Url)/$ProvenanceName and $($resolved.Url)/$PackageName"
         }
@@ -1297,6 +1302,12 @@ function Install-AcqZip {
         }
         if (-not (Test-Path -LiteralPath (Join-Path $sourceDir "wheelhouse") -PathType Container)) {
             throw "release archive is missing the dependency wheelhouse (wheelhouse/)"
+        }
+
+        if ($previewVersionSwitch) {
+            Install-PreviewVersion -SourceDirectory $sourceDir -ProvenancePath $provenancePath `
+                -ArchiveHash $actual -SumsPath $sumsPath -SourceIdentity $resolved.Url
+            return
         }
 
         # Only the preview bin goes on PATH. The ordinary dispatcher is private,
@@ -1564,6 +1575,229 @@ function Get-PreviewPs1Text {
     return '& (Join-Path $PSScriptRoot "..\acq-python.ps1") @args; exit $LASTEXITCODE'
 }
 
+function Get-PreviewDelegateCmdText {
+    # Preserve the historical CMD parsing and exit-code behavior; change only
+    # the script it starts. The PS1 is now the single activation commit point.
+    return (Get-PreviewCmdText).Replace('%~dp0..\acq.ps1', '%~dp0acq-python.ps1')
+}
+
+function Get-PreviewVersionPs1Text {
+    param([string]$SelectedVersion)
+    if ($SelectedVersion -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+\z') { throw 'invalid preview version' }
+    # Standalone cross-root calls need an exact native command line so the
+    # release's acq.ps1 recognizes native argv. In-process calls retain that
+    # launcher's own PowerShell pipeline and interactive-console behavior.
+    return "# acq-preview-version=$SelectedVersion`r`n" + @'
+$ErrorActionPreference = 'Stop'
+function Quote-PreviewArgument([AllowEmptyString()][string]$Value) {
+    $b = New-Object Text.StringBuilder
+    [void]$b.Append('"'); $slashes = 0
+    foreach ($ch in $Value.ToCharArray()) {
+        if ($ch -eq [char]92) { $slashes++; continue }
+        if ($ch -eq [char]34) { [void]$b.Append([char]92, 2 * $slashes + 1) }
+        elseif ($slashes) { [void]$b.Append([char]92, $slashes) }
+        [void]$b.Append($ch); $slashes = 0
+    }
+    [void]$b.Append([char]92, 2 * $slashes); [void]$b.Append('"')
+    return $b.ToString()
+}
+$forward = @($args)
+$native = [Environment]::GetCommandLineArgs()
+$standalone = $false
+if ($native.Count -ge 5 -and $native[1] -ceq '-NoLogo' -and $native[2] -ceq '-NoProfile' -and
+    $native[3] -ceq '-File' -and [IO.Path]::GetFullPath($native[4]) -ieq $PSCommandPath) {
+    $standalone = $true
+    $forward = @(); for ($i = 5; $i -lt $native.Count; $i++) { $forward += [string]$native[$i] }
+}
+$version = (Get-Content -LiteralPath $PSCommandPath -TotalCount 1).Substring(22)
+if ($version -cnotmatch '\A[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+\z') { throw 'invalid preview target' }
+$root = (Split-Path -Parent $PSScriptRoot) + '.versions'
+$launcher = Join-Path (Join-Path $root $version) 'acq-python.ps1'
+if (-not $standalone) {
+    # Do not buffer stdout: a console prompt need not end with a newline. The
+    # release launcher owns in-process semantics, including PS5.1 native-argument
+    # limitations; the exact native argv route below applies only to -File.
+    & $launcher @args
+    exit $LASTEXITCODE
+}
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$start.UseShellExecute = $false
+$start.WorkingDirectory = (Get-Location -PSProvider FileSystem).ProviderPath
+$line = '-NoLogo -NoProfile -File ' + (Quote-PreviewArgument $launcher)
+foreach ($value in $forward) { $line += ' ' + (Quote-PreviewArgument $value) }
+$start.Arguments = $line
+$child = [Diagnostics.Process]::Start($start)
+try {
+    $child.WaitForExit(); $code = $child.ExitCode
+} finally { $child.Dispose() }
+exit $code
+'@
+}
+
+function Get-PreviewOwnedShimText {
+    param([string]$Path, [string]$Name)
+    $legacy = if ($Name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
+    if (Test-PreviewShim $Path $legacy) { return $legacy }
+    if ($Name -ceq 'acq-python.cmd') {
+        $delegate = Get-PreviewDelegateCmdText
+        if (Test-PreviewShim $Path $delegate) { return $delegate }
+        return $null
+    }
+    $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
+    if (-not $item -or $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $null }
+    $text = [IO.File]::ReadAllText($Path)
+    if ($text -cmatch '\A# acq-preview-version=([0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+)\r\n') {
+        $expected = Get-PreviewVersionPs1Text $Matches[1]
+        if (Test-PreviewShim $Path $expected) { return $expected }
+    }
+    return $null
+}
+
+function Set-PreviewOwnedShim {
+    param([string]$Path, [AllowNull()][object]$Expected, [string]$Replacement)
+    Test-PreviewPath $Path
+    $temporary = Join-Path (Split-Path -Parent $Path) ('.acq-preview-command-' + [guid]::NewGuid().ToString('N'))
+    try {
+        $bytes = [Text.Encoding]::ASCII.GetBytes($Replacement)
+        $stream = [IO.File]::Open($temporary, 'CreateNew', 'Write', 'None')
+        try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush() } finally { $stream.Dispose() }
+        if ($null -eq $Expected) {
+            [IO.File]::Move($temporary, $Path) # No overwrite if previously absent.
+        }
+        else {
+            if (-not (Test-PreviewShim $Path $Expected)) { throw 'preview command changed before activation' }
+            if ($Expected -ceq $Replacement) { return }
+            # File.Replace is a same-volume atomic file replacement, not a
+            # delete/write pair. A sharing violation leaves the old file usable.
+            [IO.File]::Replace($temporary, $Path, [NullString]::Value)
+        }
+    }
+    finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
+}
+
+function Test-PreviewCandidateLauncher {
+    param([string]$Directory, [string]$ProvenancePath)
+    $expected = (Get-Content -LiteralPath $ProvenancePath -Raw | ConvertFrom-Json).acq
+    if ($expected.acq_version -cne $Version -or $expected.source_revision -cnotmatch '\A[0-9a-f]{40}\z') {
+        throw 'invalid candidate provenance identity'
+    }
+    $saved = @{}
+    foreach ($name in @('ACQ_RUNTIME', 'ACQ_VERSION', 'ACQ_SOURCE_REVISION', 'PYTHONHOME', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE')) {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $null, 'Process')
+    }
+    try {
+        $env:PYTHONDONTWRITEBYTECODE = '1'
+        foreach ($name in @('acq-python.ps1', 'acq-python.cmd')) {
+            $launcher = Join-Path $Directory $name
+            $start = New-Object Diagnostics.ProcessStartInfo
+            $start.UseShellExecute = $false; $start.RedirectStandardOutput = $true
+            $start.WorkingDirectory = $Directory
+            if ($name.EndsWith('.ps1')) {
+                $start.FileName = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                $start.Arguments = '-NoLogo -NoProfile -File "' + $launcher + '" version --json'
+            }
+            else {
+                $start.FileName = Join-Path $env:SystemRoot 'System32\cmd.exe'
+                $start.Arguments = '/d /s /c ""' + $launcher + '" version --json"'
+            }
+            $child = [Diagnostics.Process]::Start($start)
+            $output = $child.StandardOutput.ReadToEndAsync()
+            if (-not $child.WaitForExit(30000)) { $child.Kill(); throw 'candidate launcher timed out' }
+            try {
+                if ($child.ExitCode -ne 0) { throw 'candidate launcher failed' }
+                $report = $output.GetAwaiter().GetResult() | ConvertFrom-Json
+                if ($report.command -cne 'version' -or $report.data.impl -cne 'python' -or
+                    $report.data.acq_version -cne $Version -or $report.data.source_revision -cne $expected.source_revision) {
+                    throw 'candidate launcher identity mismatch'
+                }
+            } finally { $child.Dispose() }
+        }
+    }
+    finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+    }
+}
+
+function Test-PreviewVersionFiles {
+    param([string]$SourceDirectory, [string]$Destination)
+    Test-PreviewPath $Destination
+    $presentRoot = Get-Item -LiteralPath $Destination -Force -ErrorAction SilentlyContinue
+    if ($presentRoot -and -not $presentRoot.PSIsContainer) { throw 'version destination is not a directory' }
+    foreach ($item in @(Get-ChildItem -LiteralPath $SourceDirectory -Force -Recurse)) {
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'preview archive contains links' }
+        $rel = $item.FullName.Substring($SourceDirectory.Length + 1)
+        if ($rel -like '.acq-python-preview-*') { throw 'archive contains reserved preview receipt' }
+        $path = Join-Path $Destination $rel
+        Test-PreviewPath $path
+        $present = Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue
+        if ($presentRoot -and -not $present) { throw "retained version is missing verified file: $rel" }
+        if ($present -and ($present.PSIsContainer -ne $item.PSIsContainer -or
+            (-not $item.PSIsContainer -and (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne
+                (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash))) {
+            throw "non-identical existing preview file: $rel"
+        }
+    }
+    if ($presentRoot) {
+        foreach ($tree in @('py-acq', 'wheelhouse')) {
+            foreach ($item in @(Get-ChildItem -LiteralPath (Join-Path $Destination $tree) -Force -Recurse)) {
+                if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'retained version contains links' }
+                $rel = $item.FullName.Substring($Destination.Length + 1)
+                if (-not $item.PSIsContainer -and -not (Test-Path -LiteralPath (Join-Path $SourceDirectory $rel) -PathType Leaf)) {
+                    throw "unverified retained executable file: $rel"
+                }
+            }
+        }
+    }
+}
+
+function Install-PreviewVersion {
+    param([string]$SourceDirectory, [string]$ProvenancePath, [string]$ArchiveHash,
+          [string]$SumsPath, [string]$SourceIdentity)
+    $versions = "$InstallDir.versions"
+    $destination = Join-Path $versions $Version
+    if (Get-Item -LiteralPath (Join-Path $SourceDirectory 'bin') -Force -ErrorAction SilentlyContinue) {
+        throw 'preview archive must not supply bin; only preview shims may be exposed'
+    }
+    Copy-Item -LiteralPath $ProvenancePath -Destination (Join-Path $SourceDirectory 'provenance.json')
+    Test-PreviewVersionFiles $SourceDirectory $destination
+    # Freeze bytecode before the real launcher's isolated runtime probe too.
+    [IO.File]::WriteAllText((Join-Path $SourceDirectory '.acq-python-preview-receipt.json'), '{"channel":"python"}')
+    Test-PreviewCandidateLauncher $SourceDirectory $ProvenancePath
+    if (-not (Test-Path -LiteralPath $destination)) {
+        Test-PreviewPath $versions
+        New-Item -ItemType Directory -Path $versions -Force | Out-Null
+        $stage = Join-Path $versions ('.acq-python-preview-stage-' + [guid]::NewGuid().ToString('N'))
+        New-Item -ItemType Directory -Path $stage | Out-Null
+        try {
+            foreach ($item in @(Get-ChildItem -LiteralPath $SourceDirectory -Force)) {
+                Copy-Item -LiteralPath $item.FullName -Destination $stage -Recurse -ErrorAction Stop
+            }
+            $receipt = @{ channel='python'; version=$Version; root=$destination; source=$SourceIdentity;
+                archive=$PackageName; sha256=$ArchiveHash;
+                checksums_sha256=(Get-FileHash -LiteralPath $SumsPath -Algorithm SHA256).Hash;
+                provenance_sha256=(Get-FileHash -LiteralPath $ProvenancePath -Algorithm SHA256).Hash }
+            $receipt | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $stage '.acq-python-preview-receipt.json') -Encoding utf8
+            Move-PreviewDirectoryNoClobber $stage $destination
+        }
+        finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
+    }
+    Test-PreviewCandidateLauncher $destination $ProvenancePath
+    $bin = Join-Path $InstallDir 'bin'
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    # Do not expose an unverified legacy route after explicit removal. With no
+    # PS1 present, the first new public command selects the validated candidate.
+    $ps1 = Join-Path $bin 'acq-python.ps1'; $cmd = Join-Path $bin 'acq-python.cmd'
+    if ($null -eq $previewOldPs1) {
+        Set-PreviewOwnedShim $ps1 $null (Get-PreviewVersionPs1Text $Version)
+        $script:previewOldPs1 = Get-PreviewVersionPs1Text $Version
+    }
+    Set-PreviewOwnedShim $cmd $previewOldCmd (Get-PreviewDelegateCmdText)
+    Set-PreviewOwnedShim $ps1 $previewOldPs1 (Get-PreviewVersionPs1Text $Version)
+    Write-Host "Activated Python preview $Version; previous trees retained. Roll back with the recorded pin and verified assets."
+}
+
 function Test-PreviewShim {
     param([string]$Path, [string]$Expected)
     $item = Get-Item -LiteralPath $Path -Force -ErrorAction SilentlyContinue
@@ -1641,6 +1875,9 @@ function Test-PreviewTreeHasNoReparsePoints {
 }
 
 function Test-PreviewOwnership {
+    $script:previewVersionSwitch = $false
+    $script:previewOldCmd = $null
+    $script:previewOldPs1 = $null
     if ($DryRun -and [Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
         Write-Host '  [dry-run] native Windows ownership preflight required before download'
         return
@@ -1659,14 +1896,19 @@ function Test-PreviewOwnership {
         $receipt = Get-Content -LiteralPath $previewReceiptPath -Raw | ConvertFrom-Json
         if ($receipt.channel -cne 'python' -or $receipt.root -cne $InstallDir) { throw 'preview receipt identity mismatch' }
         Test-PreviewTreeHasNoReparsePoints
+        if ($receipt.version -and $receipt.version -cne $Version) { $script:previewVersionSwitch = $true }
     }
+    Test-PreviewPath "$InstallDir.versions"
+    if (Get-Item -LiteralPath "$InstallDir.versions" -Force -ErrorAction SilentlyContinue) { $script:previewVersionSwitch = $true }
     foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
         $rel = "bin\$name"
         $target = Join-Path $InstallDir $rel
         Test-PreviewPath $target
-        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
+        $expected = Get-PreviewOwnedShimText $target $name
         $item = Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue
-        if (-not $RemovePreview -and $item -and -not (Test-PreviewShim $target $expected)) { throw "refusing foreign preview command: $name" }
+        if (-not $RemovePreview -and $item -and $null -eq $expected) { throw "refusing foreign preview command: $name" }
+        if ($name -ceq 'acq-python.cmd') { $script:previewOldCmd = $expected }
+        else { $script:previewOldPs1 = $expected }
     }
     $bin = Join-Path $InstallDir 'bin'
     if (-not $RemovePreview -and (Test-Path -LiteralPath $bin)) {
@@ -1737,8 +1979,8 @@ Test-PreviewOwnership
 if ($RemovePreview) {
     foreach ($name in @('acq-python.cmd', 'acq-python.ps1')) {
         $target = Join-Path $InstallDir "bin\$name"
-        $expected = if ($name -ceq 'acq-python.cmd') { Get-PreviewCmdText } else { Get-PreviewPs1Text }
-        if (-not $DryRun -and (Remove-PreviewShimByHandle $target $expected)) { Write-Host "Removed exact preview command: $name" }
+        $expected = Get-PreviewOwnedShimText $target $name
+        if (-not $DryRun -and $null -ne $expected -and (Remove-PreviewShimByHandle $target $expected)) { Write-Host "Removed exact preview command: $name" }
         elseif (Get-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue) { Write-Warn "preserving foreign preview command: $name" }
     }
     Write-Host 'Preview backout complete; unknown files, receipts and PATH preserved.'
