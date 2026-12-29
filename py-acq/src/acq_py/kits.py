@@ -33,10 +33,12 @@ emits, and the extra set is reported verbatim, never inferred.
 from __future__ import annotations
 
 import contextlib
+import errno
 import hashlib
 import json
 import os
 import re
+import stat
 from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -585,6 +587,22 @@ def import_source(repo: str, ref: str, directory: str) -> bool:
     """
     doc = {"schema": KIT_SCHEMA, "repository": repo, "ref": ref, "directory": directory}
     return state.atomic_create_text(_source_path(repo), json.dumps(doc, indent=2, sort_keys=False) + "\n")
+
+
+def import_default_discovery_optout() -> bool:
+    """Import a Bash discovery opt-out without removing any registered sources.
+
+    The marker is published atomically, only if absent. Existing Python intent
+    and registry bytes are untouched, as are immutable built-ins (ADR-0074).
+    A regular file's presence is the opt-out contract; aliases and other objects
+    are left intact but refused. Publication or validation failures propagate so
+    migration cannot checkpoint an ineffective or ambiguous opt-out.
+    """
+    path = _default_discovery_marker()
+    created = state.atomic_create_text(path, "disabled\n")
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise OSError(errno.EINVAL, "discovery opt-out marker must be a regular file; repair it and retry", str(path))
+    return created
 
 
 def remove_source(repo: str) -> bool:

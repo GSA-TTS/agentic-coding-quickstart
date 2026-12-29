@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import contextlib
 import re
+import stat
 import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -395,7 +396,11 @@ def kit_sources() -> list[tuple[str, str, str]]:
     :class:`LegacyParseError` rather than returning part of it, naming the
     entry by its position, since its value is not quoted.
     """
-    raw = config.read_field("kit_sources")
+    return _parse_kit_sources(config.read_field("kit_sources"))
+
+
+def _parse_kit_sources(raw: str | None) -> list[tuple[str, str, str]]:
+    """Validate the entire list before returning any entries or discovery intent."""
     if raw is None or raw in _NO_SOURCES:
         return []
     out = []
@@ -405,6 +410,51 @@ def kit_sources() -> list[tuple[str, str, str]]:
         except LegacyParseError as exc:
             raise LegacyParseError(f"entry {number}: {exc}") from None
     return out
+
+
+def _kit_source_import_value() -> str | None:
+    """Read one config snapshot without treating an unreadable file as absence.
+
+    Use the existing flat-key grammar, including last-key-wins and comments.
+    This migration-only read leaves the ordinary lenient readers unchanged.
+    """
+    path = config.config_path()
+    try:
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise OSError("config is not a regular file")
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        try:
+            for candidate in (path, *path.parents):
+                if candidate.is_symlink():
+                    candidate.resolve(strict=True)
+        except (OSError, RuntimeError):
+            raise LegacyParseError("cannot read config.yaml kit_sources; repair the input and retry") from None
+        return None
+    except OSError:
+        raise LegacyParseError("cannot read config.yaml kit_sources; repair the input and retry") from None
+    pattern = config._key_pattern("kit_sources")
+    value = b""
+    for line in config._lines(raw):
+        match = pattern.match(line)
+        if match:
+            value = config._parse_value(line[match.end():])
+    return value.decode("utf-8", "surrogateescape") if value else None
+
+
+def kit_source_selection() -> tuple[list[tuple[str, str, str]], bool]:
+    """The migration snapshot's ``(entries, default discovery opt-out)``.
+
+    Absent/blank values use the default; explicit ``none`` or a valid nonempty
+    list omitting the control plane disables optional discovery (ADR-0074).
+    Parse the whole list first so invalid input never causes a partial opt-out.
+    """
+    raw = _kit_source_import_value()
+    entries = _parse_kit_sources(raw)
+    opt_out = raw in _NO_SOURCES or bool(entries) and not any(
+        kits.is_control_plane(repo) for repo, _, _ in entries
+    )
+    return entries, opt_out
 
 
 def _parse_hosts(provider: str, hosts: str) -> list[str]:
