@@ -1017,6 +1017,36 @@ function Get-ExpectedHash {
     throw "SHA256SUMS has no entry for $Name; refusing to install an unverified file."
 }
 
+function Test-AttestationGhCapabilities {
+    param([string]$GhPath, [string]$Archive)
+    try {
+        $process = Start-Process -FilePath $GhPath -ArgumentList @('--version') -Wait -PassThru -NoNewWindow -RedirectStandardError "$Archive.gh-version.err" -RedirectStandardOutput "$Archive.gh-version.out"
+        $firstLine = Get-Content -LiteralPath "$Archive.gh-version.out" -TotalCount 1
+        $version = $null
+        if ($process.ExitCode -ne 0 -or $firstLine -cnotmatch '\Agh version ([0-9]+\.[0-9]+\.[0-9]+)(?:\s|$)') { return $false }
+        if (-not [version]::TryParse($Matches[1], [ref]$version) -or $version -lt [version]'2.100.0') { return $false }
+        $helpText = [string](Get-Content -LiteralPath "$Archive.gh-help.out" -Raw) + [string](Get-Content -LiteralPath "$Archive.gh-help.err" -Raw)
+        return ($helpText -cmatch '(^|\s)--format\s' -and $helpText -cmatch '(^|\s)--jq\s')
+    }
+    catch { return $false }
+}
+
+function Test-AttestationAbsent {
+    param([string]$Log, [string]$Repo)
+    # Only empty stdout and exclusively recognized, repository-bound absence
+    # diagnostics qualify. Authentication/transport failures are not absence.
+    if ((Get-Item -LiteralPath "$Log.out").Length -ne 0) { return $false }
+    $repoPattern = [regex]::Escape($Repo)
+    $pattern = '\A((Warning: |Error: |error: )?(no attestations found|no attestations associated)( with .*| for .*)?|Error: HTTP 404: Not Found \(https://api\.github\.com/repos/' + $repoPattern + '/attestations/sha256:[a-fA-F0-9]+[^)]*\))\z'
+    $found = $false
+    foreach ($line in ([string](Get-Content -LiteralPath $Log -Raw) -split '\r?\n')) {
+        if ($line.Length -eq 0) { continue }
+        if (-not [regex]::IsMatch($line, $pattern, [System.Text.RegularExpressions.RegexOptions]'IgnoreCase, CultureInvariant')) { return $false }
+        $found = $true
+    }
+    return $found
+}
+
 function Test-ReleaseAttestation {
     param([string]$Archive, [hashtable]$Resolved)
     if ($NoAttestation -or $env:ACQ_INSTALL_NO_ATTESTATION -eq '1' -or -not $Resolved.IsUrl) { return }
@@ -1027,27 +1057,45 @@ function Test-ReleaseAttestation {
         Write-Host "  attestation unavailable: gh missing; continuing"
         return
     }
-    # gh gained `attestation` in 2.49; an older gh cannot verify, which is the
-    # same as having no verifier.
-    $help = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', '--help') -Wait -PassThru -NoNewWindow -RedirectStandardError "$Archive.gh-help.err" -RedirectStandardOutput "$Archive.gh-help.out"
+    $failure = "attestation verification failed for $PackageName; check gh authentication and network access, then run gh attestation verify on the archive with --repo"
+    # Capture native streams without PowerShell 5.1 converting stderr into a
+    # terminating error. Never forward raw remote diagnostics to the terminal.
+    try { $help = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', '--help') -Wait -PassThru -NoNewWindow -RedirectStandardError "$Archive.gh-help.err" -RedirectStandardOutput "$Archive.gh-help.out" }
+    catch { throw $failure }
     if ($help.ExitCode -ne 0) {
         Write-Host "  attestation unavailable: this gh has no 'attestation' command; continuing"
         return
     }
-    # Capture native stderr without Windows PowerShell turning it into a
-    # terminating error before we can distinguish absence from failed verification.
+    if (-not (Test-AttestationGhCapabilities -GhPath $gh.Source -Archive $Archive)) {
+        throw "attestation check requires gh 2.100.0 or newer with --format json and --jq; upgrade gh to verify the download"
+    }
+    # Keep the nonempty verified-result schema in lockstep with install.sh.
+    $query = @'
+if type == "array" and length > 0 and all(.[];
+  (.attestation | type == "object" and length > 0) and
+  (.verificationResult.signature.certificate | type == "object" and length > 0) and
+  (.verificationResult.statement | type == "object") and
+  (.verificationResult.statement.subject | type == "array" and length > 0))
+then "acq-attestation-verified" else error("invalid verification result") end
+'@
+    # Start-Process joins ArgumentList on both editions. Quote the whole jq
+    # expression and escape its embedded quotes for native argument transport.
+    $quotedQuery = '"' + (($query -replace '\r?\n', ' ').Replace('"', '\"')) + '"'
     $log = "$Archive.attestation.log"
-    $process = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', ('"' + $Archive + '"'), '--repo', $repo) -Wait -PassThru -NoNewWindow -RedirectStandardError $log -RedirectStandardOutput "$log.out"
-    $message = (Get-Content -LiteralPath $log -Raw) + (Get-Content -LiteralPath "$log.out" -Raw)
-    # Absence first: some gh releases print "no attestations found" yet exit 0.
-    # Success then needs gh's own success line, not just exit status 0.
-    if ($message -match 'no attestations found|no attestations associated|HTTP 404: Not Found') {
-        Write-Host "  attestation absent for $PackageName; continuing"
+    try {
+        $process = Start-Process -FilePath $gh.Source -ArgumentList @('attestation', 'verify', ('"' + $Archive + '"'), '--repo', $repo, '--format', 'json', '--jq', $quotedQuery) -Wait -PassThru -NoNewWindow -RedirectStandardError $log -RedirectStandardOutput "$log.out"
+        $result = [string](Get-Content -LiteralPath "$log.out" -Raw)
+        # A zero-byte capture can yield no value. Check before calling a method
+        # so exit-zero absence reaches the same diagnostic gate as nonzero exit.
+        if ($process.ExitCode -eq 0 -and -not [string]::IsNullOrEmpty($result) -and $result.TrimEnd([char[]]"`r`n") -ceq 'acq-attestation-verified') {
+            Write-Host "  verified attestation for $PackageName"
+        }
+        elseif (Test-AttestationAbsent -Log $log -Repo $repo) {
+            Write-Host "  attestation absent for $PackageName; continuing"
+        }
+        else { throw $failure }
     }
-    elseif ($process.ExitCode -eq 0 -and $message -cmatch 'Verification succeeded') {
-        Write-Host "  verified attestation for $PackageName"
-    }
-    else { throw "attestation verification failed for ${PackageName}: $message" }
+    catch { throw $failure }
 }
 
 function Test-MsbVersion {
