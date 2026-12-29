@@ -62,6 +62,27 @@ class LegacyParseError(ValueError):
     """A Bash config value the Bash acq itself would refuse to use."""
 
 
+class LegacyReadError(LegacyParseError):
+    """A consumed migration input could not be read; never optional absence."""
+
+
+def _migration_bytes(path: Path) -> bytes | None:
+    """Read an optional input, refusing existing unreadable files and dangling links."""
+    try:
+        return config.read_regular_bytes(path)
+    except OSError:
+        raise LegacyReadError(f"cannot read {str(path)!r}; repair the input and retry") from None
+
+
+def _migration_text(path: Path) -> str | None:
+    raw = _migration_bytes(path)
+    try:
+        return raw.decode("utf-8") if raw is not None else None
+    except UnicodeDecodeError:
+        # Never quote decoder exceptions: they include the input's contents.
+        raise LegacyReadError(f"cannot decode {str(path)!r} as UTF-8; repair the input and retry") from None
+
+
 # A credential written into a kit source as URL userinfo without a scheme
 # (``bob:TOKEN@github.com/acme/kits``): a token, at the start of a word or
 # after a quote, whose ``@`` is followed by a host and a ``/``.
@@ -157,8 +178,11 @@ def parse_env(text: str) -> dict[str, str]:
     return out
 
 
-def read_env(backend: str, name: str) -> dict[str, str]:
-    """A sandbox's ``.env`` record as a dict (empty when absent or unreadable)."""
+def read_env(backend: str, name: str, *, strict: bool = False) -> dict[str, str]:
+    """An env record; migration's strict mode refuses unreadable existing inputs."""
+    if strict:
+        text = _migration_text(provenance_file(backend, name)) or ""
+        return parse_env(text.replace("\r\n", "\n").replace("\r", "\n"))  # read_text's newline handling
     try:
         return parse_env(provenance_file(backend, name).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError):
@@ -178,11 +202,13 @@ def workspace_record_read(backend: str, name: str) -> str | None:
     return env.get("workspace") or None
 
 
-def host_config_read(backend: str, name: str, key: str) -> str | None:
+def host_config_read(backend: str, name: str, key: str, *, strict: bool = False) -> str | None:
     """One host-config key's raw value (``acq_host_config_read``); ``None`` when absent."""
     if key in (".", "..") or not _CONFIG_KEY_RE.fullmatch(key):
         return None
     path = host_config_dir(backend, name) / key
+    if strict:
+        return _migration_text(path)
     try:
         if not path.is_file():
             return None
@@ -263,15 +289,16 @@ def _sandbox_name(stem: str) -> str | None:
 def sandbox_names(backend: str) -> list[str]:
     """Every sandbox name with a Bash ``.env``, ``.config`` or ``.kits`` record, sorted.
 
-    A backend directory that does not exist (or is not a directory) has no
-    records. Any other error reading it (``EACCES``, say) raises ``OSError``:
+    A genuinely absent backend directory has no records. Broken ancestor links,
+    non-directory paths and other read errors raise ``OSError``:
     reading it as "no records" would let the import record itself complete
     with nothing imported, and never look again.
     """
     directory = _backend_dir(backend)
     try:
         entries = list(directory.iterdir())
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
+        config.check_missing_input(directory)
         return []
     names: set[str] = set()
     for entry in entries:
@@ -292,19 +319,19 @@ def _clean(value: str | None) -> str | None:
     return value.strip() if value and value.strip() else None
 
 
-def _workspace(backend: str, name: str) -> str | None:
+def _workspace(env: dict[str, str]) -> str | None:
     """The host workspace, kept only if it is one line and an absolute path on this host."""
-    value = workspace_record_read(backend, name)
+    value = env.get("workspace") if env.get("workspace_source") == "host" else None
     if value is None or any(ch in value for ch in "\n\r\t\0") or not userdirs.is_absolute(value):
         return None
     return value
 
 
-def read_sandbox(backend: str, name: str) -> BashSandbox:
-    """Everything the Bash acq recorded for one sandbox, each field checked as Bash checks it."""
-    env = read_env(backend, name)
-    agent = env.get("agent") or _clean(host_config_read(backend, name, "agent"))
-    sock = _clean(host_config_read(backend, name, "ssh-auth-sock"))
+def read_sandbox(backend: str, name: str, *, strict: bool = False) -> BashSandbox:
+    """Read validated fields; ``strict`` refuses failed reads before any import writes."""
+    env = read_env(backend, name, strict=strict)
+    agent = env.get("agent") or _clean(host_config_read(backend, name, "agent", strict=strict))
+    sock = _clean(host_config_read(backend, name, "ssh-auth-sock", strict=strict))
     applied_ref = env.get("applied_ref")
     applied_at = env.get("applied_at")
     # A value Bash never writes is kept as it is, not dropped: Bash
@@ -318,8 +345,8 @@ def read_sandbox(backend: str, name: str) -> BashSandbox:
         backend=backend,
         name=name,
         agent=agent if agent and _AGENT_RE.fullmatch(agent) else None,
-        workspace=_workspace(backend, name),
-        ro_host_config=_command_substitution(host_config_read(backend, name, "ro-host-config")) == "1",
+        workspace=_workspace(env),
+        ro_host_config=_command_substitution(host_config_read(backend, name, "ro-host-config", strict=strict)) == "1",
         ssh_auth_sock=sock if sock and _GUEST_SOCK_RE.fullmatch(sock) else None,
         applied_ref=applied_ref if applied_ref and _APPLIED_REF_RE.fullmatch(applied_ref) else None,
         applied_at=applied_at if applied_at and _APPLIED_AT_RE.fullmatch(applied_at) else None,
@@ -387,7 +414,7 @@ def parse_kit_source_entry(entry: str) -> tuple[str, str, str]:
     return repo, ref, normalized
 
 
-def kit_sources() -> list[tuple[str, str, str]]:
+def kit_sources(*, strict: bool = False) -> list[tuple[str, str, str]]:
     """The ``kit_sources`` entries (``acq_kit_sources_entries`` without the env override).
 
     An absent key reads as no entries, as does the explicit ``none``. One bad
@@ -395,7 +422,7 @@ def kit_sources() -> list[tuple[str, str, str]]:
     :class:`LegacyParseError` rather than returning part of it, naming the
     entry by its position, since its value is not quoted.
     """
-    raw = config.read_field("kit_sources")
+    raw = _config_field("kit_sources", strict=strict)
     if raw is None or raw in _NO_SOURCES:
         return []
     out = []
@@ -462,15 +489,22 @@ def parse_provider_credential_pairs(pairs: str) -> list[tuple[str, str, list[str
     return out
 
 
-def provider_credential_bindings() -> list[tuple[str, str, list[str]]]:
+def provider_credential_bindings(*, strict: bool = False) -> list[tuple[str, str, list[str]]]:
     """The ``provider_credential_bindings`` config key, parsed (empty when absent).
 
     A provider listed more than once keeps its LAST entry, as Bash's
     ``acq_provider_credential_lookup`` does.
     """
-    pairs = parse_provider_credential_pairs(config.read_field("provider_credential_bindings") or "")
+    pairs = parse_provider_credential_pairs(_config_field("provider_credential_bindings", strict=strict) or "")
     last = {provider: (provider, key_env, hosts) for provider, key_env, hosts in pairs}
     return list(last.values())
+
+
+def _config_field(key: str, *, strict: bool) -> str | None:
+    try:
+        return config.read_field(key, strict=strict)
+    except OSError:
+        raise LegacyReadError(f"cannot read {str(config.config_path())!r}; repair the input and retry") from None
 
 
 def provider_kit() -> str | None:

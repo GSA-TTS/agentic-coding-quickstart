@@ -203,3 +203,206 @@ def test_sbx_reattach_refuses_invalid_kits_before_config_writes(tree, monkeypatc
     assert path.read_bytes() == b"schema=99\n"
     assert config_file.read_bytes() == b"backend: sbx\n"
     assert catalog.read_bytes() == b'{"box":"running"}'
+
+
+@pytest.fixture
+def admission_tree(tree, monkeypatch):
+    monkeypatch.setenv("ACQ_PROVENANCE_DIR", str(tree / "provenance"))
+    monkeypatch.setenv("ACQ_MSB_STUB_CATALOG", '{"pending":"running","ready":"running"}')
+    return tree
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires enforced POSIX permissions")
+@pytest.mark.parametrize("scope", [("pending", "usai"), ("-g", "usai")])
+@pytest.mark.parametrize("flag", [("--accept-unconfirmed", "pending"), ("--accept-unconfirmed=pending",)])
+def test_admission_rm_trailing_accept_uses_handler_scope(admission_tree, monkeypatch, capsys, scope, flag):
+    from acq_py import cli
+    from acq_py.commands import secret
+    from test_migration_admission import (
+        _assert_pending_refusal,
+        _invoke,
+        _sandbox,
+        _unreadable,
+    )
+
+    argv = ["secret", "rm", *scope, *flag]
+    parsed = cli.build_parser().parse_args(argv)
+    positionals, accepted, problem = secret._split_accept(parsed)
+    normalized, service = cli.common._parse_secret_scope_service(parsed.global_scope, positionals)
+    assert problem is None and accepted == ["pending"]
+    assert service == "usai" and normalized.sandbox == (None if scope[0] == "-g" else "pending")
+    entered = []
+    monkeypatch.setattr(secret, "run_secret_rm", lambda *a, **kw: entered.append(True) or 0)
+    path = _sandbox("pending")
+    with _unreadable(path):
+        rc, doc = _invoke(capsys, *argv)
+        _assert_pending_refusal(rc, doc)
+        assert entered == []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires enforced POSIX permissions")
+def test_admission_backend_selection_is_bound_through_dispatch(admission_tree, monkeypatch, capsys):
+    from acq_py import cli
+    from acq_py.commands import session
+    from test_migration_admission import _sandbox, _unreadable
+
+    monkeypatch.setenv("ACQ_SBX_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "1")
+    monkeypatch.setenv("ACQ_SBX_VERSION", "0.51.0")
+    state.record_write("sbx", "pending", agent="shell", workspace=str(admission_tree))
+    selections, entered = [], []
+
+    def changing_selection(explicit):
+        if explicit is not None:
+            return explicit
+        selected = "sbx" if not selections else "msb"
+        selections.append(selected)
+        return selected
+
+    monkeypatch.setattr(cli.common, "_resolve_active_backend", changing_selection)
+    monkeypatch.setattr(session, "run_attach", lambda parsed, emit_json, backend: entered.append(backend) or 0)
+    path = _sandbox("pending")
+    with _unreadable(path):
+        rc = cli.main(["--json", "attach", "pending"])
+        capsys.readouterr()
+        assert rc == 0
+        assert entered == ["sbx"]  # the admitted backend, never the later pending MSB target
+        assert selections == ["sbx"]
+        assert state.record_read("msb", "pending") is None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires enforced POSIX permissions")
+def test_admission_run_existing_uses_target_not_agent_form_name(admission_tree, monkeypatch, capsys):
+    from acq_py.commands import lifecycle
+    from test_migration_admission import (
+        _assert_pending_refusal,
+        _invoke,
+        _sandbox,
+        _unreadable,
+    )
+
+    path = _sandbox("pending")
+    _sandbox("ready")
+    entered = []
+    monkeypatch.setattr(lifecycle, "run_run", lambda *a, **kw: entered.append(True) or 0)
+    with _unreadable(path):
+        rc, doc = _invoke(capsys, "run", "pending", "--name", "ready")
+        _assert_pending_refusal(rc, doc)
+        assert entered == []
+        assert state.record_read("msb", "ready") is not None
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX symlinks")
+@pytest.mark.parametrize("level", ["root", "backend"])
+@pytest.mark.parametrize("kind", ["dangling-link", "regular-file"])
+def test_admission_bad_provenance_directory_stays_pending(admission_tree, level, kind):
+    from pathlib import Path
+
+    root = Path(os.environ["ACQ_PROVENANCE_DIR"])
+    path = root if level == "root" else root / "msb"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    target = admission_tree / "restored-provenance"
+    if kind == "dangling-link":
+        path.symlink_to(target, target_is_directory=True)
+    else:
+        path.write_bytes(b"not a directory\n")
+    migration.migrate_tree()
+    assert migration.read_generation() == migration.RECORDS_GENERATION
+    assert "sandboxes:msb" not in migration.read_import_done()
+    assert "sandboxes" not in migration.read_import_done()
+    assert migration.read_import_warnings()
+    if kind == "dangling-link":
+        target.mkdir()
+    else:
+        path.unlink()
+        path.mkdir()
+    put(legacy_bash.provenance_file("msb", "pending"), b"agent=shell\n")
+    put(legacy_bash.host_config_dir("msb", "pending") / "ro-host-config", b"1\n")
+    migration.migrate_tree()
+    assert state.record_read("msb", "pending")["ro_host_config"] is True
+    assert migration.read_generation() == migration.TARGET_GENERATION
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires POSIX FIFOs")
+@pytest.mark.parametrize("argv", [("start", "pending"), ("kit", "update", "pending", "--yes")])
+def test_admission_cli_config_fifo_is_bounded_before_kit_pre_step(admission_tree, argv):
+    from test_migration_admission import _sandbox
+
+    _sandbox("pending")
+    path = config.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    os.mkfifo(path, 0o600)
+    try:
+        try:
+            result = subprocess.run(
+                [sys.executable, "-m", "acq_py", "--json", *argv],
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5, check=False,
+            )
+        except subprocess.TimeoutExpired:
+            pytest.fail("CLI blocked reading FIFO before migration; child killed and reaped")
+        assert result.returncode == 1, result.stderr
+        assert "Traceback" not in result.stderr
+        doc = json.loads(result.stdout)
+        assert doc["error"]["code"] == errors.MIGRATION_FAILED
+        assert migration.read_generation() < migration.TARGET_GENERATION
+        assert state.record_read("msb", "pending") is None
+    finally:
+        path.unlink()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires enforced POSIX permissions")
+def test_admission_sbx_raw_placeholder_removal_waits_for_all_authority(admission_tree, monkeypatch, capsys):
+    from acq_py import cli
+    from acq_py.commands import secret
+    from test_migration_admission import _assert_pending_refusal, _sandbox, _unreadable
+
+    monkeypatch.setenv("ACQ_SBX_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "1")
+    monkeypatch.setenv("ACQ_SBX_VERSION", "0.51.0")
+    placeholder = "sbx-cs-placeholder"
+    parsed = cli.build_parser().parse_args(["secret", "rm", placeholder])
+    args, accepted, problem = secret._split_accept(parsed)
+    assert args == [placeholder] and accepted is None and problem is None
+    assert not parsed.global_scope and not args[0].startswith("-")
+    assert hasattr(cli.common._adapter("sbx"), "secret_rm_raw")
+    assert cli.common._parse_secret_scope_service(parsed.global_scope, args) == (None, None)
+    removed = []
+    monkeypatch.setattr(secret, "run_secret_rm_raw", lambda adapter, name, emit_json: removed.append(name) or 0)
+    path = _sandbox("pending")  # another backend can hold the affected global credential
+    with _unreadable(path):
+        rc = cli.main(["--backend", "sbx", "--json", "secret", "rm", placeholder])
+        out = capsys.readouterr().out.strip()
+        doc = json.loads(out.splitlines()[-1]) if out else None
+        _assert_pending_refusal(rc, doc)
+        assert removed == []
+    rc = cli.main(["--backend", "sbx", "--json", "secret", "rm", placeholder])
+    capsys.readouterr()
+    assert rc == 0
+    assert removed == [placeholder]
+    assert migration.read_generation() == migration.TARGET_GENERATION
+
+
+@pytest.mark.skipif(os.name != "posix", reason="requires enforced POSIX permissions")
+@pytest.mark.parametrize(("backend", "args"), [
+    ("sbx", ("placeholder", "--accept-unconfirmed=pending")),
+    ("sbx", ("placeholder", "--accept-unconfirmed")),
+    ("sbx", ("pending", "usai", "extra")),
+    ("msb", ("placeholder",)),
+])
+def test_raw_removal_admission_preserves_usage_errors(admission_tree, monkeypatch, capsys, backend, args):
+    from acq_py import cli
+    from acq_py.commands import secret
+    from test_migration_admission import _sandbox, _unreadable
+
+    monkeypatch.setenv("ACQ_SBX_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "1")
+    monkeypatch.setenv("ACQ_SBX_VERSION", "0.51.0")
+    removed = []
+    monkeypatch.setattr(secret, "run_secret_rm_raw", lambda *a: removed.append(True) or 0)
+    path = _sandbox("pending")
+    with _unreadable(path):
+        rc = cli.main(["--backend", backend, "--json", "secret", "rm", *args])
+        doc = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert rc == 2
+        assert doc["error"]["code"] == errors.USAGE
+        assert removed == []

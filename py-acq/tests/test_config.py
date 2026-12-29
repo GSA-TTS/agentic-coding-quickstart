@@ -371,10 +371,31 @@ def test_migration_keeps_symlink_and_mode(tmp_path):
 
 def test_migration_verify_failure_restores_the_original(monkeypatch):
     path = _write_config(_LEGACY)
-    monkeypatch.setattr(config, "config_schema", lambda: config.LEGACY_SCHEMA)
+    monkeypatch.setattr(config, "config_schema", lambda **kwargs: config.LEGACY_SCHEMA)
     with pytest.raises(config.ConfigSchemaError):
         config.migrate_config()
     assert path.read_bytes() == _LEGACY
+
+
+@POSIX_ONLY
+def test_missing_config_below_unsearchable_parent_is_not_absence():
+    path = config.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(path.parent.stat().st_mode)
+    path.parent.chmod(0)
+    try:
+        try:
+            path.read_bytes()
+        except PermissionError:
+            pass
+        except FileNotFoundError:
+            pytest.skip("runner can search mode-000 directories")
+        else:
+            pytest.fail("expected the config to be missing")
+        with pytest.raises(config.ConfigMigrationError, match="could not read config.yaml"):
+            config.migrate_config()
+    finally:
+        path.parent.chmod(mode)
 
 
 # ---------------------------------------------------------------------------
