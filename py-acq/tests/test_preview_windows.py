@@ -12,6 +12,7 @@ import queue
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
 from pathlib import Path
@@ -57,14 +58,63 @@ foreach ($node in $ast.EndBlock.Statements) {{
     return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-File", str(script)], env=_windows_powershell_environment(), capture_output=True, timeout=60)
 
 
+def _installer_diagnostic_script(args):
+    # Literal parameter tokens preserve script binding (splatting a string array
+    # would treat named parameters as positional values). This private harness
+    # accepts only the flags used by these tests, never arbitrary PowerShell code.
+    switches = {"-RemovePreview", "-Yes", "-NoPrereqCheck", "-DryRun", "-NoAttestation"}
+    values = {"-Channel", "-Version", "-InstallDir", "-Source", "-Sha256"}
+    tokens = []
+    remaining = iter(args)
+    for flag in remaining:
+        assert flag in switches | values, f"unsupported fixture option: {flag}"
+        tokens.append(flag)
+        if flag in values:
+            tokens.append("'" + next(remaining).replace("'", "''") + "'")
+    installer = str(ROOT / "install.ps1").replace("'", "''")
+    # No Utility/Archive imports: retain the cold-entry reproduction. Restrict
+    # Get-Command to already imported commands so diagnostics cannot autoload
+    # Get-FileHash and hide the very failure being investigated.
+    return f"""
+$beforeHash = Get-Command Get-FileHash -ListImported -ErrorAction SilentlyContinue
+$beforeIdentity = 'Get-FileHash before invocation: not imported'
+if ($beforeHash) {{
+ $beforeIdentity = 'Get-FileHash before invocation: type=' + $beforeHash.CommandType +
+  '; module=' + $beforeHash.ModuleName + '; path=' + $beforeHash.Module.Path
+}}
+try {{
+ & '{installer}' {' '.join(tokens)}
+ if ($null -ne $LASTEXITCODE) {{
+  if ($LASTEXITCODE -ne 0) {{ [Console]::Error.WriteLine($beforeIdentity) }}
+  exit $LASTEXITCODE
+ }}
+ exit 0
+}} catch {{
+ [Console]::Error.WriteLine($beforeIdentity)
+ [Console]::Error.WriteLine('Exception: ' + $_.Exception.Message)
+ [Console]::Error.WriteLine('Position: ' + $_.InvocationInfo.PositionMessage)
+ [Console]::Error.WriteLine('ScriptStackTrace: ' + $_.ScriptStackTrace)
+ exit 1
+}}
+"""
+
+
 def _installer_entry(root: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
     powershell = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
-    return subprocess.run(
-        [str(powershell), "-NoLogo", "-NoProfile", "-File", str(ROOT / "install.ps1"), *args],
-        capture_output=True,
-        env=_windows_powershell_environment(),
-        timeout=60,
-    )
+    with tempfile.TemporaryDirectory(prefix="installer-diagnostics-", dir=root.parent) as temporary:
+        wrapper = Path(temporary) / "entry.ps1"
+        wrapper.write_text(_installer_diagnostic_script(args), encoding="utf-8")
+        result = subprocess.run(
+            [str(powershell), "-NoLogo", "-NoProfile", "-File", str(wrapper)],
+            capture_output=True,
+            env=_windows_powershell_environment(),
+            timeout=60,
+        )
+    if result.returncode:
+        # Existing assertions report stderr; include the captured progress only
+        # on failure, without dumping the environment or changing successful output.
+        result.stderr += b"\n--- installer stdout ---\n" + result.stdout
+    return result
 
 
 def _release(tmp_path):
