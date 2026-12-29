@@ -406,3 +406,59 @@ def test_raw_removal_admission_preserves_usage_errors(admission_tree, monkeypatc
         assert rc == 2
         assert doc["error"]["code"] == errors.USAGE
         assert removed == []
+
+
+@pytest.mark.parametrize("seed", ["sbx", "msb", "podman"])
+def test_completed_import_resolves_backend_from_newly_materialized_config(tree, monkeypatch, capsys, seed):
+    from acq_py import cli
+    from acq_py.commands import lifecycle
+
+    monkeypatch.setenv("ACQ_SBX_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "1")
+    monkeypatch.setenv("ACQ_SBX_VERSION", "0.51.0")
+    monkeypatch.setenv("ACQ_CONFIG_SEED", f"backend: {seed}\n")
+    entered = []
+    monkeypatch.setattr(lifecycle, "run_rm", lambda parsed, emit_json, backend: entered.append(backend) or 0)
+    assert not config.config_path().exists()
+    rc = cli.main(["--json", "rm", "box"])
+    out = capsys.readouterr().out.strip()
+    assert config.read_field("backend") == seed
+    assert migration.read_generation() == migration.TARGET_GENERATION
+    if seed == "podman":
+        assert rc == 1
+        assert json.loads(out)["error"]["code"] == errors.BACKEND_NOT_FOUND
+        assert entered == []
+    else:
+        assert rc == 0
+        assert entered == [seed]
+
+
+@pytest.mark.parametrize("generation", [None, 1, 2])
+@pytest.mark.parametrize("verb", ["create", "run", "exec", "shell"])
+def test_complete_authority_keeps_original_lifecycle_validation_boundary(
+    tree, monkeypatch, capsys, generation, verb,
+):
+    from acq_py import cli
+    from acq_py.commands import common
+
+    if generation is not None:
+        migration.write_generation(generation, import_done={"sandboxes"} if generation == 1 else None)
+    # A malformed config list can keep generation 1 pending without any
+    # incomplete sandbox authority. That must not add backend validation either.
+    if generation == 1:
+        put(config.config_path(), b"kit_sources: notarepo\n")
+    reached = []
+
+    def resolver(override, emit_json, command):
+        reached.append((override, command))
+        return None, 97
+
+    def unexpected_validation(*args, **kwargs):
+        pytest.fail("eager backend validation with no pending sandbox authority")
+
+    monkeypatch.setattr(common, "_resolve_backend_for_lifecycle", resolver)
+    monkeypatch.setattr(common, "_resolve_backend_for_mutation", unexpected_validation)
+    argv = [verb, "shell", str(tree)] if verb in ("create", "run") else [verb, "box"]
+    assert cli.main(["--backend", "msb", "--json", *argv]) == 97
+    capsys.readouterr()
+    assert reached == [("msb", verb)]

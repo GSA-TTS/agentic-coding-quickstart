@@ -766,13 +766,14 @@ def _is_mutating(parsed) -> bool:
     return False
 
 
-def _kit_record_pre_step(parsed, backend: str | None, names: list[str] | None) -> None:
+def _kit_record_pre_step(parsed, explicit: str | None, names: list[str] | None) -> None:
     """Validate only the selected sandbox's replay record before migration writes."""
     cmd = parsed.command
     if cmd not in ("start", "restart", "run", "create", "kit"):
         return
     if cmd == "kit" and parsed.kit_command != "update":
         return
+    backend = common._resolve_active_backend(explicit)
     if names and backend:
         from . import legacy_bash
         for name in names:
@@ -928,35 +929,40 @@ def _mutation_pre_steps(parsed, emit_json: bool, explicit: str | None) -> tuple[
     if refused is not None:
         return explicit, refused
     names = _authority_targets(parsed)
+    _kit_record_pre_step(parsed, explicit, names)
+    if parsed.command == "usai-rotate-api-key":
+        return explicit, None  # rotation migrates and admits under its provider/store locks
+    refused = _migration_pre_step(emit_json, _command_label(parsed))
+    if refused is not None or names == []:
+        return explicit, refused
+    try:
+        complete = (migration.read_generation() >= migration.TARGET_GENERATION
+                    or "sandboxes" in migration.read_import_done())
+    except migration.MigrationError as exc:
+        return explicit, common._operational_failure(
+            _command_label(parsed), exc.code, exc.message, exc.remediation, emit_json,
+        )
+    if complete:
+        # No admission constraint: retain normal dispatch resolution, including
+        # configuration materialized by migration, validation order and probes.
+        return explicit, None
+    return _pending_mutation_admission(parsed, emit_json, explicit, names)
+
+
+def _pending_mutation_admission(
+    parsed, emit_json: bool, explicit: str | None, names: list[str] | None,
+) -> tuple[str | None, int | None]:
+    """Bind a post-migration selection only when pending authority requires it."""
     backend = explicit
-    # Host-only provider removal may need no installed backend; its admission
-    # checks all backends and its handler owns any needed lookup.
+    # Provider removal may be host-only; admission checks all backends regardless.
     optional = parsed.command == "provider-credential" and parsed.provider_credential_command == "rm"
-    if names != [] and not optional:
-        backend = common._resolve_active_backend(explicit)
-    _kit_record_pre_step(parsed, backend, names)
-    if names != [] and not optional:
-        # Preserve replay-record refusal before version validation, without
-        # allowing a second auto-selection to change the admitted backend.
-        if backend is None:
-            refused = common._invalid_persisted_backend_failure(explicit, _command_label(parsed), emit_json)
-            if refused is None:
-                refused = common._operational_failure(
-                    _command_label(parsed), errors.BACKEND_NOT_FOUND, "no sandbox backend detected",
-                    "install a supported sandbox backend and retry", emit_json,
-                )
-            return None, refused
-        backend, refused = common._resolve_backend_for_mutation(backend, emit_json, _command_label(parsed))
+    if not optional:
+        backend, refused = common._resolve_backend_for_mutation(explicit, emit_json, _command_label(parsed))
         if refused is not None:
             return backend, refused
     if _raw_removal_form(parsed) and backend is not None and not hasattr(common._adapter(backend), "secret_rm_raw"):
-        names = []  # this backend's handler rejects raw syntax; it has no raw mutation path
-    if parsed.command == "usai-rotate-api-key":
-        return backend, None  # rotation migrates and admits under its provider/store locks
-    refused = _migration_pre_step(emit_json, _command_label(parsed))
-    if refused is None:
-        refused = _authority_pre_step(parsed, emit_json, backend, names)
-    return backend, refused
+        return backend, None  # preserve the handler's usage refusal for unsupported raw syntax
+    return backend, _authority_pre_step(parsed, emit_json, backend, names)
 
 
 def _command_label(parsed) -> str:
