@@ -7,6 +7,7 @@ the failure cannot strand the pytest process behind a migration lock.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import stat
@@ -394,12 +395,39 @@ os.open = swap
         path.unlink()
 
 
+_NO_SUBPROCESS_CLI = """
+import runpy
+import sys
+from pathlib import Path
+calls = Path(sys.argv.pop(1))
+def audit(event, args):
+    if event == "subprocess.Popen":
+        calls.write_text("unexpected subprocess call")
+        raise AssertionError("preflight must not invoke a backend")
+sys.addaudithook(audit)
+sys.argv[0] = "acq_py"
+runpy.run_module("acq_py", run_name="__main__")
+"""
+
+
+def _tree_snapshot(tree):
+    result = {}
+    for entry in tree.rglob("*"):
+        mode = entry.lstat().st_mode
+        digest = hashlib.sha256(entry.read_bytes()).hexdigest() if stat.S_ISREG(mode) else None
+        result[str(entry.relative_to(tree))] = (mode, digest)
+    return result
+
+
 @pytest.mark.parametrize("command", ["create", "run"])
 @pytest.mark.parametrize("kind", ["fifo", "oversized"])
 def test_kit_preflight_rejects_unbounded_input(tree, command, kind):
     """Actual CLI must refuse before backend work, without blocking on a pipe."""
     if kind == "fifo" and os.name != "posix":
         pytest.skip("FIFO needs POSIX")
+    _put(config.config_path(), f"kit_sources: {REPOSITORY}@{SHA}|kits\n".encode())
+    _sandbox("pending")
+    _sandbox("ready")
     path = legacy_bash.cli_kits_file("msb", "pending")
     path.parent.mkdir(parents=True, exist_ok=True)
     if kind == "fifo":
@@ -408,10 +436,12 @@ def test_kit_preflight_rejects_unbounded_input(tree, command, kind):
         path.write_bytes(b"#" * (16 * 1024 * 1024 + 1))
     environment = dict(os.environ)
     environment.update(ACQ_MSB_BIN="__stub__", ACQ_MSB_INSTALLED="1", ACQ_MSB_VERSION="0.8.4")
+    calls = tree / "subprocess-calls"
+    before = _tree_snapshot(tree)
     try:
         result = subprocess.run(
             [
-                sys.executable, "-m", "acq_py", "--backend", "msb", "--json", command,
+                sys.executable, "-c", _NO_SUBPROCESS_CLI, str(calls), "--backend", "msb", "--json", command,
                 "shell", str(tree), "--name", "pending", "--no-provider-kits",
             ],
             env=environment,
@@ -423,3 +453,5 @@ def test_kit_preflight_rejects_unbounded_input(tree, command, kind):
         pytest.fail("kit preflight blocked; child killed and reaped")
     assert result.returncode == 1
     assert json.loads(result.stdout)["error"]["code"] == "state_schema_unsupported"
+    assert not calls.exists()
+    assert _tree_snapshot(tree) == before
