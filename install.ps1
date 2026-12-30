@@ -1974,6 +1974,15 @@ else {
     }
 }
 
+if (-not $DryRun -and -not $RemovePreview) {
+    # Cold Windows PowerShell entry must not depend on profile imports or the
+    # caller's module search path. Load this running edition's built-in hashing,
+    # JSON and archive commands before ownership checks or asset verification.
+    # Keep imports in script scope for all installer helpers; no path fallback.
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1') -Scope Local -ErrorAction Stop
+    Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Archive\Microsoft.PowerShell.Archive.psd1') -Scope Local -ErrorAction Stop
+}
+
 Write-Step "Installing acq"
 Test-PreviewOwnership
 if ($RemovePreview) {
