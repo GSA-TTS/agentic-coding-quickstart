@@ -1199,8 +1199,20 @@ def test_a_create_whose_sandbox_may_survive_keeps_the_scratch(env, tmp_path, mon
     # msb create failed but the listing cannot prove the sandbox gone: the
     # scratch may be its mount source, so it stays for 'acq rm' (as in Bash).
     monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "create")
-    monkeypatch.setattr(msb, "list_names", lambda **_k: None)
+    original_run = msb._run
+    attempted = False
+
+    def failed_create_then_unknown(argv, **kwargs):
+        nonlocal attempted
+        if argv[0] == "create":
+            attempted = True
+        if argv[0] == "list" and attempted:
+            return subprocess.CompletedProcess(argv, 1, "", "inventory unavailable")
+        return original_run(argv, **kwargs)
+
+    monkeypatch.setattr(msb, "_run", failed_create_then_unknown)
     rc, _doc, _err = _create(capsys, str(env), "--clone")
+    assert attempted
     assert rc == 1 and (_scratch(tmp_path) / ".git").is_dir()
 
 

@@ -1293,7 +1293,7 @@ def _run_create(parsed, emit_json: bool, backend: str) -> int:
     name = parsed.name or common._derive_name(parsed.agent, workspace)
     workspace = common._mount_workspace(backend, workspace)
     stored_token = False
-    if not _exists_quietly(backend, name):  # an existing sandbox is refused below; no prompt for it
+    if not _provisioning_exists(backend, name):  # an existing sandbox is refused below; no prompt for it
         if backend == "msb" and parsed.agent == "opencode":
             exit_code = _preflight_new(backend, parsed.agent, cli_kits, parsed.image, "create", emit_json,
                                        opts.extra_refs())
@@ -1354,8 +1354,28 @@ def _preflight_new(backend: str, agent: str, cli_kits: list[str], image_flag: st
     return exit_code
 
 
+def _provisioning_exists(backend: str, name: str) -> bool:
+    """Require positive inventory evidence before onboarding or create/reattach.
+
+    Failure is not absence: even a rejected duplicate create can replace the
+    existing guest's host records. Keep the adapter's timeout/admission errors;
+    a nonzero listing gets a sanitized, retryable inspection error (ADR-0058).
+    Call again under the lifecycle lock before deciding whether to provision.
+    """
+    names = common._adapter(backend).list_names()
+    if names is None:
+        listing = "sbx ls" if backend == "sbx" else "msb list"
+        error_cls = sbx.SbxError if backend == "sbx" else msb.MsbError
+        raise error_cls(
+            errors.FAILURE,
+            f"could not inspect sandbox '{name}': '{listing}' failed",
+            f"check that '{listing}' responds, then retry",
+        )
+    return name in names
+
+
 def _exists_quietly(backend: str, name: str) -> bool:
-    """Whether the sandbox exists, with a backend failure read as "no" (the locked step re-checks)."""
+    """Best-effort existence probe for scratch-clone bookkeeping, not provisioning."""
     try:
         return bool(common._adapter(backend).exists(name))
     except common._ADAPTER_ERRORS:
@@ -1399,8 +1419,7 @@ def _forget_scoped_token(backend: str, name: str) -> None:
 def _create_locked(parsed, emit_json: bool, backend: str, name: str, workspace: str, cli_kits: list[str],
                    stored_token: bool = False, opts: _CreateOpts = _NO_OPTS) -> int:
     """The body of ``create`` once the sandbox's lifecycle lock is held."""
-    adapter = common._adapter(backend)
-    if adapter.exists(name):
+    if _provisioning_exists(backend, name):
         # A sandbox created meanwhile is not this create's: its token stays.
         return common._operational_failure(
             "create",
@@ -1507,8 +1526,13 @@ def run_recreate(parsed, emit_json: bool, backend: str) -> int:
                 fresh_launch.existing_profile(name, record)
             except msb.MsbError as exc:
                 return common._operational_failure("create", exc.code, exc.message, exc.remediation, emit_json)
-        # The new guest binds its secrets at create; the prompt runs before the lock.
-        _scope_advice(backend, name, common._mount_workspace(backend, record["workspace"]), emit_json)
+    if backend == "msb":
+        # Inventory failure is not an absent guest eligible for a fresh create.
+        # Refuse before advice can store or re-feed a credential for this name.
+        _provisioning_exists(backend, name)
+        if record.get("workspace"):
+            # The new guest binds its secrets at create; the prompt runs before the lock.
+            _scope_advice(backend, name, common._mount_workspace(backend, record["workspace"]), emit_json)
     try:
         with lock.sandbox_lock(backend, name):
             if getattr(parsed, "no_provider_kits", False):  # the flag (already applied) wins
@@ -1569,6 +1593,7 @@ def _recreate_locked(name: str, emit_json: bool, backend: str) -> int:
             f"remove it with 'acq rm {name}' and create it again",
             emit_json,
         )
+    _provisioning_exists(backend, name)
     clone_src, exit_code = _recreate_clone_source(name, record, workspace, emit_json)
     if exit_code is not None:
         return exit_code
@@ -1656,7 +1681,7 @@ def _recreate_msb(
     try:
         # Preserve host records + secrets; lose only the guest filesystem. A guest
         # already removed out of band has nothing to destroy.
-        if msb.exists(name):
+        if _provisioning_exists("msb", name):
             msb.remove(name)
         data = _create_sandbox("msb", agent, workspace, name, image, plan.agent_kit, plan=plan, clone_src=clone_src,
                                extra_workspaces=tuple(record.get("extra_workspaces", [])),
@@ -1697,9 +1722,11 @@ def _declared_create_ports(name: str) -> tuple[tuple[str, int], ...]:
     guest already gone, or one whose ports cannot be read, has none; the
     recreation then maps its ports as a fresh create would, with a warning.
     """
+    # Only port inspection is best-effort. A failed inventory must not be
+    # swallowed here and retried as permission to replace the guest.
+    if not _provisioning_exists("msb", name):
+        return ()
     try:
-        if not msb.exists(name):
-            return ()
         entries = msb.ports(name)
     except msb.MsbError as exc:
         _warn(f"the port mappings of '{name}' could not be read ({exc.message}); "
@@ -1736,9 +1763,8 @@ def _run_prepare_locked(
     the scope prompt stored (``stored_token``) is removed again when the create
     fails.
     """
-    adapter = common._adapter(backend)
     clone = common.clone_requested(parsed)
-    if not adapter.exists(name):
+    if not _provisioning_exists(backend, name):
         # The guest may have disappeared since the unlocked re-attach decision.
         if clone:
             exit_code = _clone_path_failure("run", backend, parsed.path, emit_json)
@@ -1866,7 +1892,7 @@ def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.E
     if target in common.KNOWN_AGENTS:
         typed = common._logical_abspath((parsed.path or ".").removesuffix(":ro"))
         name = parsed.name or common._derive_name(target, typed)
-        if _exists_quietly(backend, name):
+        if _provisioning_exists(backend, name):
             if backend == "msb":
                 _run_existing_msb_locked(name, target)
             # A re-attach uses existing mounts, so only the recorded paths are checked.
@@ -1883,7 +1909,7 @@ def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.E
                 raise RuntimeError("resolved unexpectedly unresolved")
             workspace = common._mount_workspace(backend, resolved)
         cli_kits = _cli_kit_refs(parsed.kit)
-        if not _exists_quietly(backend, name):
+        if not _provisioning_exists(backend, name):
             if backend == "msb" and target == "opencode":
                 exit_code = _preflight_new(backend, target, cli_kits, parsed.image, "run", emit_json,
                                            opts.extra_refs())
@@ -1905,7 +1931,7 @@ def _run_run_owned(parsed, emit_json: bool, backend: str, launches: contextlib.E
         try:
             with lock.sandbox_lock(backend, name):
                 instance = None
-                if backend == "msb" and msb.exists(name):
+                if backend == "msb" and _provisioning_exists(backend, name):
                     fresh_launch.session_guard_locked(name)
                     instance = fresh_launch._session_instance(name)
                 data, exit_code = _run_prepare_locked(parsed, emit_json, backend, target, name, workspace, cli_kits,
@@ -2057,7 +2083,7 @@ def _offer_msb_refresh(name: str, emit_json: bool, parsed) -> None:
     # A prompt must not hold the lifecycle lock. This read is advisory only:
     # final record selection, heal and launch still occur in a new locked phase.
     with lock.sandbox_lock("msb", name):
-        if not msb.exists(name):
+        if not _provisioning_exists("msb", name):
             return
         record = state.record_read("msb", name)
         fresh_launch.session_guard_locked(name)

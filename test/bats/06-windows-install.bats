@@ -398,10 +398,16 @@ teardown() {
   assert_regex "$installer" "'attestation', 'verify'"
   assert_regex "$installer" 'verified attestation'
   assert_regex "$installer" 'attestation absent'
-  assert_regex "$installer" 'throw "attestation verification failed'
-  # An old gh without the subcommand is "no verifier"; success needs gh's own line.
+  assert_regex "$installer" '\$failure = "attestation verification failed'
+  assert_regex "$installer" 'catch \{ throw \$failure \}'
+  # A missing subcommand is "no verifier"; present tooling must support the
+  # structured-result contract, not an English success message (ADR-0060).
   assert_regex "$installer" "'attestation', 'verify', '--help'"
-  assert_regex "$installer" "-cmatch 'Verification succeeded'"
+  refute_regex "$installer" "-cmatch 'Verification succeeded'"
+  assert_regex "$installer" 'acq-attestation-verified'
+  assert_regex "$installer" '2\.100\.0'
+  assert_regex "$installer" '\-\-format'
+  assert_regex "$installer" '\-\-jq'
   assert_regex "$installer" 'ACQ_INSTALL_NO_ATTESTATION'
   assert_regex "$installer" '\$NoAttestation.*-not \$Resolved.IsUrl'
 }
