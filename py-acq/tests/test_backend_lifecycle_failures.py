@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import pytest
+
 from acq_py import (
     kit_msb,
     kit_sbx,
@@ -185,7 +186,9 @@ if args[0] == "remove":
             raise SystemExit(rc)
     print("backend-private-diagnostic", file=sys.stderr)
     raise SystemExit(1)
-if args[0] == "list" and os.environ["REMOVAL_OUTCOME"] in ("unknown", "success"):
+# The outage belongs to recovery, after create succeeded and removal was tried.
+if (args[0] == "list" and Path(os.environ["RECOVERY_SNAPSHOT"]).exists()
+        and os.environ["REMOVAL_OUTCOME"] in ("unknown", "success")):
     print("backend-private-diagnostic", file=sys.stderr)
     raise SystemExit(1)
 raise SystemExit(_stub_msb.main(["msb", *args]))

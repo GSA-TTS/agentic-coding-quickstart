@@ -316,10 +316,28 @@ def test_msb_specific_image_wins(backend, monkeypatch, tmp_path, capsys):
 
 
 def test_reattach_race_revalidates_before_create(backend, monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(lifecycle, "_exists_quietly", lambda *a: True)
+    adapter = msb if backend == "msb" else sbx
+    present = True
+    rechecks = []
+    original = lifecycle._run_prepare_locked
+
+    def removed_before_locked_recheck(*args, **kwargs):
+        nonlocal present
+        present = False
+        rechecks.append("locked")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(adapter, "list_names", lambda: ["gone"] if present else [])
+    monkeypatch.setattr(lifecycle, "_run_prepare_locked", removed_before_locked_recheck)
     monkeypatch.setattr(lifecycle, "_scope_advice", lambda *a: False)
     monkeypatch.setattr(lifecycle, "_create_sandbox", lambda *a, **kw: pytest.fail("unsafe raced create"))
     primary = workspace(tmp_path, "primary")
+    if backend == "msb":
+        # The preflight's existing guest needs a real host identity until the
+        # simulated removal at the locked recheck, not a native lookup of a fake.
+        state.record_write("msb", "gone", agent="shell", workspace=primary)
+        msb.HeldRecord("gone", complete=True).save()
     rc, doc, _ = invoke(capsys, backend, "run", "shell", primary, "/bad:path", "--name", "gone")
+    assert rechecks == ["locked"], doc
     assert rc == 1
     assert "contains ':'" in doc["error"]["message"]
