@@ -90,6 +90,33 @@ def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monke
     subprocess.run(['sh', '-n', str(dist / 'install.sh')], check=True)
 
 
+def test_generated_windows_installer_preserves_contained_candidate_probe(tmp_path, monkeypatch):
+    dist = make_candidate(tmp_path, monkeypatch)
+    installers.generate(dist, '5.0.0-rc.1', 'a' * 40)
+    source = (ROOT / 'install.ps1').read_text()
+    generated = (dist / 'install.ps1').read_text()
+    start, end = 'function Initialize-PreviewProbe {', 'function Test-PreviewVersionFiles {'
+    probe = source.split(start, 1)[1].split(end, 1)[0]
+    assert generated.split(start, 1)[1].split(end, 1)[0] == probe
+    for required in ('CreateJobObjectW(IntPtr.Zero, null)', 'KillOnClose = 0x2000',
+                     'new IntPtr(0x2000D)', 'new IntPtr(0x20002)',
+                     'Suspended | ExtendedStartup', 'ResumeThread(process.Thread)',
+                     'PeekNamedPipe', 'Math.Min(available, (uint)Quantum)',
+                     'StreamLimit = 65536', 'clock.ElapsedMilliseconds >= 30000',
+                     'clock.ElapsedMilliseconds < 5000', 'TerminateJobObject(job, 1)',
+                     'EmptyJob() && output.Eof && error.Eof', 'cleanup unconfirmed',
+                     'SingleObject($output)', '$reports.Count -ne 1'):
+        assert required in probe
+    for forbidden in ('ReadToEnd', '.Kill()', 'AssignProcessToJobObject', 'StepJob',
+                      'CREATE_BREAKAWAY_FROM_JOB'):
+        assert forbidden not in probe
+    wrapper = probe.split('function Test-PreviewCandidateLauncher {', 1)[1]
+    assert wrapper.index('try {') < wrapper.index('[Environment]::SetEnvironmentVariable')
+    assert 'foreach ($name in $saved.Keys)' in wrapper
+    activation = source.split('function Install-PreviewVersion {', 1)[1].split('\nfunction ', 1)[0]
+    assert activation.index('Test-PreviewCandidateLauncher $destination') < activation.index('Set-PreviewOwnedShim')
+
+
 def test_publish_wrong_attempt_never_writes(tmp_path, monkeypatch):
     dist = make_candidate(tmp_path, monkeypatch)
     candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')

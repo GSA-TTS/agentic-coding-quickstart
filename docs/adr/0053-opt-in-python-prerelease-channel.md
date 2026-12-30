@@ -183,6 +183,36 @@ destinations. Offline regression evidence belongs in
 `py-acq/tests/test_preview_windows.py`; these fixtures do not replace native
 real-package acceptance required by ADR-0081.
 
+## Proposed local amendment (2026-12-30): Windows validation lifetime
+
+This amendment is a local implementation proposal, not publication approval or
+native qualification evidence. Candidate validation under Windows PowerShell
+5.1 and PowerShell 7 uses a lazily compiled, embedded Win32 helper so downloaded
+installers remain self-contained. Each real PS1/CMD probe owns an unnamed,
+noninheritable kill-on-close job. An explicit handle list passes only NUL stdin
+and the two output pipes; a job-list process attribute attaches the suspended
+child atomically at creation, before its primary thread is resumed. Unsupported
+job-list creation or incompatible enclosing jobs fail closed, without breakaway
+or an uncontained fallback. The supported baseline is Windows 11 / Server 2022.
+
+Success requires a zero direct exit, EOF on both pipes, an empty job, and one
+JSON report matching verified provenance. A monotonic 30-second execution
+budget includes descendant exit and EOF. Fair, available-byte pipe polling caps
+each stream at 64 KiB. Failure terminates the job and confirms direct-process
+exit and job emptiness within one additional five-second cleanup budget;
+unconfirmed cleanup is reported distinctly. All handles and attribute storage
+are released, retaining kill-on-close through final disposal. Environment
+changes are restored even when setup fails. Activation remains after validation.
+
+Parent-only termination, unbounded asynchronous reads, post-start assignment and
+the host-execution helper's breakaway/fallback semantics do not meet this
+validation contract. The cost of the embedded helper is additional interop code
+and fail-closed refusal on unsupported hosts. It bounds the owned process tree,
+not hostile same-user activity or arbitrary external services. Native regression
+coverage belongs in `py-acq/tests/test_preview_windows.py`, with generated-script
+parity in `py-acq/tests/test_python_release.py`; both PowerShell editions and
+real-package acceptance still require isolated native validation.
+
 ## Alternatives and Tradeoffs
 
 Making Python the default immediately is simpler, but contradicts the agreed

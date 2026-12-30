@@ -5,6 +5,7 @@ reparse-point or Windows PowerShell 5.1 argument behavior.
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -14,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -58,7 +60,7 @@ foreach ($node in $ast.EndBlock.Statements) {{
     return subprocess.run([str(powershell), "-NoLogo", "-NoProfile", "-File", str(script)], env=_windows_powershell_environment(), capture_output=True, timeout=60)
 
 
-def _installer_diagnostic_script(args):
+def _installer_diagnostic_script(args, installer_path=None):
     # Literal parameter tokens preserve script binding (splatting a string array
     # would treat named parameters as positional values). This private harness
     # accepts only the flags used by these tests, never arbitrary PowerShell code.
@@ -71,7 +73,7 @@ def _installer_diagnostic_script(args):
         tokens.append(flag)
         if flag in values:
             tokens.append("'" + next(remaining).replace("'", "''") + "'")
-    installer = str(ROOT / "install.ps1").replace("'", "''")
+    installer = str(installer_path or ROOT / "install.ps1").replace("'", "''")
     # No Utility/Archive imports: retain the cold-entry reproduction. Restrict
     # Get-Command to already imported commands so diagnostics cannot autoload
     # Get-FileHash and hide the very failure being investigated.
@@ -442,7 +444,7 @@ def upgrade_runtime(tmp_path_factory):
     return runtime
 
 
-def _upgrade_release(tmp_path, runtime, version, *, fault=None):
+def _upgrade_release(tmp_path, runtime, version, *, fault=None, fixture_directory=None):
     release = tmp_path / version
     release.mkdir()
     revision = ("2" if version == _UPGRADE_OLD else "3") * 40
@@ -453,12 +455,16 @@ def _upgrade_release(tmp_path, runtime, version, *, fault=None):
             "data['argv'] = sys.argv[1:]\n"
             "print(json.dumps({'schema_version': 1, 'command': 'version', 'data': data}))\n"
             "raise SystemExit(23 if 'fixture-exit' in sys.argv else 0)\n")
+    if fixture_directory is not None:
+        main = _probe_fixture_main(data, fault, fixture_directory)
     archive = release / "acq-windows-x64.zip"
     with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
         for name in ("acq", "acq.ps1", "acq-python.ps1", "acq-python.cmd"):
             body = (ROOT / name).read_bytes()
             if fault == "launcher" and name == "acq-python.ps1":
                 body = b"exit 19\n"
+            if fault == "cmd-report" and name == "acq-python.cmd":
+                body = b"@echo off\r\necho {not json\r\nexit /b 0\r\n"
             z.writestr(name, body)
         z.writestr("acq.backends/common.sh", "# fixture backend\n")
         z.writestr("py-acq/src/acq_py/__init__.py", f'__version__ = "{version}"\n')
@@ -746,3 +752,219 @@ def _observe_prompt_then_answer(powershell, outer, env):
         reader.join(timeout=2)
         for stream in (child.stdin, child.stdout, child.stderr):
             stream.close()
+
+
+@pytest.fixture(params=["powershell51", "pwsh7"])
+def probe_shell(request, pwsh_test_settings):
+    if request.param == "powershell51":
+        return Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    configured, required = pwsh_test_settings
+    path = configured or shutil.which("pwsh")
+    if not path:
+        if required:
+            pytest.fail("PowerShell 7 is required by ACQ_TEST_REQUIRE_PWSH")
+        pytest.skip("PowerShell 7 is not installed")
+    return Path(path).resolve()
+
+
+class _FixtureJob:
+    """Independent test containment; assignment precedes the file-gated script.
+
+    Do not use the installer helper to clean up its own regression fixtures.
+    Windows x64 JOBOBJECT_EXTENDED_LIMIT_INFORMATION is 144 bytes, with the
+    basic LimitFlags DWORD at offset 16; accounting ActiveProcesses is at 40.
+    """
+
+    def __init__(self):
+        from ctypes import wintypes
+        assert ctypes.sizeof(ctypes.c_void_p) == 8, "Windows x64 fixture required"
+        self.api = ctypes.WinDLL("kernel32", use_last_error=True)
+        signatures = {
+            "CreateJobObjectW": ([ctypes.c_void_p, wintypes.LPCWSTR], wintypes.HANDLE),
+            "SetInformationJobObject": ([wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD], wintypes.BOOL),
+            "QueryInformationJobObject": ([wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p], wintypes.BOOL),
+            "AssignProcessToJobObject": ([wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
+            "TerminateJobObject": ([wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
+            "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
+        }
+        for name, (arguments, result) in signatures.items():
+            function = getattr(self.api, name)
+            function.argtypes, function.restype = arguments, result
+        self.handle = self.api.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        limits = ctypes.create_string_buffer(144)
+        ctypes.c_uint32.from_buffer(limits, 16).value = 0x2000
+        if not self.api.SetInformationJobObject(self.handle, 9, limits, len(limits)):
+            self.api.CloseHandle(self.handle)
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def active(self):
+        accounting = ctypes.create_string_buffer(48)
+        if not self.api.QueryInformationJobObject(self.handle, 1, accounting, len(accounting), None):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return ctypes.c_uint32.from_buffer(accounting, 40).value
+
+    def close(self):
+        try:
+            self.api.TerminateJobObject(self.handle, 1)
+            deadline = time.monotonic() + 5
+            while self.active() and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert self.active() == 0, "independent fixture cleanup unconfirmed"
+        finally:
+            self.api.CloseHandle(self.handle)
+
+
+def _bounded_probe_entry(tmp_path, shell, script):
+    """No communicate/EOF wait; file-gated assignment and independent 55s watchdog."""
+    gate = tmp_path / "start-probe"
+    wrapper = tmp_path / "bounded-probe.ps1"
+    quoted = str(gate).replace("'", "''")
+    wrapper.write_text(
+        "$ErrorActionPreference='Stop'\n"
+        "$wait=[Diagnostics.Stopwatch]::StartNew()\n"
+        f"while (-not [IO.File]::Exists('{quoted}')) {{\n"
+        " if ($wait.Elapsed.TotalSeconds -gt 10) { exit 98 }; Start-Sleep -Milliseconds 10\n"
+        "}\n" + script, encoding="utf-8")
+    job = _FixtureJob()
+    child = None
+    start = time.monotonic()
+    out, err = tmp_path / "probe.out", tmp_path / "probe.err"
+    try:
+        with out.open("wb") as stdout, err.open("wb") as stderr:
+            child = subprocess.Popen(
+                [str(shell), "-NoLogo", "-NoProfile", "-File", str(wrapper)],
+                stdin=subprocess.DEVNULL, stdout=stdout, stderr=stderr,
+                env=_windows_powershell_environment())
+            if not job.api.AssignProcessToJobObject(job.handle, int(child._handle)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            gate.touch()
+            child.wait(timeout=55)
+        elapsed = time.monotonic() - start
+        # Before fixture cleanup: escaped inner-job descendants must fail the test.
+        deadline = time.monotonic() + 1
+        while job.active() and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert job.active() == 0, "candidate returned with live descendants"
+        with out.open("rb") as stream:
+            output = stream.read(131072)
+        with err.open("rb") as stream:
+            error = stream.read(131072)
+        return subprocess.CompletedProcess([], child.returncode, output, error), elapsed
+    finally:
+        try:
+            job.close()
+        finally:
+            if child is not None and child.poll() is None:
+                child.kill()  # Covers failure to assign the still-gated supervisor.
+                child.wait(timeout=5)
+
+
+def _probe_fixture_main(data, fault, directory):
+    report = json.dumps({"schema_version": 1, "command": "version", "data": data})
+    prefix = "import os, pathlib, subprocess, sys, time\n"
+    if fault == "malformed":
+        return prefix + "print('{not json}')\n"
+    if fault == "multi":
+        return prefix + f"print({report!r}); print({report!r})\n"
+    if fault == "array":
+        return prefix + f"print({('[' + report + ',' + report + ']')!r})\n"
+    if fault in ("stdout", "stderr"):
+        return prefix + f"sys.{fault}.write('x' * 65537); sys.{fault}.flush()\n"
+    if fault in ("valid", "cmd-report"):
+        # Exercise both streams near, but below, their independent limits.
+        return (prefix + "assert sys.stdin.read() == '', 'stdin was not NUL'\n"
+                + f"sys.stderr.write('e' * 60000)\nprint({report!r} + ' ' * 60000)\n")
+    marker = directory / "descendant-ready"
+    leaf = ("import os,pathlib,time; "
+            f"pathlib.Path({str(marker)!r}).write_text(str(os.getpid())); time.sleep(90)")
+    options = ", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL" if fault == "closed" else ""
+    spawn = f"subprocess.Popen([sys.executable, '-I', '-c', {leaf!r}]{options})\n"
+    if fault == "grandchild":
+        middle = "import subprocess,sys; " + spawn
+        spawn = f"subprocess.Popen([sys.executable, '-I', '-c', {middle!r}])\n"
+    return (prefix + spawn + f"marker=pathlib.Path({str(marker)!r})\n"
+            "deadline=time.monotonic()+5\n"
+            "while not marker.exists() and time.monotonic()<deadline: time.sleep(.01)\n"
+            "assert marker.exists(), 'descendant did not start'\n"
+            f"print({report!r}, flush=True)\n"
+            + ("raise SystemExit(23)\n" if fault == "nonzero-descendant" else ""))
+
+
+@pytest.mark.parametrize("generated", [False, True], ids=["checkout", "generated"])
+@pytest.mark.parametrize("fault", ["valid", "held-stdout", "closed", "grandchild",
+                                  "nonzero-descendant", "stdout", "stderr", "malformed",
+                                  "multi", "array", "cmd-report"])
+def test_windows_candidate_lifetime(tmp_path, upgrade_runtime, probe_shell, generated, fault):
+    old = _upgrade_release(tmp_path, upgrade_runtime, _UPGRADE_OLD)
+    new = _upgrade_release(tmp_path, upgrade_runtime, _UPGRADE_NEW,
+                           fault=fault, fixture_directory=tmp_path)
+    root = _upgrade_legacy(tmp_path, old)
+    before = {name: (root / "bin" / name).read_bytes() for name in ("acq-python.ps1", "acq-python.cmd")}
+    installer = ROOT / "install.ps1"
+    if generated:
+        from scripts.release_installers import generate
+        spec = json.loads((ROOT / "installer/assets.json").read_text())
+        for platform in spec["platforms"].values():
+            path = new / platform["archive"]
+            if not path.exists():
+                path.write_bytes(b"unused non-Windows fixture")
+        generate(new, _UPGRADE_NEW, "3" * 40)
+        installer = new / "install.ps1"
+    args = ("-Channel", "python", "-Version", _UPGRADE_NEW, "-InstallDir", str(root),
+            "-Source", str(new), "-Sha256", hashlib.sha256((new / "SHA256SUMS").read_bytes()).hexdigest(),
+            "-Yes", "-NoPrereqCheck")
+    result, elapsed = _bounded_probe_entry(
+        tmp_path, probe_shell, _installer_diagnostic_script(args, installer))
+    assert elapsed < 50, result.stderr.decode(errors="replace")
+    if fault == "valid":
+        assert result.returncode == 0, result.stderr.decode(errors="replace")
+        assert (root / "bin/acq-python.ps1").read_bytes() != before["acq-python.ps1"]
+    else:
+        assert result.returncode != 0, result.stdout
+        assert {name: (root / "bin" / name).read_bytes() for name in before} == before
+        if fault in ("held-stdout", "closed", "grandchild"):
+            assert (tmp_path / "descendant-ready").is_file()
+            assert b"candidate launcher timed out" in result.stderr
+            assert elapsed >= 30
+        elif fault in ("stdout", "stderr"):
+            assert f"{fault} exceeded 64 KiB".encode() in result.stderr
+        elif fault == "nonzero-descendant":
+            assert (tmp_path / "descendant-ready").is_file()
+            assert b"candidate launcher failed" in result.stderr
+        elif fault == "malformed":
+            assert b"candidate launcher returned malformed JSON" in result.stderr
+        else:
+            assert b"candidate launcher must return one report object" in result.stderr
+        # Unconfirmed cleanup is never silently reported as an ordinary failure.
+        assert b"cleanup unconfirmed" not in result.stderr, result.stderr
+
+
+def test_windows_probe_setup_failure_restores_environment(tmp_path, probe_shell):
+    installer = str(ROOT / "install.ps1").replace("'", "''")
+    provenance = tmp_path / "provenance.json"
+    provenance.write_text(json.dumps({"acq": {
+        "acq_version": _UPGRADE_NEW, "source_revision": "3" * 40}}))
+    quoted = str(provenance).replace("'", "''")
+    code = f"""
+$tokens=$null; $errors=$null
+$ast=[Management.Automation.Language.Parser]::ParseFile('{installer}',[ref]$tokens,[ref]$errors)
+if ($errors.Count) {{ throw 'installer parse failed' }}
+foreach ($node in $ast.EndBlock.Statements) {{
+ if ($node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -ne 'Invoke-StableBashInstall') {{
+  . ([scriptblock]::Create($node.Extent.Text))
+ }}
+}}
+$Version='{_UPGRADE_NEW}'
+$names=@('ACQ_RUNTIME','ACQ_VERSION','ACQ_SOURCE_REVISION','PYTHONHOME','PYTHONPATH','PYTHONDONTWRITEBYTECODE')
+foreach ($name in $names) {{ [Environment]::SetEnvironmentVariable($name,'fixture-original','Process') }}
+function Initialize-PreviewProbe {{ throw 'injected setup failure' }}
+try {{ Test-PreviewCandidateLauncher '{str(tmp_path).replace("'", "''")}' '{quoted}'; throw 'missing failure' }}
+catch {{ if ($_.Exception.Message -ne 'injected setup failure') {{ throw }} }}
+foreach ($name in $names) {{
+ if ([Environment]::GetEnvironmentVariable($name,'Process') -cne 'fixture-original') {{ throw 'environment not restored' }}
+}}
+"""
+    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
