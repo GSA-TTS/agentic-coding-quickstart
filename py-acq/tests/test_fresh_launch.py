@@ -792,6 +792,7 @@ def test_other_agent_token_cannot_reattach_recorded_opencode(monkeypatch, tmp_pa
     monkeypatch.setattr(lock, "sandbox_lock", sandbox)
     monkeypatch.setattr(fresh_launch, "require_session_backend", lambda: None)
     monkeypatch.setattr(msb, "exists", lambda name: True)
+    monkeypatch.setattr(msb, "list_names", lambda: ["box"])
     monkeypatch.setattr(lifecycle.state, "record_read", lambda *args: {"agent": "opencode"})
     monkeypatch.setattr(lifecycle, "_scope_advice", lambda *args: pytest.fail("mismatch reached effects"))
     monkeypatch.setattr(lifecycle, "_heal_on_reattach", lambda *args: pytest.fail("mismatch healed"))
@@ -855,6 +856,7 @@ def test_run_early_record_schema_refusal_uses_structured_boundary(monkeypatch, t
         raise state.StateSchemaError("synthetic unsupported record schema")
 
     monkeypatch.setattr(msb, "exists", lambda name: True)
+    monkeypatch.setattr(msb, "list_names", lambda: ["box"])
     monkeypatch.setattr(fresh_launch, "require_session_backend", lambda: None)
     monkeypatch.setattr(lifecycle.state, "record_read", unreadable)
     monkeypatch.setattr(lifecycle, "_create_opts", lambda *args: (lifecycle._NO_OPTS, None))
