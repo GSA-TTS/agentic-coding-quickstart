@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/attach-missing",
-  "oracle": "ADR-0056 §1 attach fails closed (sandbox_not_found, exit 1) on a missing sandbox",
+  "oracle": "ADR-0082: production MSB attach refuses unqualified interactive transport even when the requested sandbox is absent",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -9,7 +9,7 @@
     "argv": ["{acq}", "--backend", "msb", "--json", "attach", "nope"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
-      "ACQ_MSB_VERSION": "0.7.7",
+      "ACQ_MSB_VERSION": "0.8.4",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
       "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}"
@@ -25,7 +25,7 @@
       "value": {
         "schema_version": 1,
         "command": "attach",
-        "error": {"code": "sandbox_not_found"}
+        "error": {"code": "unsupported_capability", "message": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported"}
       },
       "normalize": []
     },

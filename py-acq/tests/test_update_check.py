@@ -64,6 +64,9 @@ def _tty(monkeypatch, answer: str):
 
 @pytest.mark.parametrize("form", ["agent", "name"])
 def test_a_stale_sandbox_gets_the_advisory_without_a_terminal(monkeypatch, tmp_path, capsys, form):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = _created(monkeypatch, tmp_path, capsys)
     argv = ["run", "shell", str(ws), "--name", "box"] if form == "agent" else ["run", "box"]
     rc, out, err = _invoke(capsys, "--backend", "msb", *argv)
@@ -75,6 +78,9 @@ def test_a_stale_sandbox_gets_the_advisory_without_a_terminal(monkeypatch, tmp_p
 
 
 def test_an_unrecorded_bundle_is_reported_as_unknown(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys, seed=None)
     monkeypatch.setenv(kits.PROVENANCE_SEED_ENV, json.dumps({}))
     rc, _, err = _invoke(capsys, "--backend", "msb", "run", "box")
@@ -82,6 +88,9 @@ def test_an_unrecorded_bundle_is_reported_as_unknown(monkeypatch, tmp_path, caps
 
 
 def test_a_current_sandbox_gets_nothing(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys, seed=kits.CONTROL_PLANE_REF)
     rc, _, err = _invoke(capsys, "--backend", "msb", "run", "box")
     assert rc == 0 and "kit bundle" not in err
@@ -89,6 +98,9 @@ def test_a_current_sandbox_gets_nothing(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.parametrize("how", ["flag", "env"])
 def test_the_check_can_be_switched_off(monkeypatch, tmp_path, capsys, how):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = _created(monkeypatch, tmp_path, capsys)
     _tty(monkeypatch, "y\n")
     monkeypatch.setattr(lifecycle, "_refresh_bundle", lambda *a: pytest.fail("refreshed"))
@@ -100,6 +112,9 @@ def test_the_check_can_be_switched_off(monkeypatch, tmp_path, capsys, how):
 
 
 def test_only_zero_switches_it_off(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     monkeypatch.setenv("ACQ_UPDATE_CHECK", "no")
     rc, _, err = _invoke(capsys, "--backend", "msb", "run", "box")
@@ -114,6 +129,9 @@ def test_create_accepts_the_flag(monkeypatch, tmp_path, capsys):
 
 
 def test_json_never_prompts_even_at_a_terminal(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(common, "_stdin_is_terminal", lambda: True)
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
@@ -126,6 +144,9 @@ def test_json_never_prompts_even_at_a_terminal(monkeypatch, tmp_path, capsys):
 
 @pytest.mark.parametrize("answer", ["y\n", "Y\n", "yes\n", "YES\n"])
 def test_a_yes_at_a_terminal_refreshes(monkeypatch, tmp_path, capsys, answer):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     _tty(monkeypatch, answer)
     calls = []
@@ -137,6 +158,9 @@ def test_a_yes_at_a_terminal_refreshes(monkeypatch, tmp_path, capsys, answer):
 
 @pytest.mark.parametrize("answer", ["", "\n", "n\n", "yep\n"])
 def test_anything_else_declines_and_the_run_goes_on(monkeypatch, tmp_path, capsys, answer):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     _tty(monkeypatch, answer)
     monkeypatch.setattr(lifecycle, "_refresh_bundle", lambda *a: pytest.fail("refreshed"))
@@ -146,6 +170,9 @@ def test_anything_else_declines_and_the_run_goes_on(monkeypatch, tmp_path, capsy
 
 
 def test_the_refresh_reapplies_through_kit_update_and_never_fails_the_run(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     _tty(monkeypatch, "y\n")
     seen = []
@@ -162,6 +189,9 @@ def test_the_refresh_reapplies_through_kit_update_and_never_fails_the_run(monkey
 
 
 def test_a_successful_refresh_reports_on_stderr(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys)
     _tty(monkeypatch, "y\n")
 
@@ -175,6 +205,9 @@ def test_a_successful_refresh_reports_on_stderr(monkeypatch, tmp_path, capsys):
 
 
 def test_the_status_is_read_before_the_heal_records_the_bundle_current(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(monkeypatch, tmp_path, capsys, seed=None)
     path = kits._provenance_path("msb", "box")
     doc = json.loads(path.read_text(encoding="utf-8"))

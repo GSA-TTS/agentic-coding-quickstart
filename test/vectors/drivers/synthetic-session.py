@@ -35,6 +35,9 @@ def main():
         raise ValueError("synthetic session requires a CLI and the bundled MSB fake")
     tests = Path(__file__).resolve().parents[3] / "py-acq" / "tests"
     env = dict(os.environ)
+    label = env.get("ACQ_VECTOR_ADMISSION_FIXTURE")
+    if label is not None and label != "historical-interactive":
+        raise ValueError("unknown synthetic admission fixture label")
     env["PYTHONPATH"] = os.pathsep.join((str(tests / "subprocess_fixture"), str(tests),
                                        env.get("PYTHONPATH", "")))
     # A running catalog entry is not host authority. Supply the explicit shell

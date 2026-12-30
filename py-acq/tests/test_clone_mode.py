@@ -502,6 +502,9 @@ def _remediation(exc: msb.MsbError) -> str:
 
 
 def test_20_clone_on_an_existing_sandbox_notes_it_applies_only_at_create(env, monkeypatch, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     monkeypatch.setenv("ACQ_MSB_STUB_CATALOG", json.dumps({"clnreattach": "running"}))
     state.record_write("msb", "clnreattach", workspace=str(env), agent="shell")
     seen = _msb_spy(monkeypatch)
@@ -1153,7 +1156,10 @@ def test_65_host_side_git_refuses_to_run_when_the_isolation_cannot_be_applied(en
 # ---------------------------------------------------------------------------
 
 
-def test_run_agent_path_clone_creates_on_a_clone_and_reports_it(env, tmp_path, capsys):
+def test_run_agent_path_clone_creates_on_a_clone_and_reports_it(env, tmp_path, capsys, monkeypatch):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     rc, doc, err = _acq(capsys, "run", "shell", str(env), "--clone")
     assert rc == 0, err
     assert doc["data"]["action"] == "created" and doc["data"]["clone"] is True
@@ -1169,6 +1175,9 @@ def test_create_json_reports_clone_only_in_clone_mode(env, capsys):
 
 
 def test_run_name_ignores_acq_clone_silently(env, monkeypatch, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     assert _create(capsys, str(env))[0] == 0
     monkeypatch.setenv("ACQ_CLONE", "1")
     rc, doc, err = _acq(capsys, "run", NAME)

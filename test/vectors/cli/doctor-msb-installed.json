@@ -56,6 +56,14 @@
               "status": "pass"
             },
             {
+              "id": "backend-msb-session-version",
+              "status": "warn"
+            },
+            {
+              "id": "backend-msb-interactive",
+              "status": "warn"
+            },
+            {
               "id": "state",
               "status": "pass"
             },

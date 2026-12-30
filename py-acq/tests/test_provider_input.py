@@ -629,6 +629,9 @@ def _run_box(capsys):
     ("no status", errors.PROVIDER_UNREACHABLE),  # not "": Windows drops an empty env var, so the stub default applied
 ])
 def test_attach_refuses_a_key_the_provider_does_not_accept(monkeypatch, tmp_path, capsys, children, answer, code):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     assert _create(capsys, tmp_path)[0] == 0
     monkeypatch.setenv("ACQ_MSB_STUB_PROBE", answer)
@@ -643,6 +646,9 @@ def test_attach_refuses_a_key_the_provider_does_not_accept(monkeypatch, tmp_path
 
 @pytest.mark.provider_key
 def test_attach_with_an_accepted_key_probes_then_launches(monkeypatch, tmp_path, capsys, children):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     assert _create(capsys, tmp_path)[0] == 0
     children.clear()
@@ -654,6 +660,9 @@ def test_attach_with_an_accepted_key_probes_then_launches(monkeypatch, tmp_path,
 
 @pytest.mark.provider_key
 def test_a_transient_provider_error_warns_and_attaches(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     assert _create(capsys, tmp_path)[0] == 0
     monkeypatch.setenv("ACQ_MSB_STUB_PROBE", "503|0")
@@ -663,6 +672,9 @@ def test_a_transient_provider_error_warns_and_attaches(monkeypatch, tmp_path, ca
 
 @pytest.mark.provider_key
 def test_a_tampered_facts_record_fails_the_attach_closed(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     assert _create(capsys, tmp_path)[0] == 0
     record = provider_input._hc_dir("msb", "box") / provider_input.RECORD_KEY

@@ -2,7 +2,7 @@
 title: "Legacy Bash/Bats test-suite classification inventory"
 status: current
 date: 2026-11-03
-last_updated: "2026-12-15"
+last_updated: "2026-12-29"
 decision_makers: ["Bret Mogilefsky"]
 category: development-process
 nist_controls: ["SA-11", "CA-2", "CA-7", "SI-2"]
@@ -55,6 +55,34 @@ maps onto these buckets: **valuable → preserve**, **redundant or obsolete →
 retire**, **language-specific → re-express**.
 
 ## Method
+
+### MSB interactive evidence boundary
+
+Under [ADR-0082](adr/0082-bundle-private-sdk-preparation-payload.md), the shipped
+Python MSB run/attach/shell routes refuse before provisioning, readiness or
+guest launch. Existing preserve classifications do not establish availability
+of those routes. SBX behavior and bounded noninteractive SDK exec are separate.
+
+The evidence mapping distinguishes shipped refusal from historical downstream
+requirements:
+
+| Requirement | Current evidence and limit |
+|---|---|
+| Refuse before create/resume; preserve absent/stopped state | `cli/lifecycle-run`, `cli/run-stopped-interactive-refusal`; independent Python-layout-specific seeds, offline subprocess evidence |
+| Production attach/shell refusal, including absent sandbox/host record | `cli/attach-json`, `cli/attach-missing`, `cli/shell-json`, `cli/shell-exit-code`; these no longer prove successful launch or child status |
+| Login-shell success envelope and argv | `cli/historical-shell-json`; explicit synthetic admission only |
+| Shell child exit status | `cli/historical-shell-exit-code`; explicit synthetic admission only; bounded exec remains covered by `cli/exec-exit-code` |
+| Missing host record without agent-to-shell fallback | `cli/historical-attach-missing-record`; explicit synthetic admission only, since production MSB attach refuses earlier |
+| Missing sandbox in downstream attach readiness | `cli/historical-attach-missing-sandbox`; explicit synthetic admission only |
+
+The historical cases retain the real session-version/capability prerequisite,
+but do not qualify native transport or justify retiring a live qualification
+requirement. Attach-specific child status and terminal fidelity remain synthetic
+Tier-2 evidence in `py-acq/tests/test_session_fidelity.py`. The corpus README
+documents direct seeding by `test/vectors/drivers/interactive-refusal.py`; it is not evidence
+that either vector runner implements `invoke.fixtures`.
+
+### Inventory snapshot
 
 Counts are measured from the checkout at `main` `c76b96c`: `@test` blocks in
 `test/bats/*.bats` (64 files, **1053** tests). The counts are that snapshot
@@ -161,7 +189,7 @@ numeric-prefix order.
 | `70-msb-backend.bats` | 20 | preserve | §active_backend + §version floor. Covered by `cli/backend-list-*`, `cli/backend-check-*`. **Mixed → re-express:** `backend set/unset` (persist default) is covered by `cli/backend-set*`, `cli/backend-unset*` and `cli/lifecycle-create-config-sbx`; `prepare`/`doctor --fix` host-readiness has no vector — **gap**. |
 | `71-msb-provision-secrets.bats` | 14 | preserve | §secret binding + provision. Covered by `cli/create-msb-binds-usai`, `cli/secret-set-msb`, `cli/secret-ls-msb`, `cli/secret-rm-msb`, `cli/secret-has-msb-scoped-over-global`, `cli/lifecycle-create`. |
 | `71c-msb-canonical-host-config.bats` | 2 | re-express | §4 host-path canonicalization before mount — host/guest-path fidelity → **gap**. |
-| `72-msb-agent-user.bats` | 37 | preserve | §attach/exec/shell as agent user. Covered by `cli/attach-*`, `cli/exec-*`, `cli/shell-*`. **Mixed → re-express:** TERM forwarding, passwd-shell, workspace `-w` are Tier-2/Tier-3. |
+| `72-msb-agent-user.bats` | 37 | preserve | §attach/exec/shell as agent user. Bounded exec is covered by `cli/exec-*`; shipped MSB attach/shell vectors now prove refusal only. Login-shell behavior is retained under explicit synthetic admission by `cli/historical-shell-json`; it is not production availability. **Mixed → re-express:** TERM forwarding, passwd-shell, workspace `-w` are Tier-2/Tier-3. See the interactive evidence boundary above. |
 | `73-msb-kits-startup.bats` | 14 | re-express | msb create-time startup staging (ADR-0017) is backend-internal; observable "startup command runs" is Tier-3. |
 | `74-msb-restart-durability.bats` | 21 | re-express | §start/restart/stop ordering + secret re-export (no-leak, §5). `cli/lifecycle-stop` covers stop; `cli/start-msb`, `cli/restart-msb`, `cli/start-sbx-unsupported` and `cli/start-missing` cover start/restart and the secret re-export (G8). |
 | `75-msb-kit-security.bats` | 8 | preserve | §kit validate reports hostile mode/phase/name (not silently drops). Covered by `cli/kit-validate-findings`. |
@@ -319,7 +347,7 @@ probing, and `run()` stdin detachment are covered again in `05-install.bats` and
 | scope-less secret set | `40-secret-set.bats` ("no scope errors") | §6 + `cli/secret-set-usage` |
 | exact progress/rendering | `130-progress.bats` (animation frames) | §50 |
 | prompt layout (interactive configure) | `135-configure.bats` (`prompt`/`multiselect`) | §50 |
-| agent-to-shell fallback | (asserted inversely by `cli/attach-json`) | §48 |
+| agent-to-shell fallback | (asserted inversely under explicit synthetic admission by `cli/historical-attach-missing-record`; production MSB attach refuses earlier) | §48 |
 | inspection-failure-as-empty | (asserted inversely by `cli/ports-inspect-failure`) | §48 |
 | guest-writable trusted-state fallback | `81-msb-forged-guest-markers.bats`, `83`/`84` | §48 + §5 |
 

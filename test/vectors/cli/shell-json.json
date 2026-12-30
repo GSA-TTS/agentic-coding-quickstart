@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "id": "cli/shell-json",
-  "oracle": "ADR-0056 §2 --json envelope for shell (login shell as the agent user)",
+  "oracle": "ADR-0082: production MSB shell emits one unsupported envelope, never a successful interactive session",
   "tier": 1,
   "backend": null,
   "platform": "any",
   "invoke": {
-    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\", \"msb\", \"--json\", \"shell\", \"box\"]", "{acq}"],
+    "argv": ["{acq}", "--backend", "msb", "--json", "shell", "box"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
-      "ACQ_MSB_VERSION": "0.7.7",
+      "ACQ_MSB_VERSION": "0.8.4",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
       "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}"
@@ -19,17 +19,17 @@
     "timeout_ms": 5000
   },
   "expect": {
-    "exit": 0,
+    "exit": 1,
     "stdout": {
       "mode": "json",
       "value": {
         "schema_version": 1,
         "command": "shell",
-        "data": {"name": "box", "exit_code": 0}
+        "error": {"code": "unsupported_capability", "message": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported"}
       },
       "normalize": []
     },
-    "stderr": {"mode": "contains", "value": "[stub exec] /bin/sh -l", "normalize": []}
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
   },
   "isolation": {
     "offline": true,
