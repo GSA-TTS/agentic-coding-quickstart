@@ -821,11 +821,28 @@ class _FixtureJob:
             self.api.CloseHandle(self.handle)
 
 
-def _bounded_probe_entry(tmp_path, shell, script):
+class _LiveProbeDescendants(AssertionError):
+    """The probe returned while its still-live supervisor owned descendants."""
+
+
+def _bounded_probe_entry(tmp_path, shell, script, *, verify_before_exit=False):
     """No communicate/EOF wait; file-gated assignment and independent 55s watchdog."""
     gate = tmp_path / "start-probe"
     wrapper = tmp_path / "bounded-probe.ps1"
     quoted = str(gate).replace("'", "''")
+    returned = tmp_path / "probe-returned"
+    release = tmp_path / "release-supervisor"
+    if verify_before_exit:
+        # Keep the process holding the inner job handle alive. Its exit must not
+        # supply the kill-on-close action that this oracle is meant to verify.
+        script += f"""
+[IO.File]::WriteAllText('{str(returned).replace("'", "''")}', 'returned')
+$exitWait=[Diagnostics.Stopwatch]::StartNew()
+while (-not [IO.File]::Exists('{str(release).replace("'", "''")}')) {{
+ if ($exitWait.Elapsed.TotalSeconds -gt 10) {{ throw 'supervisor release timed out' }}
+ Start-Sleep -Milliseconds 10
+}}
+"""
     wrapper.write_text(
         "$ErrorActionPreference='Stop'\n"
         "$wait=[Diagnostics.Stopwatch]::StartNew()\n"
@@ -845,7 +862,25 @@ def _bounded_probe_entry(tmp_path, shell, script):
             if not job.api.AssignProcessToJobObject(job.handle, int(child._handle)):
                 raise ctypes.WinError(ctypes.get_last_error())
             gate.touch()
-            child.wait(timeout=55)
+            if verify_before_exit:
+                deadline = start + 55
+                while not returned.exists() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                assert returned.exists(), "probe did not reach the live-supervisor handshake"
+                assert child.poll() is None, "supervisor exited before descendant observation"
+                # Job termination is asynchronous; permit one bounded reap turn.
+                deadline = min(deadline, time.monotonic() + 1)
+                active = job.active()
+                while active != 1 and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(.01)
+                    active = job.active()
+                assert child.poll() is None, "supervisor exited during descendant observation"
+                assert active >= 1, "outer job did not account for the live supervisor"
+                if active > 1:
+                    raise _LiveProbeDescendants(
+                        f"probe returned with {active - 1} live descendants before supervisor exit")
+                release.touch()
+            child.wait(timeout=max(.01, start + 55 - time.monotonic()))
         elapsed = time.monotonic() - start
         # Before fixture cleanup: escaped inner-job descendants must fail the test.
         deadline = time.monotonic() + 1
@@ -1004,8 +1039,9 @@ def _replace_probe_once(source, before, after):
 def _instrumented_probe_source(installer, fault):
     """Transform ONLY a temporary test assembly, never the shipped installer.
 
-    Each failure still calls Win32 with an intentionally invalid argument. No
-    replacement of Prepare/Run/Cleanup or fake native success is involved.
+    Native failures call Win32 with an intentionally invalid argument; the
+    missing-job-close negative control additionally omits that disposal call.
+    No replacement of Prepare/Run/Cleanup or fake native success is involved.
     Timing wrappers leave the real 30s/5s budgets and polling loops unchanged.
     Allocation wrappers track actual AllocHGlobal/FreeHGlobal calls, not GC.
     """
@@ -1028,8 +1064,13 @@ def _instrumented_probe_source(installer, fault):
         "resume": ('ResumeThread(process.Thread)', 'ResumeThread(IntPtr.Zero)'),
         "cleanup-unconfirmed": ('TerminateJobObject(job, 1);', 'TerminateJobObject(IntPtr.Zero, 1);'),
     }
-    if fault in mutations:
-        source = _replace_probe_once(source, *mutations[fault])
+    native_fault = "cleanup-unconfirmed" if fault == "missing-job-close" else fault
+    if native_fault in mutations:
+        source = _replace_probe_once(source, *mutations[native_fault])
+    if fault == "missing-job-close":
+        # Deliberate negative control: only a temporary test assembly leaks this
+        # raw handle. The independent outer job must reap the retained child.
+        source = _replace_probe_once(source, "Close(ref job);", "// fixture mutation: omit job close")
     assert source.count("Marshal.AllocHGlobal(") == 3
     assert source.count("Marshal.FreeHGlobal(") == 3
     source = source.replace("Marshal.AllocHGlobal(", "FixtureAlloc(")
@@ -1156,7 +1197,7 @@ if ([AcqProbeFixture.CandidateProbe]::FixtureCreates -ne 48) {{ throw 'probe did
     assert result.returncode == 0, result.stderr.decode(errors="replace")
 
 
-@pytest.mark.parametrize("fault", ["timeout", "cleanup-unconfirmed"])
+@pytest.mark.parametrize("fault", ["timeout", "cleanup-unconfirmed", "missing-job-close"])
 def test_windows_probe_phase_deadlines_and_unconfirmed_cleanup(tmp_path, probe_shell, fault):
     candidate_script = tmp_path / "native-candidate.py"
     marker = tmp_path / "native-candidate-started"
@@ -1188,7 +1229,17 @@ Assert-ProbeStorageReleased
 @{{observe_ms=[AcqProbeFixture.CandidateProbe]::FixtureObserveMs;
    cleanup_ms=[AcqProbeFixture.CandidateProbe]::FixtureCleanupMs}} | ConvertTo-Json -Compress
 """
-    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
+    if fault == "missing-job-close":
+        # Require the precise live-descendant rejection, not a compiler failure,
+        # setup failure, missing handshake, or watchdog expiration. The harness
+        # finally block still terminates and confirms the independent outer job.
+        with pytest.raises(_LiveProbeDescendants, match="live descendants before supervisor exit"):
+            _bounded_probe_entry(tmp_path, probe_shell, code, verify_before_exit=True)
+        assert marker.exists()
+        assert (tmp_path / "probe-returned").exists()
+        assert not (tmp_path / "release-supervisor").exists()
+        return
+    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code, verify_before_exit=True)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
     assert marker.exists(), "failure occurred before the native fixture executed"
     timing = json.loads(result.stdout)

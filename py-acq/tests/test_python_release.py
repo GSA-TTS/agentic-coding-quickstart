@@ -119,7 +119,7 @@ def test_generated_windows_installer_preserves_contained_candidate_probe(tmp_pat
 
 @pytest.mark.parametrize('fault', ['none', 'pipe-setup', 'attribute-init', 'job-attribute',
                                  'handle-attribute', 'creation', 'resume', 'timeout',
-                                 'cleanup-unconfirmed'])
+                                 'cleanup-unconfirmed', 'missing-job-close'])
 def test_windows_native_fault_fixture_transforms_checkout_and_generated_equally(tmp_path, monkeypatch, fault):
     # This is only source-shape evidence. Windows tests compile and execute the
     # same transformed source against Win32; no native pass is inferred here.
@@ -139,6 +139,15 @@ def test_windows_native_fault_fixture_transforms_checkout_and_generated_equally(
     assert 'bool CleanupCore()' in source and 'string ObserveCore(Stopwatch clock)' in source
     assert (ROOT / 'install.ps1').read_bytes() == before
     assert b'FixtureAllocations' not in before
+
+
+def test_windows_missing_job_close_control_changes_only_disposal():
+    from test_preview_windows import _instrumented_probe_source
+    normal = _instrumented_probe_source(ROOT / 'install.ps1', 'cleanup-unconfirmed')
+    mutation = _instrumented_probe_source(ROOT / 'install.ps1', 'missing-job-close')
+    assert normal.count('Close(ref job);') == 1
+    assert mutation == normal.replace('Close(ref job);', '// fixture mutation: omit job close', 1)
+    assert 'TerminateJobObject(IntPtr.Zero, 1);' in mutation
 
 
 @pytest.mark.parametrize('fault', ['cmd-held-stdout', 'cmd-closed', 'cmd-grandchild',
