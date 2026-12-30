@@ -465,6 +465,11 @@ def _upgrade_release(tmp_path, runtime, version, *, fault=None, fixture_director
                 body = b"exit 19\n"
             if fault == "cmd-report" and name == "acq-python.cmd":
                 body = b"@echo off\r\necho {not json\r\nexit /b 0\r\n"
+            if fault in ("cmd-held-stdout", "cmd-closed", "cmd-grandchild", "cmd-nonzero-descendant") and name == "acq-python.cmd":
+                # Only the fixture launcher selects the adverse behavior. PS1
+                # must complete first through the unmodified real launcher.
+                assert body.count(b"setlocal") == 1
+                body = body.replace(b"setlocal", b'setlocal\r\nset "ACQ_FIXTURE_CMD_FAULT=1"', 1)
             z.writestr(name, body)
         z.writestr("acq.backends/common.sh", "# fixture backend\n")
         z.writestr("py-acq/src/acq_py/__init__.py", f'__version__ = "{version}"\n')
@@ -864,6 +869,19 @@ def _bounded_probe_entry(tmp_path, shell, script):
 def _probe_fixture_main(data, fault, directory):
     report = json.dumps({"schema_version": 1, "command": "version", "data": data})
     prefix = "import os, pathlib, subprocess, sys, time\n"
+    if fault in ("cmd-held-stdout", "cmd-closed", "cmd-grandchild", "cmd-nonzero-descendant"):
+        fault = fault.removeprefix("cmd-")
+        prefix += ("if os.environ.get('ACQ_FIXTURE_CMD_FAULT') != '1':\n"
+                   f" pathlib.Path({str(directory / 'ps1-succeeded')!r}).write_text('PS1')\n"
+                   f" print({report!r}, flush=True)\n raise SystemExit(0)\n")
+    if fault and fault.startswith("boundary-"):
+        _, stream, size = fault.split("-")
+        # Binary writes avoid CRT newline expansion; stdout remains one valid
+        # JSON object even in the one-byte-overflow case.
+        payload = report.encode() if stream == "stdout" else b""
+        return (prefix + f"payload={payload!r} + b' ' * {int(size) - len(payload)}\n"
+                + f"sys.{stream}.buffer.write(payload); sys.{stream}.flush()\n"
+                + (f"print({report!r})\n" if stream == "stderr" else ""))
     if fault == "malformed":
         return prefix + "print('{not json}')\n"
     if fault == "multi":
@@ -895,7 +913,10 @@ def _probe_fixture_main(data, fault, directory):
 @pytest.mark.parametrize("generated", [False, True], ids=["checkout", "generated"])
 @pytest.mark.parametrize("fault", ["valid", "held-stdout", "closed", "grandchild",
                                   "nonzero-descendant", "stdout", "stderr", "malformed",
-                                  "multi", "array", "cmd-report"])
+                                  "multi", "array", "cmd-report", "cmd-held-stdout", "cmd-closed",
+                                  "cmd-grandchild", "cmd-nonzero-descendant",
+                                  "boundary-stdout-65536", "boundary-stdout-65537",
+                                  "boundary-stderr-65536", "boundary-stderr-65537"])
 def test_windows_candidate_lifetime(tmp_path, upgrade_runtime, probe_shell, generated, fault):
     old = _upgrade_release(tmp_path, upgrade_runtime, _UPGRADE_OLD)
     new = _upgrade_release(tmp_path, upgrade_runtime, _UPGRADE_NEW,
@@ -918,18 +939,23 @@ def test_windows_candidate_lifetime(tmp_path, upgrade_runtime, probe_shell, gene
     result, elapsed = _bounded_probe_entry(
         tmp_path, probe_shell, _installer_diagnostic_script(args, installer))
     assert elapsed < 50, result.stderr.decode(errors="replace")
-    if fault == "valid":
+    if fault == "valid" or fault.endswith("-65536"):
         assert result.returncode == 0, result.stderr.decode(errors="replace")
         assert (root / "bin/acq-python.ps1").read_bytes() != before["acq-python.ps1"]
     else:
         assert result.returncode != 0, result.stdout
         assert {name: (root / "bin" / name).read_bytes() for name in before} == before
+        if fault.startswith("cmd-") and fault != "cmd-report":
+            assert (tmp_path / "ps1-succeeded").read_text() == "PS1"
+            fault = fault.removeprefix("cmd-")
         if fault in ("held-stdout", "closed", "grandchild"):
             assert (tmp_path / "descendant-ready").is_file()
             assert b"candidate launcher timed out" in result.stderr
             assert elapsed >= 30
         elif fault in ("stdout", "stderr"):
             assert f"{fault} exceeded 64 KiB".encode() in result.stderr
+        elif fault.startswith("boundary-"):
+            assert f"{fault.split('-')[1]} exceeded 64 KiB".encode() in result.stderr
         elif fault == "nonzero-descendant":
             assert (tmp_path / "descendant-ready").is_file()
             assert b"candidate launcher failed" in result.stderr
@@ -968,3 +994,208 @@ foreach ($name in $names) {{
 """
     result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
     assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+def _replace_probe_once(source, before, after):
+    assert source.count(before) == 1, f"probe fixture seam changed: {before}"
+    return source.replace(before, after, 1)
+
+
+def _instrumented_probe_source(installer, fault):
+    """Transform ONLY a temporary test assembly, never the shipped installer.
+
+    Each failure still calls Win32 with an intentionally invalid argument. No
+    replacement of Prepare/Run/Cleanup or fake native success is involved.
+    Timing wrappers leave the real 30s/5s budgets and polling loops unchanged.
+    Allocation wrappers track actual AllocHGlobal/FreeHGlobal calls, not GC.
+    """
+    source = installer.read_text().split("function Initialize-PreviewProbe {", 1)[1]
+    source = source.split("@'\n", 1)[1].split("\n'@", 1)[0]
+    source = _replace_probe_once(source, "namespace AcqPreview {", "namespace AcqProbeFixture {")
+    mutations = {
+        "attribute-init": (
+            'InitializeProcThreadAttributeList(attributes, 2, 0, ref size)',
+            'InitializeProcThreadAttributeList(attributes, 2, 1, ref size)'),
+        "job-attribute": (
+            'UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x2000D)',
+            'UpdateProcThreadAttribute(attributes, 0xFFFFFFFF, new IntPtr(0x2000D)'),
+        "handle-attribute": (
+            'UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002)',
+            'UpdateProcThreadAttribute(attributes, 0xFFFFFFFF, new IntPtr(0x20002)'),
+        "pipe-setup": (
+            'SetHandleInformation(output.Handle, 1, 0)',
+            'SetHandleInformation(IntPtr.Zero, 1, 0)'),
+        "resume": ('ResumeThread(process.Thread)', 'ResumeThread(IntPtr.Zero)'),
+        "cleanup-unconfirmed": ('TerminateJobObject(job, 1);', 'TerminateJobObject(IntPtr.Zero, 1);'),
+    }
+    if fault in mutations:
+        source = _replace_probe_once(source, *mutations[fault])
+    assert source.count("Marshal.AllocHGlobal(") == 3
+    assert source.count("Marshal.FreeHGlobal(") == 3
+    source = source.replace("Marshal.AllocHGlobal(", "FixtureAlloc(")
+    source = source.replace("Marshal.FreeHGlobal(", "FixtureFree(")
+    source = _replace_probe_once(source, "attributesReady = true;", "attributesReady = true; FixtureLists++;")
+    source = _replace_probe_once(source,
+        "if (attributesReady) DeleteProcThreadAttributeList(attributes);",
+        "if (attributesReady) { DeleteProcThreadAttributeList(attributes); FixtureLists--; }")
+    source = _replace_probe_once(source, "Check(CreateProcessW(program,", "FixtureCreates++;\n            Check(CreateProcessW(program,")
+    source = _replace_probe_once(source, "string Observe(Stopwatch clock) {", "string ObserveCore(Stopwatch clock) {")
+    source = _replace_probe_once(source, "bool Cleanup() {", "bool CleanupCore() {")
+    source = _replace_probe_once(source, "public sealed class CandidateProbe : IDisposable {", """
+    public sealed class CandidateProbe : IDisposable {
+        public static int FixtureAllocations, FixtureLists, FixtureCreates;
+        public static long FixtureObserveMs, FixtureCleanupMs;
+        static IntPtr FixtureAlloc(int size) { return FixtureAlloc(new IntPtr(size)); }
+        static IntPtr FixtureAlloc(IntPtr size) {
+            IntPtr value = Marshal.AllocHGlobal(size); FixtureAllocations++; return value;
+        }
+        static void FixtureFree(IntPtr value) { Marshal.FreeHGlobal(value); FixtureAllocations--; }
+        string Observe(Stopwatch clock) {
+            Stopwatch measured = Stopwatch.StartNew();
+            try { return ObserveCore(clock); }
+            finally { FixtureObserveMs = measured.ElapsedMilliseconds; }
+        }
+        bool Cleanup() {
+            Stopwatch measured = Stopwatch.StartNew();
+            try { return CleanupCore(); }
+            finally { FixtureCleanupMs = measured.ElapsedMilliseconds; }
+        }
+""")
+    return source
+
+
+def _probe_assembly_prelude(tmp_path, fault, installer=None):
+    assembly = tmp_path / "fixture-probe.cs"
+    assembly.write_text(_instrumented_probe_source(installer or ROOT / "install.ps1", fault))
+    quoted = str(assembly).replace("'", "''")
+    return f"""
+Add-Type -TypeDefinition ([IO.File]::ReadAllText('{quoted}'))
+function Assert-ProbeStorageReleased {{
+ if ([AcqProbeFixture.CandidateProbe]::FixtureAllocations -ne 0 -or
+     [AcqProbeFixture.CandidateProbe]::FixtureLists -ne 0) {{ throw 'native attribute storage leaked' }}
+}}
+function Get-FixtureHandles {{
+ $process=[Diagnostics.Process]::GetCurrentProcess()
+ try {{ $process.Refresh(); return $process.HandleCount }} finally {{ $process.Dispose() }}
+}}
+"""
+
+
+@pytest.mark.parametrize("fault,category,creates", [
+    ("pipe-setup", "private stdout reader", 0),
+    ("attribute-init", "attribute list", 0),
+    ("job-attribute", "job-list attribute", 0),
+    ("handle-attribute", "handle-list attribute", 0),
+    ("creation", "contained process creation", 1),
+    ("resume", "resume thread", 1),
+])
+def test_windows_probe_native_setup_failures_release_partial_resources(
+        tmp_path, probe_shell, fault, category, creates):
+    marker = tmp_path / "candidate-executed"
+    program = Path(os.environ["SystemRoot"]) / "System32/cmd.exe"
+    if fault == "creation":
+        program = tmp_path / "nonexistent-program.exe"
+    # The resume failure has a real atomically contained, suspended process.
+    # Every other failure is before successful creation. None may touch marker.
+    arguments = f'/d /s /c "echo executed>"{marker}""'
+    prelude = _probe_assembly_prelude(tmp_path, fault)
+    code = prelude + f"""
+$program='{str(program).replace("'", "''")}'
+$arguments='{arguments.replace("'", "''")}'
+$directory='{str(tmp_path).replace("'", "''")}'
+function Invoke-ExpectedFailure {{
+ try {{
+  [void][AcqProbeFixture.CandidateProbe]::Run($program,$arguments,$directory)
+  throw 'expected native failure missing'
+ }} catch {{
+  $cause=$_.Exception.GetBaseException()
+  if ($cause -isnot [ComponentModel.Win32Exception] -or $cause.NativeErrorCode -eq 0 -or
+      $cause.Message -notlike '*candidate probe {category}*') {{ throw }}
+ }}
+ Assert-ProbeStorageReleased
+}}
+1..4 | ForEach-Object {{ Invoke-ExpectedFailure }}
+[GC]::Collect(); [GC]::WaitForPendingFinalizers()
+$before=Get-FixtureHandles
+1..20 | ForEach-Object {{ Invoke-ExpectedFailure }}
+[GC]::Collect(); [GC]::WaitForPendingFinalizers()
+$after=Get-FixtureHandles
+if ($after -gt $before+2) {{ throw "native setup leaked handles: $before -> $after" }}
+if ([AcqProbeFixture.CandidateProbe]::FixtureCreates -ne {24 * creates}) {{ throw 'unexpected creation path' }}
+if ([IO.File]::Exists('{str(marker).replace("'", "''")}')) {{ throw 'candidate executed before setup finished' }}
+"""
+    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert not marker.exists()
+
+
+def test_windows_probe_repeated_success_and_failure_do_not_leak_handles(tmp_path, probe_shell):
+    prelude = _probe_assembly_prelude(tmp_path, "none")
+    code = prelude + f"""
+$program=Join-Path $env:SystemRoot 'System32\\cmd.exe'
+$directory='{str(tmp_path).replace("'", "''")}'
+function Invoke-ProbePair {{
+ $output=[AcqProbeFixture.CandidateProbe]::Run($program,'/d /c echo fixture-success',$directory)
+ if ($output.Trim() -cne 'fixture-success') {{ throw 'success output changed' }}
+ try {{
+  [void][AcqProbeFixture.CandidateProbe]::Run($program,'/d /c exit 23',$directory)
+  throw 'nonzero exit accepted'
+ }} catch {{ if ($_.Exception.GetBaseException().Message -cne 'candidate launcher failed') {{ throw }} }}
+ Assert-ProbeStorageReleased
+}}
+1..4 | ForEach-Object {{ Invoke-ProbePair }}
+[GC]::Collect(); [GC]::WaitForPendingFinalizers()
+$before=Get-FixtureHandles
+1..20 | ForEach-Object {{ Invoke-ProbePair }}
+[GC]::Collect(); [GC]::WaitForPendingFinalizers()
+$after=Get-FixtureHandles
+if ($after -gt $before+2) {{ throw "probe leaked handles: $before -> $after" }}
+if ([AcqProbeFixture.CandidateProbe]::FixtureCreates -ne 48) {{ throw 'probe did not repeat' }}
+"""
+    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+
+
+@pytest.mark.parametrize("fault", ["timeout", "cleanup-unconfirmed"])
+def test_windows_probe_phase_deadlines_and_unconfirmed_cleanup(tmp_path, probe_shell, fault):
+    candidate_script = tmp_path / "native-candidate.py"
+    marker = tmp_path / "native-candidate-started"
+    if fault == "timeout":
+        body = f"import pathlib,time\npathlib.Path({str(marker)!r}).touch()\ntime.sleep(90)\n"
+    else:
+        # The direct child fails but a closed-stdio descendant stays alive. The
+        # test-only invalid TerminateJobObject handle forces real cleanup to run
+        # out its budget; production Dispose must still kill on job close.
+        leaf = f"import pathlib,time; pathlib.Path({str(marker)!r}).touch(); time.sleep(90)"
+        body = ("import pathlib,subprocess,sys,time\n"
+                f"subprocess.Popen([sys.executable,'-I','-c',{leaf!r}], stdin=subprocess.DEVNULL, "
+                "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                "deadline=time.monotonic()+5\n"
+                f"while not pathlib.Path({str(marker)!r}).exists() and time.monotonic()<deadline: time.sleep(.01)\n"
+                "raise SystemExit(23)\n")
+    candidate_script.write_text(body)
+    prelude = _probe_assembly_prelude(tmp_path, fault)
+    category = "candidate launcher timed out" if fault == "timeout" else "candidate launcher cleanup unconfirmed; activation refused"
+    code = prelude + f"""
+$program='{str(Path(sys.executable).resolve()).replace("'", "''")}'
+$arguments='-I "{str(candidate_script).replace("'", "''")}"'
+$directory='{str(tmp_path).replace("'", "''")}'
+try {{
+ [void][AcqProbeFixture.CandidateProbe]::Run($program,$arguments,$directory)
+ throw 'expected bounded failure missing'
+}} catch {{ if ($_.Exception.GetBaseException().Message -cne '{category}') {{ throw }} }}
+Assert-ProbeStorageReleased
+@{{observe_ms=[AcqProbeFixture.CandidateProbe]::FixtureObserveMs;
+   cleanup_ms=[AcqProbeFixture.CandidateProbe]::FixtureCleanupMs}} | ConvertTo-Json -Compress
+"""
+    result, _ = _bounded_probe_entry(tmp_path, probe_shell, code)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    assert marker.exists(), "failure occurred before the native fixture executed"
+    timing = json.loads(result.stdout)
+    # Small scheduler allowance, not the installer's overall 50s watchdog.
+    if fault == "timeout":
+        assert 29500 <= timing["observe_ms"] < 32000, timing
+        assert 0 <= timing["cleanup_ms"] < 6000, timing
+    else:
+        assert 0 <= timing["observe_ms"] < 10000, timing
+        assert 5000 <= timing["cleanup_ms"] < 6000, timing

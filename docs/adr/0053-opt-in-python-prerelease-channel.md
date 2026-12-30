@@ -213,6 +213,15 @@ coverage belongs in `py-acq/tests/test_preview_windows.py`, with generated-scrip
 parity in `py-acq/tests/test_python_release.py`; both PowerShell editions and
 real-package acceptance still require isolated native validation.
 
+Native fixtures additionally exercise CMD-only process-tree failures after PS1
+success, exact stream-size boundaries, and repeated resource disposal. Test-only
+copies of the embedded helper pass invalid arguments to real Win32 setup and
+termination calls to cover partial allocation and unconfirmed cleanup, while
+retaining the real execution and cleanup deadlines. These transformations never
+enter the shipped installer and do not simulate an actual unsupported host or
+qualify native behavior without running the fixtures. An independent outer job
+contains each fixture even when the inner cleanup path is deliberately impaired.
+
 ## Alternatives and Tradeoffs
 
 Making Python the default immediately is simpler, but contradicts the agreed

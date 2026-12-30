@@ -117,6 +117,46 @@ def test_generated_windows_installer_preserves_contained_candidate_probe(tmp_pat
     assert activation.index('Test-PreviewCandidateLauncher $destination') < activation.index('Set-PreviewOwnedShim')
 
 
+@pytest.mark.parametrize('fault', ['none', 'pipe-setup', 'attribute-init', 'job-attribute',
+                                 'handle-attribute', 'creation', 'resume', 'timeout',
+                                 'cleanup-unconfirmed'])
+def test_windows_native_fault_fixture_transforms_checkout_and_generated_equally(tmp_path, monkeypatch, fault):
+    # This is only source-shape evidence. Windows tests compile and execute the
+    # same transformed source against Win32; no native pass is inferred here.
+    from test_preview_windows import _instrumented_probe_source
+    dist = make_candidate(tmp_path, monkeypatch)
+    before = (ROOT / 'install.ps1').read_bytes()
+    installers.generate(dist, '5.0.0-rc.1', 'a' * 40)
+    source = _instrumented_probe_source(ROOT / 'install.ps1', fault)
+    assert source == _instrumented_probe_source(dist / 'install.ps1', fault)
+    assert 'namespace AcqProbeFixture {' in source
+    assert 'clock.ElapsedMilliseconds >= 30000' in source
+    assert 'clock.ElapsedMilliseconds < 5000' in source
+    assert 'new IntPtr(0x2000D)' in source
+    assert 'Suspended | ExtendedStartup' in source
+    assert 'FixtureAllocations++' in source and 'FixtureAllocations--' in source
+    assert 'FixtureLists++' in source and 'FixtureLists--' in source
+    assert 'bool CleanupCore()' in source and 'string ObserveCore(Stopwatch clock)' in source
+    assert (ROOT / 'install.ps1').read_bytes() == before
+    assert b'FixtureAllocations' not in before
+
+
+@pytest.mark.parametrize('fault', ['cmd-held-stdout', 'cmd-closed', 'cmd-grandchild',
+                                 'cmd-nonzero-descendant', 'boundary-stdout-65536',
+                                 'boundary-stdout-65537', 'boundary-stderr-65536',
+                                 'boundary-stderr-65537'])
+def test_windows_probe_fixture_programs_parse_without_execution(tmp_path, fault):
+    from test_preview_windows import _probe_fixture_main
+    body = _probe_fixture_main({'impl': 'python', 'acq_version': '5.0.0-rc.3',
+                                'source_revision': '3' * 40}, fault, tmp_path)
+    compile(body, '<native-probe-fixture>', 'exec')
+    if fault.startswith('cmd-'):
+        assert "os.environ.get('ACQ_FIXTURE_CMD_FAULT')" in body
+        assert 'ps1-succeeded' in body
+    else:
+        assert '.buffer.write(payload)' in body
+
+
 def test_publish_wrong_attempt_never_writes(tmp_path, monkeypatch):
     dist = make_candidate(tmp_path, monkeypatch)
     candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')
