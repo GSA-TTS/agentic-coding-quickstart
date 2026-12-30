@@ -392,3 +392,34 @@ os.open = swap
         assert doc["generation"] < migration.TARGET_GENERATION
     finally:
         path.unlink()
+
+
+@pytest.mark.parametrize("command", ["create", "run"])
+@pytest.mark.parametrize("kind", ["fifo", "oversized"])
+def test_kit_preflight_rejects_unbounded_input(tree, command, kind):
+    """Actual CLI must refuse before backend work, without blocking on a pipe."""
+    if kind == "fifo" and os.name != "posix":
+        pytest.skip("FIFO needs POSIX")
+    path = legacy_bash.cli_kits_file("msb", "pending")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "fifo":
+        os.mkfifo(path)
+    else:
+        path.write_bytes(b"#" * (16 * 1024 * 1024 + 1))
+    environment = dict(os.environ)
+    environment.update(ACQ_MSB_BIN="__stub__", ACQ_MSB_INSTALLED="1", ACQ_MSB_VERSION="0.8.4")
+    try:
+        result = subprocess.run(
+            [
+                sys.executable, "-m", "acq_py", "--backend", "msb", "--json", command,
+                "shell", str(tree), "--name", "pending", "--no-provider-kits",
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("kit preflight blocked; child killed and reaped")
+    assert result.returncode == 1
+    assert json.loads(result.stdout)["error"]["code"] == "state_schema_unsupported"

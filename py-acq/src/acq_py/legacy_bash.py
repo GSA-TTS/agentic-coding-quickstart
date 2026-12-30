@@ -233,11 +233,10 @@ def read_cli_kits(
     """
     path = cli_kits_file(backend, name)
     try:
-        text = path.read_text(encoding="utf-8")
-    except FileNotFoundError:
-        if not path.is_symlink():
+        raw = config.read_regular_bytes(path)
+        if raw is None:
             return None
-        raise state.StateSchemaError(f"kit record {str(path)!r} is unreadable") from None
+        text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError):
         raise state.StateSchemaError(f"kit record {str(path)!r} is unreadable") from None
     for line in text.splitlines():
