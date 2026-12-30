@@ -92,9 +92,12 @@ automatic way to distinguish an omission from an intentional deletion.
 
 Compare locally, selecting each candidate explicitly:
 
-1. Compare Bash `kit_sources` with `acq-python kit-source ls --json`. The built-in
-   control-plane source is always present; only additional sources pinned to full
-   immutable commit SHAs qualify. Preserve newer Python refs and directories.
+1. Compare Bash `kit_sources` with `acq-python kit-source ls --json`. The immutable
+   built-in control-plane trust anchor remains available, but the discovery listing
+   respects an explicit opt-out. An omitted default source is not by itself a
+   migration omission; see [source removal and discovery recovery](acq.md#trusted-kit-sources).
+   Only additional sources pinned to full immutable commit SHAs qualify. Preserve
+   newer Python refs, directories and deliberate discovery opt-outs.
 2. Compare Bash `provider_credential_bindings` with
    `acq-python provider-credential ls --json`. Compare provider IDs, environment
    variable **names**, and destination hosts, never credential values. Preserve
