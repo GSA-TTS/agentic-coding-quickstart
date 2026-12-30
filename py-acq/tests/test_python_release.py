@@ -73,6 +73,7 @@ def test_duplicate_checksum_refused(tmp_path, monkeypatch):
 def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monkeypatch):
     dist = make_candidate(tmp_path, monkeypatch)
     before = (ROOT / 'install.sh').read_bytes()
+    before_ps = (ROOT / 'install.ps1').read_bytes()
     installers.generate(dist, '5.0.0-rc.1', 'a' * 40)
     sh = (dist / 'install.sh').read_text()
     ps = (dist / 'install.ps1').read_text()
@@ -84,9 +85,15 @@ def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monke
     assert '--format json --jq' in verifier
     assert 'verificationResult.signature.certificate' in verifier
     assert 'Verification succeeded' not in verifier
+    ps_verifier = before_ps.decode().split('function Test-ReleaseAttestation {', 1)[1].split('\n}\n', 1)[0]
+    assert ps_verifier in ps
+    assert 'Verification succeeded' not in ps_verifier
+    assert 'acq-attestation-verified' in ps_verifier
+    assert '--format' in ps_verifier and '--jq' in ps_verifier
     assert 'Embedded archive hash mismatch' in ps
     assert ps.index('Embedded archive hash mismatch') > ps.index('$SumsName = "SHA256SUMS"')
     assert (ROOT / 'install.sh').read_bytes() == before
+    assert (ROOT / 'install.ps1').read_bytes() == before_ps
     subprocess.run(['sh', '-n', str(dist / 'install.sh')], check=True)
 
 
