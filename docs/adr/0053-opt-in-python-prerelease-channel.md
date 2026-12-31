@@ -4,7 +4,7 @@ description: "Approved Python preview decisions, with Bash remaining the default
 status: approved
 tier: 2
 date: 2026-11-25
-last_updated: "2026-12-29"
+last_updated: "2026-12-31"
 decision_makers: ["Peter (repository admin)", "Bret Mogilefsky", "William Zujkowski"]
 category: deployment
 nist_controls: ["CM-3", "CM-5", "SA-11", "SI-7", "SR-3", "AC-6"]
@@ -125,7 +125,8 @@ prerequisites; publication requires separate explicit authorization.
 ## Amendment (2026-12-29): Explicit verified preview version switching
 
 **Approved scope:** separately verified version directories and activation of
-only an owned preview command, after real launcher validation. This amends the
+only an owned preview command. The narrow-selector amendment below supersedes
+the original installer-side real-launcher validation requirement. This amends the
 flat-tree update behavior above; it does not relax same-version collision checks.
 Native acceptance remains a separate gate; see the
 [upgrade and rollback guide](../howto/python-preview-upgrades.md).
@@ -143,24 +144,25 @@ deleting or executing retained content: activation requires fresh verification
 against the selected pinned assets. An occupied same-version destination with
 nonidentical archive files is refused, not repaired or silently bypassed.
 
-Before activation, validate the candidate through its real preview launcher and
-bundled runtime, checking version and source identity against verified release
-metadata. A caller-supplied substitute runtime or direct Python invocation is
-not that check. Validation discards caller runtime overrides; the installer may
-pin the real launcher to the checked bundled executable using `ACQ_RUNTIME`
-solely to prevent fallback to a host interpreter. A retained interpreter without
-execute permission is refused, not repaired or accepted through PATH fallback.
+Before activation, verify archive and provenance checksums and compare retained
+files with the selected assets, without executing the candidate. POSIX checks
+launcher/runtime file shape and execute permission without proving launchability.
+A retained interpreter without execute permission is refused, not repaired.
 Publish the verified directory without replacing another tree, then switch only
 the proven owned command. Until the activation commit point, the old command
 must remain usable; a failed or interrupted preparation may leave a retained
 candidate directory but must not unlink the old command.
 
 On POSIX, the activation point is an atomic replacement of the exact-owned
-public symlink. On Windows, two independent shim replacements are not a
-transaction. First convert only the exact legacy CMD shim into a stable delegate
+public symlink. Directory targets are refused; replacement never follows the
+destination symlink into a directory on Linux or macOS. The installer checks the
+exact selected link afterward before reporting success. On Windows, two
+independent shim replacements are not a transaction. First convert only the exact
+legacy CMD shim into a stable delegate
 to the existing PS1 shim, preserving its old route. Then atomically replace the
 owned PS1 shim as the single activation point. Subsequent switches leave the CMD
-delegate unchanged. Standalone native invocation preserves arguments, including
+delegate unchanged. Exact public shim bytes are checked after activation.
+Standalone native invocation preserves arguments, including
 empty strings and quoted/backslash arguments, and exit codes under Windows
 PowerShell 5.1. In-process invocation delegates to the release launcher itself,
 preserving its PowerShell pipeline and interactive-console behavior without a
@@ -183,44 +185,25 @@ destinations. Offline regression evidence belongs in
 `py-acq/tests/test_preview_windows.py`; these fixtures do not replace native
 real-package acceptance required by ADR-0081.
 
-## Proposed local amendment (2026-12-30): Windows validation lifetime
+## Amendment (2026-12-31): Narrow selector, separate runtime acceptance
 
-This amendment is a local implementation proposal, not publication approval or
-native qualification evidence. Candidate validation under Windows PowerShell
-5.1 and PowerShell 7 uses a lazily compiled, embedded Win32 helper so downloaded
-installers remain self-contained. Each real PS1/CMD probe owns an unnamed,
-noninheritable kill-on-close job. An explicit handle list passes only NUL stdin
-and the two output pipes; a job-list process attribute attaches the suspended
-child atomically at creation, before its primary thread is resumed. Unsupported
-job-list creation or incompatible enclosing jobs fail closed, without breakaway
-or an uncontained fallback. The supported baseline is Windows 11 / Server 2022.
+The operator explicitly selected Peter's **narrow selector** option after review.
+This revises the installer runtime-validation contract above and supersedes the
+2026-12-30 proposed Windows supervision implementation. The preview installer
+verifies bytes and selects an owned public command; it never executes a candidate
+runtime or launcher, including to parse metadata. Installer success does **not**
+certify launchability, runtime-reported version/source identity, or host fitness.
+Provenance is a checksum-verified companion asset, not an installer runtime oracle.
 
-Success requires a zero direct exit, EOF on both pipes, an empty job, and one
-JSON report matching verified provenance. A monotonic 30-second execution
-budget includes descendant exit and EOF. Fair, available-byte pipe polling caps
-each stream at 64 KiB. Failure terminates the job and confirms direct-process
-exit and job emptiness within one additional five-second cleanup budget;
-unconfirmed cleanup is reported distinctly. All handles and attribute storage
-are released, retaining kill-on-close through final disposal. Environment
-changes are restored even when setup fails. Activation remains after validation.
-
-Parent-only termination, unbounded asynchronous reads, post-start assignment and
-the host-execution helper's breakaway/fallback semantics do not meet this
-validation contract. The cost of the embedded helper is additional interop code
-and fail-closed refusal on unsupported hosts. It bounds the owned process tree,
-not hostile same-user activity or arbitrary external services. Native regression
-coverage belongs in `py-acq/tests/test_preview_windows.py`, with generated-script
-parity in `py-acq/tests/test_python_release.py`; both PowerShell editions and
-real-package acceptance still require isolated native validation.
-
-Native fixtures additionally exercise CMD-only process-tree failures after PS1
-success, exact stream-size boundaries, and repeated resource disposal. Test-only
-copies of the embedded helper pass invalid arguments to real Win32 setup and
-termination calls to cover partial allocation and unconfirmed cleanup, while
-retaining the real execution and cleanup deadlines. These transformations never
-enter the shipped installer and do not simulate an actual unsupported host or
-qualify native behavior without running the fixtures. An independent outer job
-contains each fixture even when the inner cleanup path is deliberately impaired.
+Keeping runtime execution in the explicit acceptance runner and ADR-0081 release
+gate avoids embedding a process supervisor in each installer. The rejected
+alternative was to add Windows job/pipe supervision and equivalent POSIX process
+containment to retain installer-side probes. Runtime identity and real-package
+launchability still require separate native acceptance; removing the probes does
+not waive that gate or authorize a release. Existing launcher/argv/pipeline tests
+remain, while selector fixtures prove nonexecution, byte verification, ownership,
+atomic replacement postconditions and preservation. No new dependency, automatic
+garbage collection, Bash-default change or publication authority is introduced.
 
 ## Alternatives and Tradeoffs
 

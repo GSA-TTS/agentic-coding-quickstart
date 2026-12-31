@@ -32,7 +32,7 @@ def _digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _release(tmp_path, version, *, fault=None):
+def _release(tmp_path, version, *, fault=None, trap=None):
     assets = tmp_path / version
     release = _make_release(assets)
     stage = assets / "stage"
@@ -57,8 +57,12 @@ def _release(tmp_path, version, *, fault=None):
         "raise SystemExit(23 if 'fixture-exit' in sys.argv else 0)\n"
     )
     if fault == "launcher":
-        # A healthy source/runtime must not hide a broken public launcher.
+        # Selection verifies bytes, not whether this launcher can run.
         (stage / "acq-python").write_text("#!/bin/sh\nexit 19\n")
+    if trap is not None:
+        body = f"#!/bin/sh\nprintf executed > {shlex.quote(str(trap))}\nexit 97\n"
+        runtime.write_text(body)
+        (stage / "acq-python").write_text(body)
     (stage / "acq-python").chmod(0o755)
     provenance = release / "provenance.json"
     provenance.write_text(json.dumps({"schema": 1, "acq": {
@@ -163,16 +167,135 @@ def test_preview_same_version_modified_destination_still_refused(tmp_path):
 
 
 @pytest.mark.parametrize("fault", ["launcher", "identity"])
-def test_preview_invalid_candidate_does_not_activate(tmp_path, fault):
+def test_preview_selection_does_not_certify_runtime_identity(tmp_path, fault):
     old, new = _release(tmp_path, OLD), _release(tmp_path, NEW, fault=fault)
     root, command = _legacy(tmp_path, old)
+    before = _snapshot(root)
+    result = _install(tmp_path, new, NEW)
+    assert result.returncode == 0, result.stderr.decode()
+    target = _version_dir(root, NEW)
+    assert command.resolve() == target / "acq-python"
+    for name in ("acq-python", "py-acq/src/acq_py/__main__.py"):
+        assert (target / name).read_bytes() == (new.parent / "stage" / name).read_bytes()
+    assert _snapshot(root) == before
+
+
+@pytest.mark.parametrize("generated", [False, True], ids=["checkout", "generated"])
+def test_preview_installer_never_executes_fresh_or_retained_candidate(tmp_path, monkeypatch, generated):
+    marker = tmp_path / "candidate-executed"
+    old = _release(tmp_path, OLD)
+    new = _release(tmp_path, NEW, trap=marker)
+    root, command = _legacy(tmp_path, old)
+    before = _snapshot(root)
+    if generated:
+        import test_install
+        from scripts.release_installers import generate
+        for version, release in ((OLD, old), (NEW, new)):
+            (release / "acq-windows-x64.zip").write_bytes(b"unused Windows fixture")
+            generate(release, version, REVISIONS[version])
+    for version, release in ((NEW, new), (OLD, old), (NEW, new)):
+        if generated:
+            monkeypatch.setattr(test_install, "INSTALL_SH", release / "install.sh")
+        result = _install(tmp_path, release, version)
+        assert result.returncode == 0, result.stderr.decode()
+        assert not marker.exists()
+        assert command.resolve() == _version_dir(root, version) / "acq-python"
+        assert _snapshot(root) == before
+        assert (command.parent / "acq").read_text() == "keep stable Bash command\n"
+
+
+@pytest.mark.parametrize("fault", ["archive-checksum", "provenance-checksum", "malformed-archive"])
+def test_preview_unverified_or_malformed_upgrade_preserves_old_command(tmp_path, fault):
+    old, new = _release(tmp_path, OLD), _release(tmp_path, NEW)
+    root, command = _legacy(tmp_path, old)
     before, link = _snapshot(root), os.readlink(command)
+    if fault == "provenance-checksum":
+        (new / "provenance.json").write_text("changed provenance")
+    else:
+        for name in _ARCHIVES:
+            (new / name).write_bytes(b"not an archive")
+        if fault == "malformed-archive":
+            files = [*(new / name for name in _ARCHIVES), new / "provenance.json"]
+            (new / "SHA256SUMS").write_text("".join(
+                f"{_digest(path)}  {path.name}\n" for path in files))
     result = _install(tmp_path, new, NEW)
     assert result.returncode != 0
-    # Require the candidate-validation gate, not the old flat-tree collision.
-    assert b"non-identical existing preview file" not in result.stderr
+    if fault.endswith("checksum"):
+        assert b"checksum mismatch" in result.stderr
+    else:
+        assert b"could not extract" in result.stderr
     assert _snapshot(root) == before and os.readlink(command) == link
-    _identity(command, OLD)
+    assert not _version_dir(root, NEW).exists()
+
+
+@pytest.mark.parametrize("versioned", [False, True])
+def test_preview_directory_command_target_is_refused_without_mutation(tmp_path, versioned):
+    old, new = _release(tmp_path, OLD), _release(tmp_path, NEW)
+    root, command = _legacy(tmp_path, old)
+    if versioned:
+        result = _install(tmp_path, new, NEW)
+        assert result.returncode == 0, result.stderr.decode()
+    target = command.resolve()
+    target.unlink()
+    target.mkdir()
+    (target / "sentinel").write_text("retain directory contents\n")
+    retained = target.parent
+    before, link = _snapshot(retained), os.readlink(command)
+    result = _install(tmp_path, old if versioned else new, OLD if versioned else NEW)
+    assert result.returncode != 0
+    assert b"refusing foreign or dangling" in result.stderr
+    assert os.readlink(command) == link
+    assert _snapshot(retained) == before
+    assert sorted(p.name for p in target.iterdir()) == ["sentinel"]
+
+
+def test_preview_activation_requires_replacement_postcondition(tmp_path, monkeypatch):
+    old, new = _release(tmp_path, OLD), _release(tmp_path, NEW)
+    root, command = _legacy(tmp_path, old)
+    before, link = _snapshot(root), os.readlink(command)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    mv = shutil.which("mv")
+    assert mv is not None
+    # Simulate a utility claiming success but not publishing the requested link.
+    (tools / "mv").write_text(
+        "#!/bin/sh\n"
+        f"for arg do\n if [ \"$arg\" = {shlex.quote(str(command))} ]; then\n"
+        '  for src do case "$src" in */.acq-preview-command.*/acq-python) rm "$src";; esac; done\n'
+        "  exit 0\n fi\ndone\n"
+        f"exec {shlex.quote(mv)} \"$@\"\n")
+    (tools / "mv").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    result = _install(tmp_path, new, NEW)
+    assert result.returncode != 0
+    assert b"postcondition failed" in result.stderr
+    assert os.readlink(command) == link and _snapshot(root) == before
+
+
+def test_preview_absent_command_does_not_nest_link_in_raced_directory(tmp_path, monkeypatch):
+    old, new = _release(tmp_path, OLD), _release(tmp_path, NEW)
+    root, command = _legacy(tmp_path, old)
+    command.unlink()
+    before = _snapshot(root)
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    ln = shutil.which("ln")
+    assert ln is not None
+    (tools / "ln").write_text(
+        "#!/bin/sh\n"
+        f"for arg do\n if [ \"$arg\" = {shlex.quote(str(command.parent) + '/')} ]; then\n"
+        f"  mkdir {shlex.quote(str(command))}\n"
+        f"  printf keep > {shlex.quote(str(command / 'sentinel'))}\n fi\ndone\n"
+        f"exec {shlex.quote(ln)} \"$@\"\n")
+    (tools / "ln").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
+    result = _install(tmp_path, new, NEW)
+    assert result.returncode != 0
+    assert b"preview command appeared" in result.stderr
+    assert command.is_dir() and not command.is_symlink()
+    assert sorted(p.name for p in command.iterdir()) == ["sentinel"]
+    assert (command / "sentinel").read_text() == "keep"
+    assert _snapshot(root) == before
 
 
 def test_preview_interrupted_command_switch_keeps_old_launcher(tmp_path, monkeypatch):

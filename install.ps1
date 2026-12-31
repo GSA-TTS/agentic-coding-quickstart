@@ -860,6 +860,8 @@ Options:
 This installer never elevates, enables Windows features, or reboots.
 Different versions use <preview-root>.versions/<version>; prior trees are retained.
 Rollback requires the recorded prior pin and verified assets, not an unverified receipt.
+Installation verifies bytes and command selection; it never runs the candidate
+and does not certify launchability. Runtime acceptance is a separate release gate.
 "@
 }
 
@@ -1672,321 +1674,9 @@ function Set-PreviewOwnedShim {
             # delete/write pair. A sharing violation leaves the old file usable.
             [IO.File]::Replace($temporary, $Path, [NullString]::Value)
         }
+        if (-not (Test-PreviewShim $Path $Replacement)) { throw 'preview activation postcondition failed; trees retained' }
     }
     finally { if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) } }
-}
-
-function Initialize-PreviewProbe {
-    # Self-contained on PS5.1 and PS7; see ADR-0053's proposed lifetime contract.
-    if ('AcqPreview.CandidateProbe' -as [type]) { return }
-    Add-Type -TypeDefinition @'
-using System;
-using System.ComponentModel;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading;
-namespace AcqPreview {
-    public sealed class CandidateProbe : IDisposable {
-        const uint KillOnClose = 0x2000, Suspended = 4, ExtendedStartup = 0x80000;
-        const int StreamLimit = 65536, Quantum = 4096;
-        IntPtr job, attributes, jobList, handleList, input, outputWrite, errorWrite;
-        bool attributesReady;
-        ProcessInfo process;
-        readonly Pipe output = new Pipe(), error = new Pipe();
-        readonly byte[] quantum = new byte[Quantum];
-        sealed class Pipe {
-            internal IntPtr Handle;
-            internal readonly byte[] Bytes = new byte[StreamLimit];
-            internal int Count;
-            internal bool Eof;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        struct Security { internal int Size; internal IntPtr Descriptor; internal int Inherit; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct Startup {
-            internal int Size;
-            internal IntPtr Reserved, Desktop, Title;
-            internal uint X, Y, XSize, YSize, XChars, YChars, Fill, Flags;
-            internal ushort Show, ReservedSize;
-            internal IntPtr ReservedBytes, Input, Output, Error;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        struct StartupEx { internal Startup Startup; internal IntPtr Attributes; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct ProcessInfo { internal IntPtr Process, Thread; internal uint Pid, Tid; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct BasicLimits {
-            internal long ProcessTime, JobTime;
-            internal uint Flags;
-            internal UIntPtr MinWorkingSet, MaxWorkingSet;
-            internal uint ActiveLimit;
-            internal UIntPtr Affinity;
-            internal uint Priority, Scheduling;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        struct IoCounters { internal ulong A, B, C, D, E, F; }
-        [StructLayout(LayoutKind.Sequential)]
-        struct ExtendedLimits {
-            internal BasicLimits Basic;
-            internal IoCounters Io;
-            internal UIntPtr ProcessMemory, JobMemory, PeakProcessMemory, PeakJobMemory;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        struct Accounting {
-            internal long User, Kernel, PeriodUser, PeriodKernel;
-            internal uint Faults, Total, Active, Terminated;
-        }
-        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-        static extern IntPtr CreateJobObjectW(IntPtr security, string name);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool SetInformationJobObject(IntPtr job, int kind, ref ExtendedLimits limits, uint size);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool QueryInformationJobObject(IntPtr job, int kind, out Accounting info, uint size, IntPtr length);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool TerminateJobObject(IntPtr job, uint code);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool CreatePipe(out IntPtr read, out IntPtr write, ref Security security, uint size);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
-        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-        static extern IntPtr CreateFileW(string name, uint access, uint share, ref Security security,
-            uint creation, uint flags, IntPtr template);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, uint flags, ref IntPtr size);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute,
-            IntPtr value, IntPtr size, IntPtr previous, IntPtr returned);
-        [DllImport("kernel32.dll")]
-        static extern void DeleteProcThreadAttributeList(IntPtr list);
-        [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
-        static extern bool CreateProcessW(string application, StringBuilder command, IntPtr processSecurity,
-            IntPtr threadSecurity, bool inherit, uint flags, IntPtr environment, string directory,
-            ref StartupEx startup, out ProcessInfo process);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern uint ResumeThread(IntPtr thread);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool GetExitCodeProcess(IntPtr process, out uint code);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool PeekNamedPipe(IntPtr pipe, IntPtr buffer, uint size, IntPtr read,
-            out uint available, IntPtr remaining);
-        [DllImport("kernel32.dll", SetLastError=true)]
-        static extern bool ReadFile(IntPtr file, byte[] buffer, uint size, out uint read, IntPtr overlapped);
-        [DllImport("kernel32.dll")]
-        static extern bool CloseHandle(IntPtr handle);
-
-        static void Check(bool ok, string operation) {
-            if (!ok) throw new Win32Exception(Marshal.GetLastWin32Error(), "candidate probe " + operation);
-        }
-        static void Close(ref IntPtr handle) {
-            if (handle != IntPtr.Zero && handle != new IntPtr(-1)) CloseHandle(handle);
-            handle = IntPtr.Zero;
-        }
-        void Prepare() {
-            job = CreateJobObjectW(IntPtr.Zero, null); // Unnamed, noninheritable.
-            Check(job != IntPtr.Zero, "create job");
-            ExtendedLimits limits = new ExtendedLimits();
-            limits.Basic.Flags = KillOnClose; // Never allow breakaway or release descendants.
-            Check(SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits)), "limit job");
-            Security security = new Security();
-            security.Size = Marshal.SizeOf(security); security.Inherit = 1;
-            Check(CreatePipe(out output.Handle, out outputWrite, ref security, 0), "stdout pipe");
-            Check(SetHandleInformation(output.Handle, 1, 0), "private stdout reader");
-            Check(CreatePipe(out error.Handle, out errorWrite, ref security, 0), "stderr pipe");
-            Check(SetHandleInformation(error.Handle, 1, 0), "private stderr reader");
-            input = CreateFileW("NUL", 0x80000000, 3, ref security, 3, 0, IntPtr.Zero);
-            Check(input != new IntPtr(-1), "NUL stdin");
-            PrepareAttributes();
-        }
-        void PrepareAttributes() {
-            IntPtr size = IntPtr.Zero;
-            InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
-            Check(size != IntPtr.Zero, "attribute size");
-            attributes = Marshal.AllocHGlobal(size);
-            Check(InitializeProcThreadAttributeList(attributes, 2, 0, ref size), "attribute list");
-            attributesReady = true;
-            jobList = Marshal.AllocHGlobal(IntPtr.Size);
-            Marshal.WriteIntPtr(jobList, job);
-            // PROC_THREAD_ATTRIBUTE_JOB_LIST: membership is atomic with creation.
-            Check(UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x2000D), jobList,
-                new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero), "job-list attribute");
-            handleList = Marshal.AllocHGlobal(3 * IntPtr.Size);
-            Marshal.WriteIntPtr(handleList, 0, input);
-            Marshal.WriteIntPtr(handleList, IntPtr.Size, outputWrite);
-            Marshal.WriteIntPtr(handleList, 2 * IntPtr.Size, errorWrite);
-            // PROC_THREAD_ATTRIBUTE_HANDLE_LIST excludes the job and pipe readers.
-            Check(UpdateProcThreadAttribute(attributes, 0, new IntPtr(0x20002), handleList,
-                new IntPtr(3 * IntPtr.Size), IntPtr.Zero, IntPtr.Zero), "handle-list attribute");
-        }
-        void Start(string program, string arguments, string directory) {
-            StartupEx startup = new StartupEx();
-            startup.Startup.Size = Marshal.SizeOf(startup);
-            startup.Startup.Flags = 0x100; // STARTF_USESTDHANDLES
-            startup.Startup.Input = input; startup.Startup.Output = outputWrite;
-            startup.Startup.Error = errorWrite; startup.Attributes = attributes;
-            Check(CreateProcessW(program, new StringBuilder("\"" + program + "\" " + arguments),
-                IntPtr.Zero, IntPtr.Zero, true, Suspended | ExtendedStartup | 0x08000000,
-                IntPtr.Zero, directory, ref startup, out process), "contained process creation");
-            Close(ref input); Close(ref outputWrite); Close(ref errorWrite);
-            Check(ResumeThread(process.Thread) != UInt32.MaxValue, "resume thread");
-        }
-        void Poll(Pipe pipe, string name) {
-            if (pipe.Eof) return;
-            uint available;
-            if (!PeekNamedPipe(pipe.Handle, IntPtr.Zero, 0, IntPtr.Zero, out available, IntPtr.Zero)) {
-                if (Marshal.GetLastWin32Error() == 109) { pipe.Eof = true; return; }
-                Check(false, "peek " + name);
-            }
-            if (available == 0) return;
-            uint read;
-            // One reader, never request bytes not already available, one quantum per turn.
-            Check(ReadFile(pipe.Handle, quantum, Math.Min(available, (uint)Quantum), out read,
-                IntPtr.Zero), "read " + name);
-            if (read > StreamLimit - pipe.Count)
-                throw new InvalidOperationException("candidate launcher " + name + " exceeded 64 KiB");
-            Buffer.BlockCopy(quantum, 0, pipe.Bytes, pipe.Count, (int)read);
-            pipe.Count += (int)read;
-        }
-        bool EmptyJob() {
-            Accounting info;
-            Check(QueryInformationJobObject(job, 1, out info, (uint)Marshal.SizeOf(typeof(Accounting)),
-                IntPtr.Zero), "query job");
-            return info.Active == 0;
-        }
-        string Observe(Stopwatch clock) {
-            while (true) {
-                if (clock.ElapsedMilliseconds >= 30000)
-                    throw new TimeoutException("candidate launcher timed out");
-                Poll(output, "stdout"); Poll(error, "stderr");
-                uint state = WaitForSingleObject(process.Process, 0);
-                Check(state != UInt32.MaxValue, "wait process");
-                if (state == 0) {
-                    uint code;
-                    Check(GetExitCodeProcess(process.Process, out code), "exit code");
-                    if (code != 0) throw new InvalidOperationException("candidate launcher failed");
-                    if (EmptyJob() && output.Eof && error.Eof) {
-                        if (clock.ElapsedMilliseconds >= 30000)
-                            throw new TimeoutException("candidate launcher timed out");
-                        return new UTF8Encoding(false, true).GetString(output.Bytes, 0, output.Count);
-                    }
-                }
-                Thread.Sleep(10);
-            }
-        }
-        bool Cleanup() {
-            if (process.Process == IntPtr.Zero) return true; // Atomic creation never succeeded.
-            Stopwatch clock = Stopwatch.StartNew();
-            TerminateJobObject(job, 1);
-            do {
-                Accounting info;
-                bool empty = QueryInformationJobObject(job, 1, out info,
-                    (uint)Marshal.SizeOf(typeof(Accounting)), IntPtr.Zero) && info.Active == 0;
-                if (empty && WaitForSingleObject(process.Process, 0) == 0) return true;
-                Thread.Sleep(10);
-            } while (clock.ElapsedMilliseconds < 5000);
-            return false;
-        }
-        public static bool SingleObject(string text) {
-            // Framing only: ConvertFrom-Json still validates JSON syntax. Some
-            // editions accept trailing JSON content, so prove one root ourselves.
-            text = text.Trim();
-            if (text.Length == 0 || text[0] != '{') return false;
-            int depth = 0;
-            bool quoted = false, escaped = false;
-            for (int i = 0; i < text.Length; i++) {
-                char ch = text[i];
-                if (quoted) {
-                    if (escaped) escaped = false;
-                    else if (ch == '\\') escaped = true;
-                    else if (ch == '"') quoted = false;
-                } else {
-                    if (ch == '"') quoted = true;
-                    else if (ch == '{' || ch == '[') depth++;
-                    else if (ch == '}' || ch == ']') {
-                        depth--;
-                        if (depth == 0) return i == text.Length - 1 && ch == '}';
-                    }
-                }
-            }
-            return false;
-        }
-        public static string Run(string program, string arguments, string directory) {
-            using (CandidateProbe probe = new CandidateProbe()) {
-                bool completed = false;
-                try {
-                    probe.Prepare();
-                    Stopwatch clock = Stopwatch.StartNew();
-                    probe.Start(program, arguments, directory);
-                    string result = probe.Observe(clock);
-                    completed = true;
-                    return result;
-                } finally {
-                    if (!completed && !probe.Cleanup())
-                        throw new InvalidOperationException("candidate launcher cleanup unconfirmed; activation refused");
-                }
-            }
-        }
-        public void Dispose() {
-            // Keep kill-on-close enabled until the last job handle is closed.
-            Close(ref job);
-            Close(ref process.Thread); Close(ref process.Process);
-            Close(ref input); Close(ref outputWrite); Close(ref errorWrite);
-            Close(ref output.Handle); Close(ref error.Handle);
-            if (attributesReady) DeleteProcThreadAttributeList(attributes);
-            if (attributes != IntPtr.Zero) Marshal.FreeHGlobal(attributes);
-            if (jobList != IntPtr.Zero) Marshal.FreeHGlobal(jobList);
-            if (handleList != IntPtr.Zero) Marshal.FreeHGlobal(handleList);
-            attributesReady = false;
-            attributes = jobList = handleList = IntPtr.Zero;
-        }
-    }
-}
-'@
-}
-
-function Test-PreviewCandidateLauncher {
-    param([string]$Directory, [string]$ProvenancePath)
-    $expected = (Get-Content -LiteralPath $ProvenancePath -Raw | ConvertFrom-Json).acq
-    if ($expected.acq_version -cne $Version -or $expected.source_revision -cnotmatch '\A[0-9a-f]{40}\z') {
-        throw 'invalid candidate provenance identity'
-    }
-    $saved = @{}
-    try {
-        foreach ($name in @('ACQ_RUNTIME', 'ACQ_VERSION', 'ACQ_SOURCE_REVISION', 'PYTHONHOME', 'PYTHONPATH', 'PYTHONDONTWRITEBYTECODE')) {
-            $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
-            [Environment]::SetEnvironmentVariable($name, $null, 'Process')
-        }
-        $env:PYTHONDONTWRITEBYTECODE = '1'
-        Initialize-PreviewProbe
-        foreach ($name in @('acq-python.ps1', 'acq-python.cmd')) {
-            $launcher = Join-Path $Directory $name
-            if ($name.EndsWith('.ps1')) {
-                $program = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
-                $arguments = '-NoLogo -NoProfile -File "' + $launcher + '" version --json'
-            }
-            else {
-                $program = Join-Path $env:SystemRoot 'System32\cmd.exe'
-                $arguments = '/d /s /c ""' + $launcher + '" version --json"'
-            }
-            if (-not (Test-AbsolutePath $program)) { throw 'candidate probe requires absolute program' }
-            $output = [AcqPreview.CandidateProbe]::Run($program, $arguments, $Directory)
-            # Require an object, not a JSON array that PowerShell can enumerate.
-            if (-not [AcqPreview.CandidateProbe]::SingleObject($output)) { throw 'candidate launcher must return one report object' }
-            try { $reports = @($output | ConvertFrom-Json -ErrorAction Stop) }
-            catch { throw 'candidate launcher returned malformed JSON' }
-            if ($reports.Count -ne 1) { throw 'candidate launcher must return one report object' }
-            $report = $reports[0]
-            if ($report.command -cne 'version' -or $report.data.impl -cne 'python' -or
-                $report.data.acq_version -cne $Version -or $report.data.source_revision -cne $expected.source_revision) {
-                throw 'candidate launcher identity mismatch'
-            }
-        }
-    }
-    finally {
-        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
-    }
 }
 
 function Test-PreviewVersionFiles {
@@ -2031,9 +1721,7 @@ function Install-PreviewVersion {
     }
     Copy-Item -LiteralPath $ProvenancePath -Destination (Join-Path $SourceDirectory 'provenance.json')
     Test-PreviewVersionFiles $SourceDirectory $destination
-    # Freeze bytecode before the real launcher's isolated runtime probe too.
-    [IO.File]::WriteAllText((Join-Path $SourceDirectory '.acq-python-preview-receipt.json'), '{"channel":"python"}')
-    Test-PreviewCandidateLauncher $SourceDirectory $ProvenancePath
+    # Verify and select bytes only; runtime acceptance is a separate release gate.
     if (-not (Test-Path -LiteralPath $destination)) {
         Test-PreviewPath $versions
         New-Item -ItemType Directory -Path $versions -Force | Out-Null
@@ -2052,11 +1740,10 @@ function Install-PreviewVersion {
         }
         finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
     }
-    Test-PreviewCandidateLauncher $destination $ProvenancePath
     $bin = Join-Path $InstallDir 'bin'
     New-Item -ItemType Directory -Path $bin -Force | Out-Null
     # Do not expose an unverified legacy route after explicit removal. With no
-    # PS1 present, the first new public command selects the validated candidate.
+    # PS1 present, the first new public command selects the verified candidate.
     $ps1 = Join-Path $bin 'acq-python.ps1'; $cmd = Join-Path $bin 'acq-python.cmd'
     if ($null -eq $previewOldPs1) {
         Set-PreviewOwnedShim $ps1 $null (Get-PreviewVersionPs1Text $Version)
@@ -2064,6 +1751,10 @@ function Install-PreviewVersion {
     }
     Set-PreviewOwnedShim $cmd $previewOldCmd (Get-PreviewDelegateCmdText)
     Set-PreviewOwnedShim $ps1 $previewOldPs1 (Get-PreviewVersionPs1Text $Version)
+    if (-not (Test-PreviewShim $cmd (Get-PreviewDelegateCmdText)) -or
+        -not (Test-PreviewShim $ps1 (Get-PreviewVersionPs1Text $Version))) {
+        throw 'preview activation postcondition failed; trees retained'
+    }
     Write-Host "Activated Python preview $Version; previous trees retained. Roll back with the recorded pin and verified assets."
 }
 
