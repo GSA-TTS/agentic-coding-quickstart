@@ -1,119 +1,268 @@
 ---
-title: "Python release workflow"
-description: "Build once, automated native checks, external VMM acceptance and administrator publication approval"
+title: "Python RC release runbook (maintainer)"
+description: "First-time setup, exact-candidate acceptance, human approval and evidence-preserving recovery"
 status: canonical
 tier: 3
-last_updated: "2026-12-16"
-related_files: ["../adr/0081-github-release-pipeline.md", "release-gate-setup.md", "qualification.md", "../../.github/workflows/python-release.yml", "../../scripts/release_host.py"]
+last_updated: "2026-12-22"
+audience: "maintainers"
+related_files: ["../adr/0081-github-release-pipeline.md", "release-gate-setup.md", "release-signing.md", "qualification.md", "../../.github/workflows/python-release.yml", "../../scripts/release_host.py", "../../scripts/release_approve.py", "../../scripts/release_publish.py"]
 ---
 
-# Python release workflow
+# Python RC release runbook (maintainer)
 
 This active workflow follows [ADR-0081](../adr/0081-github-release-pipeline.md).
-Merging its activation change enables Python prerelease publication. Bash releases
-and installer defaults remain unchanged.
+**Build → test exact packages → review host evidence → approve → publish → verify.**
+Bash releases and installer defaults remain unchanged. Dispatch starts a build,
+not permission to publish. A human's protected-environment approval authorizes
+Stage C. Passing installation/host tests alone is not publication approval or
+complete platform qualification. This guide grants no authority to change settings,
+spend inference requests, publish or remove resources.
 
-## Release operator experience
+## First-time setup
 
-### Testing without merging
+### Administrator: configure once, verify before each release
 
-Select a feature branch in Actions and provide the same version/source inputs.
-No mode switch is needed: only a
-main-dispatched workflow with a source reachable from main selects release mode.
+In the official `GSA-TTS/agentic-coding-quickstart` repository:
+
+- Ensure Actions is enabled and **Python release** is registered on main.
+- In **Settings → Environments**, configure `python-release-approval` with required
+  reviewers and deployments restricted to main. Decide reviewer eligibility and
+  self-review policy explicitly; dispatch authority does not confer approval.
+- In **Settings → Secrets and variables → Actions → Variables**, confirm
+  `ENABLE_PYTHON_RELEASE` is exactly `true`. `ENABLE_PYTHON_PREVIEW_PUBLISH` must
+  be unset or not `true`, preventing a competing publisher.
+- Confirm organization/repository policy allows scoped workflow permissions:
+  contents-read for packages, OIDC/attestations-write for provenance, and
+  contents-write/actions-read/OIDC for Stage C. It uses `github.token` and keyless
+  Sigstore, not a personal release token or platform-signing secrets.
+- Arrange native host coverage and evidence custody. External checks are reviewed
+  by humans, not an automatic publication gate. Review obsolete Tier-3 PR required
+  checks through normal policy change; the separate ledger gate does not authorize
+  this pipeline. Do not enable the Bash route to work around Python failures.
+
+These are prerequisites to **verify**, not claims about current settings. See
+[release gate setup](release-gate-setup.md) for independent Bash/policy context and
+[release signing](release-signing.md) for signing boundaries.
+
+### Operator and host checker: prepare tools and access
+
+- Use a clean, reviewed tooling checkout, normally current main; record its SHA.
+  Run modules from the repository root with Python 3.12+ and Git. These are
+  maintainer tools, not end-user installation requirements.
+- Have GitHub CLI (`gh`) with authorized official-repository access: workflow-run
+  authority for dispatch, Actions metadata/artifact-read for host checks,
+  issue-comment authority for posting reports, and an eligible environment reviewer
+  for approval. Scripted approval also reads reporter permissions. Obtain access
+  through the normal process; never print tokens.
+- Provision relevant native VMM (virtual machine monitor) hosts: glibc Linux
+  x86_64/aarch64 with KVM, Apple Silicon macOS with HVF, or Windows x64 with working
+  virtualization. No Intel Mac, musl or Windows ARM64 qualification is implied.
+  See [host setup](acq.md#msb-host-setup) and [MSB setup](msb.md). Current candidate
+  backend admission targets exact MSB 0.8.4; older qualification-guide floors are
+  not a substitute for candidate requirements.
+- Put the backend CLI on PATH and verify host readiness before acceptance. Windows
+  needs `pwsh` for installation and usable Git Bash for the mount canary, with
+  approved execution policy. POSIX MSB acceptance uses private state and may pull
+  a fresh image: allow 6 GB free in executable `/tmp`, network access and time.
+  Run native acceptance on the host, not inside a sandbox.
+- Optional inference needs an existing global USAi entry and interactive consent.
+  Optional SBX checks need its login/global USAi proxy entry; see
+  [qualification prerequisites](qualification.md#qualify-this-host-in-one-command).
+  Do not substitute `qualification.host`: it writes ledger evidence and can
+  commit/push a PR, unlike the candidate report command below.
+
+Read-only tool checks: `python3 --version`, `git --version`, `gh --version`.
+Resolve missing tools/access/virtualization before dispatch; this guide does not
+install them or change host policy automatically.
+Independent release verification also needs `cosign` (Stage C uses v3.1.4) and a
+SHA-256 checker; provision these through the approved tooling process.
+
+## Release operator steps
+
+### 1. Choose source, version and workflow branch
+
+Use an unused `5.0.0-rc.N`, N > 0, **without `v`**, and a full lowercase 40-character
+source SHA. Both inputs are required; there is no current-main default, correlation
+input, prerelease switch or stable-release mode. Stage C adds the tag's `v` prefix.
+Check existing tag/Release identities first; the publisher never replaces them.
+
+For pre-merge feedback, select a feature branch and provide the same inputs.
+Only a main-dispatched workflow with a source reachable from main selects release mode.
 All other combinations run nonpublishing tests, with read-only package jobs and
 no publication environment, tag, Release or provenance-attestation writes.
 Branch runs may build either branch sources or main ancestors. Source ancestry
 alone never authorizes a branch-edited workflow to publish. Test artifacts can
 be downloaded with the host command; they are not release qualification.
 
-1. Dispatch **Python release** on main with a full accepted source SHA
-   and `5.0.0-rc.N` version. This starts builds, not publication authorization.
-2. Stage A builds packages once. Stage B performs feasible native automated
-   checks. The run provides external-host instructions and waits for Stage C
-   environment approval.
-3. On each relevant provisioned VMM host, from the reviewed tooling checkout:
+In **Actions → Python release → Run workflow**, select main for publication and
+enter both inputs. An available source not reachable from main selects test mode
+even when dispatched on main. Alternatively, an authorized operator can replace
+`VERSION` and `SOURCE_SHA` in this command:
 
-   ```sh
-   python -m scripts.release_host --run RUN_ID --output host-acceptance.json --inference
-   ```
+```sh
+gh workflow run python-release.yml --repo GSA-TTS/agentic-coding-quickstart \
+  --ref main -f version=VERSION -f source_sha=SOURCE_SHA
+```
 
-   Use `python3` on hosts where `python` is absent. The tooling currently requires
-   Python 3.12+, GitHub CLI and host prerequisites; this is a maintainer tool, not
-   a dependency imposed on end-user Python installation. `--dist DIR` supports
-   retained offline candidates and requires `--manifest-sha256` obtained from the
-   trusted Stage A summary, not a checksum supplied by an untrusted directory.
-   `--backend msb` or `--backend sbx` selects an
-   explicitly reviewed cell. MSB is the required default-backend baseline;
-   unavailable or failing SBX does not block the pipeline when required MSB
-   acceptance passes. SBX observations remain separate and must not be presented
-   as verified support without a successful check. The host command defaults to
-   MSB; `--backend sbx` explicitly requests a separate alternative-backend probe.
-   Unknown relevance requires all affected required MSB checks.
-   An explicitly requested combined MSB/SBX probe reports failure if either probe
-   fails; that combined exit code is not the required-MSB publication verdict.
-   Use the default MSB-only report for baseline acceptance and separate reports
-   for optional SBX observations.
+Use `--ref FEATURE_BRANCH` for nonpublishing branch feedback. A standalone
+**Build assets** run produces fixture artifacts, not this release workflow.
 
-    The approver command includes `--inference` so the advisory MSB smoke check
-    is performed by default in this workflow. It remains opt-in for manually
-    constructed commands, is unavailable in non-interactive runs, and asks a
-    `[Y/n]` question naming `usai/claude-sonnet-5`, `api.gsa.usai.gov` and the one
-    real request it will spend. Enter, `y` or `yes` proceeds; anything else declines.
-    Before creating its nonce sandbox, the installed candidate runs only
-    `acq secret has -g usai` against the operator's normal global secret store;
-    it never reads or displays a credential value. The isolated candidate then
-    resolves that entry normally and runs OpenCode with a tool-free prompt.
-    Captured inference output is never printed or copied into the report. The
-    strict JSON event parser accepts only the observed schema with exactly one
-    `READY` text reply and permitted lifecycle events; a successful command and
-    accepted stream can report advisory `inference: PASS`. Refusal, unavailable
-    execution or rejected output reports `BLOCKED`; expected refusal or execution
-    errors still preserve required results after final candidate byte checks.
-    Operator interrupts remain interrupts. This advisory result
-    never changes the required MSB backend verdict. The nonce sandbox is created in
-    the operator's real MSB home (not a private one, so the cached image is
-    reused), and it and the private candidate state are removed after the attempt;
-    if removal is unconfirmed the nonce name is printed for manual cleanup.
+### 2. Identify the run and review automated results
 
-4. Review the report and its limitations. Optionally add `--issue 742` to the
-   command to submit only the safe report to the existing publication tracking
-   issue. Submission requires an interactive consent prompt after a short summary;
-   Enter posts a PASS report, but defaults to No for FAIL or BLOCKED. Explicit `y`
-   or `yes` posts; other nonempty answers decline. No raw subprocess output or
-   credentials are submitted. After posting, the command prints the comment link;
-   the administrator should paste it into the environment approval comment (link
-   manually if no URL was captured). Declining or submission failure preserves the
-   report for manual posting; `--issue` alone cannot resubmit it without repeating
-   host tests. Do not repeat successful host tests just to resubmit it.
-   Issue comments are review evidence, not machine authorization.
-5. In **Review deployments**, approve `python-release-approval` only when all
-   required host checks passed for the candidate. Link reports and explain the
-   platform selection in the optional approval comment. The approval attests to
-   those checks and authorizes publication. A successful host command alone does
-   not authorize publication.
-   Alternatively, from the reviewed tooling checkout on the maintainer's host,
-   use `python3 -m scripts.release_approve --run RUN_ID --issue N`. This optional
-   interactive route verifies the candidate, lists the newest matching host
-   reports from repository writers, and asks you to type `publish <version>`
-   exactly. MISSING or BLOCKED platforms refuse by default: to proceed, first
-   supply a one-line reason (at most 300 characters, no control characters), then
-   the exact publication phrase. The comment records each unverified platform's
-   status and the reason with Markdown, mentions and HTML neutralized. Any FAIL
-   is never overridable and offers no reason prompt. It submits the
-   same environment approval with report links and your attestation; it does not
-   bypass reviewer eligibility or change the workflow gate. The official
-   repository is the default and the only accepted `--repo` value.
-   It prints the run attempt, pending environment id, manifest hash, version,
-   source SHA and platform table, then rechecks them after exact confirmation
-   (no surrounding whitespace is accepted). Any change requires restarting the
-   tool with fresh confirmation. The recheck narrows but cannot eliminate the
-   window because the approval API accepts no candidate or attempt precondition:
-   do not rerun or edit the reporting issue while approving. This is a convenience
-   around the same environment approval, not a stronger gate.
+Save the run URL returned by `gh` if available, or open the new run in Actions.
+If no URL is returned, list candidates rather than guessing the newest run:
+
+```sh
+gh run list --repo GSA-TTS/agentic-coding-quickstart \
+  --workflow python-release.yml --event workflow_dispatch --branch main \
+  --json databaseId,displayTitle,createdAt,headBranch,headSha,url,attempt,status
+gh run view RUN_ID --repo GSA-TTS/agentic-coding-quickstart
+```
+
+For branch tests, replace the branch filter. Match dispatch time/actor in Actions,
+workflow branch and title `Python VERSION from SOURCE_SHA`; confirm the validate
+job's inputs and resolved mode. `headSha` identifies workflow code, **not necessarily
+the selected package source**. If duplicates remain ambiguous, stop and resolve
+their IDs with the dispatcher. There is no unique correlation field.
+
+Stage A builds once and seals `python-release-candidate`. Stage B installs those
+bytes on Linux x86_64/aarch64, macOS arm64 and Windows x64 runners. Release mode also
+creates provenance attestations. After automated acceptance, the external-host
+summary gives run ID, attempt and manifest SHA-256; Stage C waits at
+`python-release-approval`. Keep that identity with evidence. Branch tests finish
+without Stage C. Failures/skips are not acceptance; see
+[recovery](#recovery-inspect-first-never-blindly-rerun).
+
+### 3. Check exact-candidate packages on required hosts
+
+For first support, establish every claimed platform/backend combination. Later,
+document which live checks the change affects; unknown relevance requires all
+affected required MSB checks. An installer pass establishes no backend qualification.
+On each relevant provisioned VMM host, from the reviewed tooling checkout:
+
+```sh
+python3 -m scripts.release_host --run RUN_ID --output host-acceptance.json --inference
+```
+
+Use `python` on Windows where appropriate. The command downloads the official
+same-run candidate, checks identity/bytes, installs it privately, executes real
+backend/credential/mount checks and checks final bytes again. It defaults to MSB;
+`--backend sbx` selects a separate optional report. SBX failure/unavailability does
+not block publication when required MSB checks pass, but is not verified SBX support.
+Keep MSB-only baseline and SBX reports separate: either can fail a combined probe.
+
+For retained offline candidates use `--dist DIR --manifest-sha256 HASH`, with HASH
+obtained independently from the trusted run summary, not that directory. Keep the
+original full candidate asset set. This does not prove network-blocked installation.
+
+The host command's `--inference` is optional, advisory and interactive. It asks
+`[Y/n]` before spending one real request to `usai/claude-sonnet-5` at
+`api.gsa.usai.gov`; Enter, `y` or `yes` consents, anything else declines. Omit the flag
+when no request is authorized. It uses the existing global credential via a
+presence-only predicate, never displays its value or captured inference output,
+and accepts only the observed JSON stream with one `READY` reply. Declined/unavailable
+inference stays advisory BLOCKED. Operator interrupts remain interrupts.
+Its nonce sandbox uses the normal MSB home/cache and is removed afterwards;
+unconfirmed removal prints its name for inspection, not permission to delete it.
+
+### 4. Retain and share the safe reports
+
+Review the JSON's candidate source/version/run/attempt, manifest hash, platform,
+results and limitations against the trusted summary. Choose a **new** output filename
+for every attempt/host; existing files are refused. Expected result is
+`PASS: report …; this is NOT publication approval.` Exit 0 is PASS, 1 FAIL, 2 BLOCKED.
+Virtualization, private-state and backend catalog/volume cleanup are required;
+inference and process-absence `cleanup` are advisory. BLOCKED is never PASS.
+
+Keep reports, original candidate identity, tooling SHA, run URL/attempt and
+host-selection rationale in the approved evidence record beyond Actions retention.
+Append `--issue ISSUE_NUMBER` to post the safe report to an existing official-repository
+issue. Interactive consent defaults to Yes for PASS and No for FAIL/BLOCKED;
+`y` or `yes` posts. Copy the printed comment link for the approver. No raw subprocess
+output or credentials are submitted. Declining/failure preserves the local report;
+`--issue` alone cannot resubmit without repeating tests. Comments are evidence,
+not machine authorization.
+
+If posting fails or is declined, review the retained safe JSON and paste it manually
+into the existing issue comment inside exactly one fenced `json` block, with run URL
+and outcome outside it. The scripted approver accepts schema-1
+`external-host-observation` reports from repository writers (write/maintain/admin),
+matching the run and manifest hash; the newest matching comment per platform wins.
+Do not run host tests again solely to post their report.
+
+### 5. Human reviewer: authorize Stage C, then verify publication
+
+Review automated results and required host checks for the exact candidate. In
+**Review deployments**, approve `python-release-approval` only when required checks
+passed. Link reports and explain platform selection in the optional comment.
+Approval attests to those checks and authorizes publication; host success alone does not.
 
 GitHub provides an optional approval comment, **not a custom evidence form**.
 See [GitHub's deployment review documentation](https://docs.github.com/en/actions/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
 The administrator's environment approval starts Stage C of the same workflow run.
+
+Alternatively, an eligible human can submit the same approval from the reviewed
+tooling checkout:
+
+```sh
+python3 -m scripts.release_approve --run RUN_ID --issue ISSUE_NUMBER
+```
+
+This optional interactive tool verifies the candidate, lists newest matching writer
+reports and asks for exact `publish VERSION` confirmation (no surrounding whitespace).
+It submits the same environment approval, not a bypass or independent execution proof.
+It prints run attempt, pending environment ID, manifest hash, version/source and a
+four-platform table. Any FAIL refuses. MISSING/BLOCKED refuses by default; proceeding
+needs a one-line reason (at most 300 characters, no controls), recorded with unverified
+statuses. This is **not a PASS or authority to waive a required missing check**;
+apply the reviewed selection policy first. The official repository is the only `--repo`.
+
+The tool rechecks after confirmation; changes require fresh review/confirmation.
+Do not rerun the workflow or edit reporting comments while approving. The approval
+API has no attempt/candidate precondition, so rechecking narrows but cannot remove
+the race window. Reviewer eligibility and the same environment gate still apply.
+
+Stage C signs the original checksums, uploads original assets to a draft, verifies
+downloaded bytes/signature, then publishes a non-latest prerelease. Approval response
+alone does not confirm publication. Inspect Stage C's result/Release URL and
+[verify the release](#verify-a-published-release). Retain source, version,
+run/attempt, manifest hash, report links, selection rationale, human approval and
+verification results; do not claim completion on a build pass.
+
+## Recovery: inspect first, never blindly rerun
+
+Stop approval on a failure or uncertain result. Preserve logs, candidate artifacts,
+safe reports and exact run/attempt/hash before diagnosing; never replace evidence.
+Inspect the selected attempt and remote state with read-only commands:
+
+```sh
+gh run view RUN_ID --attempt ATTEMPT --repo GSA-TTS/agentic-coding-quickstart
+gh run view RUN_ID --attempt ATTEMPT --log-failed --repo GSA-TTS/agentic-coding-quickstart
+gh release view vVERSION --repo GSA-TTS/agentic-coding-quickstart \
+  --json url,isDraft,isPrerelease,tagName,targetCommitish,assets
+git ls-remote origin refs/tags/vVERSION
+```
+
+Ensure `origin` is the official repository. A failed read is not proof of absence;
+resolve access/network errors. Inspect logs locally and redact before sharing.
+`targetCommitish` alone does not prove the resolved tag commit; compare tag identity
+and the candidate's manifest/source during review.
+
+| Observation | Safe next decision |
+|---|---|
+| Validate/build/native acceptance fails before publication | Inspect job and inputs. Without a candidate there is no host acceptance. Fix source through normal review or resolve tooling/access. Before an explicitly authorized new attempt/run, establish no publication occurred and review source/version again. |
+| Artifact upload/download or provenance fails | Preserve available artifacts/logs; check retention, access and complete asset set. Do not rebuild substitutes under old evidence. A new candidate needs new identity review and applicable host acceptance. |
+| Required host FAIL/BLOCKED, byte mismatch or cleanup unconfirmed | Do not approve. Inspect fixed diagnostics and only printed nonce resources; preserve reports. Resolve the cause before an authorized repeat with a new output path. Advisory inference/process-absence BLOCKED differs from required cleanup failure. |
+| Attempt, manifest hash, source, version or report table changes | Stop approval; retain old evidence separately. Retrieve the new identity, repeat applicable host acceptance and obtain fresh review. Never relabel an old report as the new attempt. |
+| Stage C leaves a tag or draft after upload/verification failure | Preserve tag/draft and original bytes/logs. Compare source, asset enumeration/hashes and signature with the candidate. The publisher refuses existing identities and has no resume/overwrite mode. Request an explicit reconciliation decision, not a blind rerun or manual undraft. |
+| Approval POST or undraft confirmation fails/times out | Remote approval/publication may have succeeded. Inspect deployment/run and Release state before retrying. If public, verify assets and record reality; if still draft/unknown, preserve evidence and escalate for reconciliation. |
+| Published release fails independent verification | Do not endorse or replace its bytes. Preserve evidence and request a correction decision; consumers can pin a previous verified release. A new tag requires its own build, acceptance and approval. |
+
+There is no automatic rollback/resume command for partial publication. Destructive
+cleanup of tags, releases, retained state or nonce resources needs explicit human
+authority and a target-specific reviewed plan. Do not overwrite assets, delete
+identities to unblock reruns, bypass approval or run `release_publish` locally.
+Recovery does not change installer defaults or authorize new signing settings.
 
 ### Native execution diagnostics
 
@@ -151,8 +300,8 @@ evidence; inspect the target and repeat under exclusive operation.
 The host command reports only fixed safe categories by default. When a candidate
 MSB create is unclassified, add `--retain-failed-msb-state`. It retains that one
 failed run's private MSB state and prints its local path; it does not collect or
-print logs. Inspect MSB logs locally, redact before sharing, then delete the
-retained private state manually. This diagnostic mode is not acceptance evidence
+print logs. Inspect MSB logs locally and redact before sharing. Keep evidence until
+a human authorizes target-specific cleanup. This diagnostic mode is not acceptance evidence
 and must not be used for a passing run.
 
 ## Pipeline guarantees and limitations
@@ -173,7 +322,7 @@ and must not be used for a passing run.
   progress at intervals below 30 seconds.
 - Protected-environment publication job, draft upload, downloaded-byte verification,
   Sigstore keyless checksum signing, and non-latest preview publication.
-- The administrator has configured `python-release-approval` with required
+- Verify the administrator configured `python-release-approval` with required
   reviewers and main-only deployments. The repository variable
   `ENABLE_PYTHON_RELEASE=true` permits only the guarded main release path.
 - Stage C signs `SHA256SUMS` keylessly and verifies both its local and downloaded
@@ -208,8 +357,16 @@ decisions, not implied by this pipeline.
 
 ## Verify a published release
 
-Download `SHA256SUMS` and `SHA256SUMS.sigstore.json`, then use the exact workflow
-identity rather than a broad identity pattern:
+Download the published `vVERSION` asset set into a new evidence directory, including
+`SHA256SUMS`, `SHA256SUMS.sigstore.json` and `release-candidate.json`. Confirm the
+Release is public/prerelease and its tag/source and manifest match the approved
+candidate. Downloading does not execute/install a package:
+
+```sh
+gh release download vVERSION --repo GSA-TTS/agentic-coding-quickstart --dir EVIDENCE_DIR
+```
+
+From that directory, use the exact workflow identity rather than a broad pattern:
 
 ```sh
 cosign verify-blob --bundle SHA256SUMS.sigstore.json \
@@ -217,6 +374,11 @@ cosign verify-blob --bundle SHA256SUMS.sigstore.json \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 sha256sum --check SHA256SUMS
 ```
+
+On macOS use `shasum -a 256 -c SHA256SUMS`. Expect successful signature verification
+and every payload checksum to match. The candidate manifest and signature bundle
+are additional assets; compare the manifest hash with the trusted run summary
+separately. A valid signature proves origin/integrity, not qualification.
 
 Verify GitHub build provenance for a downloaded asset as well:
 
