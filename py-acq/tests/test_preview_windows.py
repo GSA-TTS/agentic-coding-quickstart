@@ -429,7 +429,7 @@ _UPGRADE_NEW = "5.0.0-rc.3"
 
 @pytest.fixture(scope="module")
 def upgrade_runtime(tmp_path_factory):
-    """A copied native test runtime, not a supplier-runtime qualification claim."""
+    """A cached native test runtime ZIP, not a supplier-runtime qualification claim."""
     base = Path(sys.base_prefix)
     assert (base / "python.exe").is_file(), "native base Python is required"
     assert not list(base.glob("python*._pth")), "fixture requires the standard Python layout"
@@ -441,7 +441,17 @@ def upgrade_runtime(tmp_path_factory):
         "site-packages", "__pycache__", "test", "tests", "idlelib", "tkinter"))
     if (base / "DLLs").is_dir():
         shutil.copytree(base / "DLLs", runtime / "DLLs")
-    return runtime
+    return _upgrade_runtime_archive(runtime, runtime.with_suffix(".zip"))
+
+
+def _upgrade_runtime_archive(runtime, archive):
+    """Compress runtime files only; release-specific files must never enter the cache."""
+    assert not (runtime / "fixture-release.txt").exists(), "reserved fixture version marker"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for path in runtime.rglob("*"):
+            if path.is_file():
+                z.write(path, "py-acq/runtime/" + path.relative_to(runtime).as_posix())
+    return archive
 
 
 def _upgrade_release(tmp_path, runtime, version, *, fault=None, fixture_directory=None):
@@ -458,7 +468,13 @@ def _upgrade_release(tmp_path, runtime, version, *, fault=None, fixture_director
     if fixture_directory is not None:
         main = _probe_fixture_main(data, fault, fixture_directory)
     archive = release / "acq-windows-x64.zip"
-    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+    if runtime.is_dir():
+        # Retain directory-based helper callers; native cases use the module ZIP.
+        _upgrade_runtime_archive(runtime, archive)
+    else:
+        # A real copy, never a hard link: appending a case must not mutate the cache.
+        shutil.copyfile(runtime, archive)
+    with zipfile.ZipFile(archive, "a", compression=zipfile.ZIP_DEFLATED) as z:
         for name in ("acq", "acq.ps1", "acq-python.ps1", "acq-python.cmd"):
             body = (ROOT / name).read_bytes()
             if fault == "launcher" and name == "acq-python.ps1":
@@ -476,9 +492,6 @@ def _upgrade_release(tmp_path, runtime, version, *, fault=None, fixture_director
         z.writestr("py-acq/src/acq_py/__main__.py", main)
         z.writestr("wheelhouse/placeholder.whl", f"fixture wheel {version}\n")
         z.writestr("py-acq/runtime/fixture-release.txt", version)
-        for path in runtime.rglob("*"):
-            if path.is_file():
-                z.write(path, "py-acq/runtime/" + path.relative_to(runtime).as_posix())
     provenance = release / "provenance.json"
     provenance.write_text(json.dumps({"schema": 1, "acq": {
         "acq_version": version, "source_revision": revision}}))

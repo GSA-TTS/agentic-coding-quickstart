@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -164,6 +165,139 @@ def test_windows_probe_fixture_programs_parse_without_execution(tmp_path, fault)
         assert 'ps1-succeeded' in body
     else:
         assert '.buffer.write(payload)' in body
+
+
+@pytest.fixture
+def synthetic_upgrade_runtime(tmp_path):
+    runtime = tmp_path / 'runtime'
+    contents = {'python.exe': b'MZ\x00fixture\xff', 'python314.dll': b'fixture DLL\x00',
+                'Lib/encodings/__init__.py': b'# fixture stdlib\n',
+                'DLLs/nested/fixture.pyd': bytes(range(256))}
+    for name, body in contents.items():
+        path = runtime / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(body)
+    return runtime, contents
+
+
+def _upgrade_zip_contents(archive):
+    with zipfile.ZipFile(archive) as z:
+        assert z.testzip() is None
+        assert len(z.namelist()) == len(set(z.namelist())), 'duplicate archive path'
+        assert all(info.compress_type == zipfile.ZIP_DEFLATED for info in z.infolist())
+        return {name: z.read(name) for name in z.namelist()}
+
+
+def test_windows_upgrade_runtime_compressed_once_and_copied_per_release(
+        tmp_path, monkeypatch, synthetic_upgrade_runtime):
+    from test_preview_windows import _UPGRADE_NEW, _UPGRADE_OLD, _upgrade_release, _upgrade_runtime_archive
+    runtime, contents = synthetic_upgrade_runtime
+    writes = []
+    original = zipfile.ZipFile.write
+
+    def record_write(self, filename, arcname=None, *args, **kwargs):
+        writes.append((arcname, self.compression))
+        return original(self, filename, arcname, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, 'write', record_write)
+    template = _upgrade_runtime_archive(runtime, tmp_path / 'runtime.zip')
+    before = template.read_bytes()
+    expected = {'py-acq/runtime/' + name: body for name, body in contents.items()}
+    assert _upgrade_zip_contents(template) == expected
+    releases = []
+    for version in (_UPGRADE_OLD, _UPGRADE_NEW):
+        release = _upgrade_release(tmp_path, template, version)
+        releases.append(release)
+        actual = _upgrade_zip_contents(release / 'acq-windows-x64.zip')
+        assert {name: actual[name] for name in expected} == expected
+        assert actual['py-acq/runtime/fixture-release.txt'] == version.encode()
+        assert actual['py-acq/src/acq_py/__init__.py'] == f'__version__ = "{version}"\n'.encode()
+        assert (release / 'SHA256SUMS').read_text() == ''.join(
+            f'{candidate.digest(release / name)}  {name}\n'
+            for name in ('acq-windows-x64.zip', 'provenance.json'))
+    case = tmp_path / 'adverse case'
+    case.mkdir()
+    adverse = _upgrade_release(case, template, _UPGRADE_NEW,
+                               fault='cmd-closed', fixture_directory=case)
+    adverse_files = _upgrade_zip_contents(adverse / 'acq-windows-x64.zip')
+    assert {name: adverse_files[name] for name in expected} == expected
+    assert b'ACQ_FIXTURE_CMD_FAULT=1' in adverse_files['acq-python.cmd']
+    assert repr(str(case / 'ps1-succeeded')).encode() in adverse_files['py-acq/src/acq_py/__main__.py']
+    assert sorted(writes) == sorted((name, zipfile.ZIP_DEFLATED) for name in expected)
+    # Appending to a case archive must affect neither a sibling case nor the cache.
+    sibling = (releases[1] / 'acq-windows-x64.zip').read_bytes()
+    with zipfile.ZipFile(releases[0] / 'acq-windows-x64.zip', 'a') as z:
+        z.writestr('case-only.txt', b'mutated case')
+    assert (releases[1] / 'acq-windows-x64.zip').read_bytes() == sibling
+    assert template.read_bytes() == before
+    assert {p.relative_to(runtime).as_posix(): p.read_bytes()
+            for p in runtime.rglob('*') if p.is_file()} == contents
+
+
+@pytest.mark.parametrize('fault', [None, 'launcher', 'identity', 'valid', 'held-stdout',
+                                 'closed', 'grandchild', 'nonzero-descendant', 'stdout',
+                                 'stderr', 'malformed', 'multi', 'array', 'cmd-report',
+                                 'cmd-held-stdout', 'cmd-closed', 'cmd-grandchild',
+                                 'cmd-nonzero-descendant', 'boundary-stdout-65536',
+                                 'boundary-stdout-65537', 'boundary-stderr-65536',
+                                 'boundary-stderr-65537'])
+def test_windows_upgrade_cached_variants_match_directory_source(
+        tmp_path, synthetic_upgrade_runtime, fault):
+    from test_preview_windows import _UPGRADE_NEW, _upgrade_release, _upgrade_runtime_archive
+    runtime, _ = synthetic_upgrade_runtime
+    template = _upgrade_runtime_archive(runtime, tmp_path / 'runtime.zip')
+    before = template.read_bytes()
+    # Preserve both ordinary upgrade fixtures and the per-case lifetime programs.
+    directory = None if fault in (None, 'launcher', 'identity') else tmp_path / 'case with spaces'
+    releases = []
+    for label, source in (('uncached', runtime), ('cached', template)):
+        base = tmp_path / label
+        base.mkdir()
+        releases.append(_upgrade_release(base, source, _UPGRADE_NEW,
+                                        fault=fault, fixture_directory=directory))
+    uncached, cached = releases
+    actual = _upgrade_zip_contents(cached / 'acq-windows-x64.zip')
+    assert actual == _upgrade_zip_contents(uncached / 'acq-windows-x64.zip')
+    assert (cached / 'provenance.json').read_bytes() == (uncached / 'provenance.json').read_bytes()
+    assert json.loads((cached / 'provenance.json').read_text()) == {
+        'schema': 1, 'acq': {'acq_version': _UPGRADE_NEW, 'source_revision': '3' * 40}}
+    main = actual['py-acq/src/acq_py/__main__.py']
+    compile(main, '<cached-upgrade-fixture>', 'exec')
+    if fault in ('held-stdout', 'closed', 'grandchild', 'nonzero-descendant'):
+        assert repr(str(directory / 'descendant-ready')).encode() in main
+    if fault == 'identity':
+        assert ('0' * 40).encode() in main and ('3' * 40).encode() not in main
+    assert actual['acq-python.ps1'] == (
+        b'exit 19\n' if fault == 'launcher' else (ROOT / 'acq-python.ps1').read_bytes())
+    assert (cached / 'SHA256SUMS').read_text() == ''.join(
+        f'{candidate.digest(cached / name)}  {name}\n'
+        for name in ('acq-windows-x64.zip', 'provenance.json'))
+    assert template.read_bytes() == before
+
+
+def test_windows_upgrade_runtime_cache_refuses_case_version_marker(tmp_path, synthetic_upgrade_runtime):
+    from test_preview_windows import _upgrade_runtime_archive
+    runtime, _ = synthetic_upgrade_runtime
+    (runtime / 'fixture-release.txt').write_text('must not duplicate the case marker')
+    template = tmp_path / 'runtime.zip'
+    with pytest.raises(AssertionError, match='reserved fixture version marker'):
+        _upgrade_runtime_archive(runtime, template)
+    assert not template.exists()
+
+
+def test_windows_upgrade_cached_release_extracts_fresh_legacy_trees(
+        tmp_path, synthetic_upgrade_runtime):
+    from test_preview_windows import _UPGRADE_OLD, _upgrade_legacy, _upgrade_release, _upgrade_runtime_archive
+    runtime, _ = synthetic_upgrade_runtime
+    template = _upgrade_runtime_archive(runtime, tmp_path / 'runtime.zip')
+    before = template.read_bytes()
+    release = _upgrade_release(tmp_path, template, _UPGRADE_OLD)
+    archive_before = (release / 'acq-windows-x64.zip').read_bytes()
+    roots = [_upgrade_legacy(tmp_path / label, release) for label in ('first', 'second')]
+    (roots[0] / 'py-acq/runtime/python.exe').write_bytes(b'case mutation')
+    assert (roots[1] / 'py-acq/runtime/python.exe').read_bytes() == (runtime / 'python.exe').read_bytes()
+    assert (release / 'acq-windows-x64.zip').read_bytes() == archive_before
+    assert template.read_bytes() == before
 
 
 def test_publish_wrong_attempt_never_writes(tmp_path, monkeypatch):
