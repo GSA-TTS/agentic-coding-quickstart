@@ -823,8 +823,13 @@ exports it into a transient host env var, and binds it with
 when the guest sends that placeholder to an allowed host over **intercepted TLS**
 (`--tls-intercept`, which acq enables), msb swaps in the real value on the wire —
 so the credential **never enters the guest** and **never appears in argv**.
-`acq secret set` also re-feeds running sandboxes with `msb modify --secret` so a
-rotation of an existing binding takes effect live. msb cannot add a new
+`acq secret set` also re-feeds running sandboxes with `msb modify --secret`, so a
+rotation of an existing binding reaches NEW connections live. A process that
+already holds an open connection (a running agent) keeps the previous key until
+that connection ends, so `acq usai-rotate-api-key` offers to restart the
+sandboxes it re-fed (see
+[ADR-0082](adr/0082-offer-restart-after-msb-key-rotation.md) and
+`docs/KNOWN_FAILURE_MODES.md` section 102). msb cannot add a new
 credential to a running sandbox: stop it first (`acq stop NAME`), then set the
 credential, which binds it to the stopped sandbox for its next start. The Python
 implementation (`ACQ_IMPL=python`) also binds stored credentials at `acq start`.

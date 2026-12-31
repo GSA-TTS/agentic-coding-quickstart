@@ -532,6 +532,9 @@ PYSTUB
     # in .msb_sandbox_list (exists) but NOT in .msb_running_list (not running).
     _want_running=0
     for a in "$@"; do [ "$a" = "--running" ] && _want_running=1; done
+    # STUB_MSB_LIST_FAIL_RUNNING=1 fails only the `--running` listing (the one
+    # that tells acq which sandboxes to offer a restart after a key rotation).
+    if [ "$_want_running" = "1" ] && [ "${STUB_MSB_LIST_FAIL_RUNNING:-0}" = "1" ]; then exit 1; fi
     if [ "$_want_running" = "1" ]; then
       [ -f "$STUBDIR/.msb_running_list" ] && cat "$STUBDIR/.msb_running_list"
     else
@@ -692,6 +695,9 @@ PYSTUB
     # exercised: the dispatcher must NOT abort and must still proceed to `start`.
     [ "${STUB_MSB_STOP_FAIL:-0}" = "1" ] && exit 1 || : ;;
   start)
+    # STUB_MSB_START_FAIL=NAME makes `msb start NAME` fail (the sandbox restart
+    # path after a key rotation).
+    [ "${STUB_MSB_START_FAIL:-}" = "${2:-}" ] && [ -n "${2:-}" ] && exit 1
     # Model the real `msb start`, which re-reads the sandbox's persisted
     # `--secret ENV@HOST` bindings and REQUIRES the value to be present in the
     # host env. Record which of the bound secret env vars were present at start

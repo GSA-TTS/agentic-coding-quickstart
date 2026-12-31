@@ -165,3 +165,241 @@ msb_rotation_failure_probe() {
   assert_output --partial 'sbx secret rm --placeholder sbx-cs-dupb -f'
   refute_regex "$(cat "$CALLS")" 'sbx secret (rm|set-custom)'
 }
+
+# --- a rotated key does not reach a connection a process already holds ---
+# msb swaps the value in for NEW connections only; an agent that is already open
+# keeps its pooled connection (and the old key) until the sandbox restarts. The
+# restart is the full `acq restart` so a kit daemon is never left dead.
+
+msb_rotate_two_running() {
+  printf 'boxa\nboxb\nidle\n' > "$STUBDIR/.msb_sandbox_list"
+  printf 'boxa\nboxb\n' > "$STUBDIR/.msb_running_list"
+}
+
+@test "rotate(msb): without a terminal nothing restarts and the restart commands are printed" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial 'live for new connections in: boxa boxb'
+  assert_output --partial 'keep the previous key'
+  assert_output --partial 'acq restart boxa'
+  assert_output --partial 'acq restart boxb'
+  refute_output --partial 'validated against the running sandbox'
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+}
+
+@test "rotate(msb): the restart commands name only running sandboxes the rotation re-fed" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" usai-rotate-api-key
+  assert_success
+  refute_output --partial 'acq restart idle'
+}
+
+@test "rotate(msb): answering yes runs a full restart (stop, start, kit heal) of each running re-fed sandbox" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial "restarted 'boxa' and re-applied kit startup."
+  assert_output --partial "restarted 'boxb' and re-applied kit startup."
+  # The heal's own progress line: `acq restart` printing "re-applied" alone is not proof it ran.
+  assert_output --partial 'Refreshing configuration kits'
+  local log
+  log=$(cat "$CALLS")
+  # In order, per sandbox: modify (the re-feed) < stop < start < the heal's exec of that sandbox.
+  local a_stop a_start a_exec b_stop b_start
+  a_stop=$(grep -n '^msb stop boxa$' <<<"$log" | head -1 | cut -d: -f1)
+  a_start=$(grep -n '^msb start boxa$' <<<"$log" | head -1 | cut -d: -f1)
+  a_exec=$(grep -n '^msb exec boxa ' <<<"$log" | tail -1 | cut -d: -f1)
+  b_stop=$(grep -n '^msb stop boxb$' <<<"$log" | head -1 | cut -d: -f1)
+  b_start=$(grep -n '^msb start boxb$' <<<"$log" | head -1 | cut -d: -f1)
+  [ -n "$a_stop" ] && [ -n "$a_start" ] && [ -n "$a_exec" ] && [ -n "$b_stop" ] && [ -n "$b_start" ]
+  [ "$a_stop" -lt "$a_start" ] && [ "$a_start" -lt "$a_exec" ] && [ "$b_stop" -lt "$b_start" ]
+  assert_regex "$log" 'msb modify boxa --secret USAI_API_KEY@api\.gsa\.usai\.gov'
+  refute_regex "$log" 'msb (stop|start) idle'
+}
+
+@test "rotate(msb): a bare ENTER at the prompt restarts (default yes)" {
+  msb_rotate_two_running
+  # A script of one non-y/n token takes the default, as a bare ENTER does.
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=enter "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_regex "$(cat "$CALLS")" 'msb stop boxa'
+  assert_regex "$(cat "$CALLS")" 'msb start boxb'
+}
+
+@test "rotate(msb): answering no leaves sandboxes running and prints the commands" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=n "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial 'acq restart boxa'
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+}
+
+@test "rotate(msb): --restart restarts without asking, even with prompts off" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" usai-rotate-api-key --restart
+  assert_success
+  refute_output --partial 'now?'
+  assert_regex "$(cat "$CALLS")" 'msb stop boxa'
+  assert_regex "$(cat "$CALLS")" 'msb start boxb'
+}
+
+@test "rotate(msb): a failed restart exits non-zero but the key stays stored and rotation still propagates" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY ph-existing ****\n' > "$STUBDIR/sbx_ls"
+  run env STUB_MSB_START_FAIL=boxa SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --restart
+  assert_failure
+  assert_output --partial "could not restart 'boxa'"
+  assert_regex "$(cat "$CALLS")" 'sbx secret set-custom --host api\.gsa\.usai\.gov --env USAI_API_KEY --placeholder ph-existing'
+  assert [ -f "$STUBDIR/secrets/acq.usai" ]
+}
+
+@test "rotate(msb): nothing is offered when no running sandbox was re-fed" {
+  printf 'idle\n' > "$STUBDIR/.msb_sandbox_list"
+  : > "$STUBDIR/.msb_running_list"
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_success
+  refute_output --partial 'live for new connections'
+  refute_output --partial 'now?'
+}
+
+@test "rotate(msb): the rotation never prints or passes the key while restarting" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="synthetic-restart-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_success
+  refute_output --partial 'synthetic-restart-key'
+  refute_regex "$(cat "$CALLS")" 'synthetic-restart-key'
+}
+
+@test "rotate(sbx): --restart is refused, since sbx has no restart verb" {
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY placeholder-token ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_BACKEND=sbx "$ACQ" usai-rotate-api-key --restart
+  assert_failure 2
+  assert_output --partial 'only available on the msb backend'
+  refute_regex "$(cat "$CALLS")" 'sbx secret set-custom'
+}
+
+@test "rotate(msb): an unknown option is refused before anything is stored" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --bogus
+  assert_failure 2
+  assert_output --partial "unsupported option '--bogus'"
+  refute_regex "$(cat "$CALLS")" 'msb modify'
+  assert [ ! -f "$STUBDIR/secrets/acq.usai" ]
+}
+
+@test "secret set(msb): the applied notice says an open connection keeps the previous value" {
+  printf 'boxa\n' > "$STUBDIR/.msb_sandbox_list"
+  printf 'boxa\n' > "$STUBDIR/.msb_running_list"
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" secret set -g usai
+  assert_success
+  assert_output --partial 'Applied to 1 sandbox(es); no recreate needed.'
+  assert_output --partial 'keep the previous value until'
+  assert_output --partial "acq restart NAME"
+}
+
+@test "rotate(msb): a partial re-feed still names the sandboxes that took the key, without prompting or restarting" {
+  msb_rotate_two_running
+  run env STUB_MSB_MODIFY_FAIL=boxb ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_failure
+  assert_output --partial 'live for new connections in: boxa'
+  assert_output --partial 'acq restart boxa'
+  refute_output --partial 'now?'
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+  assert [ -f "$STUBDIR/secrets/acq.usai" ]
+}
+
+@test "rotate(msb): a failed propagation to sbx names the re-fed sandboxes but never restarts or prompts them" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupa ****\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupb ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --restart
+  assert_failure
+  assert_output --partial 'live for new connections in: boxa boxb'
+  assert_output --partial 'acq restart boxa'
+  assert_output --partial 'acq restart boxb'
+  refute_output --partial 'now?'
+  refute_output --partial 'restarting '
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+  assert [ -f "$STUBDIR/secrets/acq.usai" ]
+}
+
+@test "rotate(msb): a failed propagation to sbx never prompts for a restart at a terminal" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupa ****\n(global) api.gsa.usai.gov USAI_API_KEY sbx-cs-dupb ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_failure
+  assert_output --partial 'acq restart boxa'
+  refute_output --partial 'now?'
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+}
+
+@test "rotate(msb): the restart happens only after the key has been propagated to sbx" {
+  msb_rotate_two_running
+  printf 'legacy-sbx\n' > "$STUBDIR/.sandbox_list"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY ph-existing ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --restart
+  assert_success
+  local log sbx_line stop_line
+  log=$(cat "$CALLS")
+  sbx_line=$(grep -n '^sbx secret set-custom' <<<"$log" | head -1 | cut -d: -f1)
+  stop_line=$(grep -n '^msb stop boxa$' <<<"$log" | head -1 | cut -d: -f1)
+  [ -n "$sbx_line" ] && [ -n "$stop_line" ]
+  [ "$sbx_line" -lt "$stop_line" ]
+}
+
+@test "rotate(msb): a re-fed sandbox that has stopped since is not offered a restart" {
+  printf 'boxa\nboxb\n' > "$STUBDIR/.msb_sandbox_list"
+  printf 'boxa\n' > "$STUBDIR/.msb_running_list"
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_NO_PROMPT=1 "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial 'acq restart boxa'
+  refute_output --partial 'acq restart boxb'
+}
+
+@test "rotate(msb): if msb cannot list running sandboxes the re-fed ones are still named" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_NO_PROMPT=1 STUB_MSB_LIST_FAIL_RUNNING=1 "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial 'could not list which sandboxes are running'
+  assert_output --partial 'acq restart boxa'
+}
+
+@test "rotate(msb): the printed restart command quotes any name that is not plainly safe" {
+  run bash -c '
+    ACQ_SOURCE_ONLY=1 . "$1/acq"
+    . "$1/acq.backends/msb.sh"
+    for n in plain box-1 "a b" "x;y" "\$(id)" -dash; do
+      printf "%s => %s\n" "$n" "$(_acq_msb_restart_cmd_name "$n")"
+    done
+  ' _ "$REPO_ROOT"
+  assert_success
+  assert_line 'plain => plain'
+  assert_line 'box-1 => box-1'
+  assert_line "a b => 'a b'"
+  assert_line "x;y => 'x;y'"
+  assert_line "\$(id) => '\$(id)'"
+  assert_line "-dash => '-dash'"
+}
+
+@test "rotate(msb): an option-shaped sandbox name is never passed to the restart as an argument" {
+  printf -- '-dash\n' > "$STUBDIR/.msb_sandbox_list"
+  printf -- '-dash\n' > "$STUBDIR/.msb_running_list"
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb ACQ_PROMPT_TEST_INPUT=y "$ACQ" usai-rotate-api-key
+  assert_failure
+  assert_output --partial "not restarting '-dash' automatically"
+  refute_regex "$(cat "$CALLS")" 'msb (stop|start) '
+}
+
+@test "rotate: an unknown option is a usage error (exit 2) on either backend" {
+  msb_rotate_two_running
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key --bogus
+  assert_failure 2
+  assert_output --partial "unsupported option '--bogus'"
+  printf 'CUSTOM SECRETS\n(global) api.gsa.usai.gov USAI_API_KEY placeholder-token ****\n' > "$STUBDIR/sbx_ls"
+  run env SBX_LS_FIXTURE="$STUBDIR/sbx_ls" ACQ_BACKEND=sbx "$ACQ" usai-rotate-api-key --bogus
+  assert_failure 2
+  refute_regex "$(cat "$CALLS")" 'sbx secret set-custom'
+}

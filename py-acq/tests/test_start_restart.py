@@ -883,3 +883,25 @@ def test_start_readiness_rollback_preserves_bindings_that_preceded_this_start(
     assert removes == ["GITHUB_TOKEN"]
     assert set(msb.held_read("box").bindings) == {"USAI_API_KEY"}
     assert set(_stub_records(tmp_path)["box"]) == {"USAI_API_KEY"}
+
+
+def test_rotation_restart_is_the_real_restart_verb_end_to_end(monkeypatch, tmp_path, capsys, children):
+    """`acq usai-rotate-api-key --restart` runs the SAME restart `acq restart` does:
+    stop, start with the rotated key in the child's environment, then the kit heal
+    (so a kit daemon is not left dead), and the new key never reaches argv or output."""
+    new = "S3NTINEL-rotated-value-77e1"
+    _env(monkeypatch, tmp_path)
+    _set(capsys, monkeypatch, "-g", "usai")
+    _create(capsys, tmp_path)
+    children.clear()
+    monkeypatch.setattr(sys, "stdin", io.StringIO(new + "\n"))
+    rc = cli.main(["--backend", "msb", "usai-rotate-api-key", "--restart", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 0, (out, err)
+    doc = json.loads(out)  # restart's own report must not corrupt the single JSON document
+    assert doc["data"]["restarted"] == ["box"] and doc["data"]["restart_failed"] == []
+    verbs = _verbs(children)
+    assert verbs.index("modify") < verbs.index("stop") < verbs.index("start") < len(verbs) - 1
+    assert verbs[verbs.index("start") + 1:].count("exec") >= 2  # readiness, then the kit steps
+    assert _calls(children, "start")[0][1]["USAI_API_KEY"] == new
+    _assert_value_absent(new, children, out, err)

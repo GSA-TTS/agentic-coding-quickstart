@@ -7421,6 +7421,10 @@ _acq_msb_secret_refeed() {
     _acq_msb_secret_apply_one "$service" "$sb" "$_old_env" "$_old_host" </dev/null || rc=$?
     if [ "$rc" -eq 0 ]; then
       applied=$((applied + 1))
+      # This runs in a command substitution, so a rotation that must know WHICH
+      # sandboxes took the key (to offer their restart) is handed a file to
+      # append to; nothing else sets it.
+      if [ -n "${_ACQ_MSB_REFED_FILE:-}" ]; then printf '%s\n' "$sb" >>"$_ACQ_MSB_REFED_FILE"; fi
     elif [ "$rc" -eq 2 ]; then
       acq_debug "msb modify: no endpoint mapping for $service on $sb; skipped"
     else
@@ -7493,6 +7497,18 @@ _acq_msb_secret_restore_startup() {
   fi
 }
 
+# _acq_msb_applied_notice COUNT NOUN — the post-refeed confirmation. msb swaps
+# the value for NEW connections only, so a process that already holds an open
+# connection (an agent harness keeps its HTTPS connection alive) keeps sending the
+# old value until that connection ends; a sandbox restart is what ends it.
+_acq_msb_applied_notice() {
+  echo "      Applied to $1 $2(es); no recreate needed." >&2
+  # Key rotation prints its own, sandbox-specific version of the next lines.
+  [ -z "${_ACQ_MSB_ROTATING:-}" ] || return 0
+  echo "      Processes that already have a connection open keep the previous value until" >&2
+  echo "      they reconnect; restart the sandbox ('acq restart NAME') to be sure." >&2
+}
+
 # _acq_msb_secret_set_guidance SERVICE ENV HOST APPLIED — print a concise
 # post-set confirmation. Storage/injection mechanics (bindings, on-the-wire
 # substitution) are documented in the README and docs; the CLI only confirms
@@ -7511,18 +7527,18 @@ _acq_msb_secret_set_guidance() {
     usai|github)
       echo "acq: stored '$service' in the acq secret store." >&2
       if [ "$applied" -gt 0 ]; then
-        echo "      Applied to $applied sandbox(es); no recreate needed." >&2
+        _acq_msb_applied_notice "$applied" sandbox
       fi
       ;;
     *)
       if [ -n "$_env" ] && [ -n "$_host" ]; then
         echo "acq: stored '$service' in the acq secret store (bound as ${_env}@${_host})." >&2
         if [ "$applied" -gt 0 ]; then
-          echo "      Applied to $applied sandbox(es); no recreate needed." >&2
+          _acq_msb_applied_notice "$applied" sandbox
         fi
       elif [ "$applied" -gt 0 ]; then
         echo "acq: stored '$service' in the acq secret store." >&2
-        echo "      Applied to $applied running sandbox(es); no recreate needed." >&2
+        _acq_msb_applied_notice "$applied" "running sandbox"
       else
         echo "acq: stored '$service' in the acq secret store, but it has no endpoint" >&2
         echo "      mapping, so it cannot be bound. Provide --host HOST --env ENV, e.g.:" >&2
@@ -7725,6 +7741,8 @@ EOF
   applied=$(_acq_msb_secret_refeed "$service" "$scope_name") || return 1
   if [ "$applied" -gt 0 ]; then
     echo "acq(msb): applied '$service' to $applied sandbox(es)." >&2
+    echo "     A session that is already open keeps the previous value until it reconnects;" >&2
+    echo "     restart a sandbox ('acq --backend msb restart NAME') to be sure." >&2
   elif [ "$eligible" -gt 0 ]; then
     echo "acq(msb): failed to apply '$service' to existing sandbox(es)." >&2
     return 1
@@ -7992,7 +8010,84 @@ _acq_msb_unresolved_binding_warning() {
 # new key in the acq store + re-feed running sandboxes (exactly the `acq secret
 # set -g usai` path) + validate. Never places the value on argv. Returns
 # non-zero on failure.
+# Restarting is offered, not assumed: msb swaps the rotated value in for NEW
+# connections only, so a process that already holds an open connection (an agent
+# harness keeps its HTTPS connection alive) keeps sending the previous key until
+# the connection ends, and a sandbox restart is what ends it. The restart is the
+# full `acq restart` (stop, start, kit startup re-run) so a kit daemon is never
+# left dead. Only the sandboxes this rotation re-fed (and that are still running)
+# are offered. MODE: `ask` (default; prompts at a terminal), `restart`
+# (--restart: no prompt), or `hint` (a partial rotation: name them, never prompt
+# or restart). With no terminal (or ACQ_NO_PROMPT) nothing is restarted and the
+# exact commands are printed instead.
+#
+# _acq_msb_restart_cmd_name NAME — NAME as it should appear in a pasteable
+# `acq restart NAME`: bare when it is plainly safe, else quoted.
+_acq_msb_restart_cmd_name() {
+  case "$1" in
+    ''|-*|*[!A-Za-z0-9._-]*) acq_quote_value "$1" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+_acq_msb_rotate_restart() {
+  local reffile="$1" mode="${2:-ask}" sb listed=() shown=() confirmed=0 running="" unknown=0
+  if ! running=$(_acq_msb_cli list --running -q 2>/dev/null); then
+    unknown=1
+  fi
+  # The re-feed also binds stopped sandboxes (they pick the key up when they
+  # start), and `acq restart` would START one, so only running ones are offered.
+  # If the running state cannot be read, say so and offer every re-fed name.
+  while IFS= read -r sb; do
+    [ -n "$sb" ] || continue
+    if [ "$unknown" = 1 ] || _acq_list_has_line "$sb" "$running"; then listed+=("$sb"); fi
+  done <"$reffile"
+  [ "${#listed[@]}" -gt 0 ] || return 0
+  for sb in "${listed[@]}"; do shown+=("$(acq_printable "$sb")"); done
+
+  echo "acq(msb): the new key is live for new connections in: ${shown[*]}" >&2
+  echo "     Running sessions in them (an agent that is already open) keep the previous key" >&2
+  echo "     until their connection ends, and will fail authentication until then." >&2
+  [ "$unknown" = 0 ] || echo "     (acq could not list which sandboxes are running, so every re-fed one is named.)" >&2
+  if [ "$mode" = restart ]; then
+    confirmed=1
+  elif [ "$mode" = ask ] && _acq_prompt_interactive && [ -n "${ACQ_RESOLVED_PATH:-}" ]; then
+    echo "     Restarting ends any session running in them (nothing is recreated)." >&2
+    if acq_prompt_confirm "Restart ${#listed[@]} sandbox(es) now?" yes; then confirmed=1; fi
+  fi
+  if [ "$confirmed" != 1 ] || [ -z "${ACQ_RESOLVED_PATH:-}" ]; then
+    echo "     To pick the key up, restart them:" >&2
+    for sb in "${listed[@]}"; do echo "       acq restart $(_acq_msb_restart_cmd_name "$sb")" >&2; done
+    return 0
+  fi
+  local failed=0
+  for sb in "${listed[@]}"; do
+    case "$sb" in
+      -*|*[[:cntrl:]]*)
+        # Not safe to hand to `acq restart` as an argument; leave it to the user.
+        failed=$((failed + 1))
+        echo "acq(msb): not restarting '$(acq_printable "$sb")' automatically; run: acq restart $(_acq_msb_restart_cmd_name "$sb")" >&2
+        continue ;;
+    esac
+    echo "acq(msb): restarting '$sb'..." >&2
+    if ! "$ACQ_RESOLVED_PATH" --backend msb restart "$sb" </dev/null; then
+      failed=$((failed + 1))
+      echo "acq(msb): could not restart '$sb'; run 'acq restart $(_acq_msb_restart_cmd_name "$sb")' to pick up the new key." >&2
+    fi
+  done
+  [ "$failed" -eq 0 ]
+}
+
 acq_backend_rotate_key() {
+  local restart_mode=ask arg
+  for arg in "$@"; do
+    case "$arg" in
+      --restart) restart_mode=restart ;;
+      *) echo "acq(msb): usai-rotate-api-key: unsupported option '$arg'" >&2
+         echo "     usage: acq usai-rotate-api-key [--restart]" >&2
+         return 1 ;;
+    esac
+  done
   if ! command -v acq_secret_set_interactive >/dev/null 2>&1; then
     echo "acq(msb): internal error: secret store not loaded" >&2
     return 1
@@ -8002,17 +8097,52 @@ acq_backend_rotate_key() {
 
   # Store the new key (TTY/stdin; never argv) and re-feed running sandboxes.
   # acq_backend_secret_set already stores usai + runs `msb modify --secret` for
-  # every running sandbox, so reuse it rather than duplicating that logic.
-  acq_backend_secret_set -g usai || {
-    echo "acq(msb): USAi key rotation did not complete; see the storage/application diagnostic above." >&2
+  # every running sandbox, so reuse it rather than duplicating that logic. The
+  # re-fed names are collected in a file (the re-feed runs in a command
+  # substitution, so a variable would not survive it). The file holds sandbox
+  # names only, never a value.
+  local reffile rc=0
+  reffile=$(mktemp "$(acq_tmp_dir)/acq-rotate-refed.XXXXXX") || {
+    echo "acq(msb): could not create a temporary file for the rotation." >&2
     return 1
   }
+  _ACQ_MSB_REFED_FILE="$reffile" _ACQ_MSB_ROTATING=1 acq_backend_secret_set -g usai || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    # A partial re-feed: the sandboxes that DID take the key still hold open
+    # sessions on the old one, so name them (no prompt, no restart) before failing.
+    [ ! -s "$reffile" ] || _acq_msb_rotate_restart "$reffile" hint || true
+    rm -f "$reffile"
+    echo "acq(msb): USAi key rotation did not complete; see the storage/application diagnostic above." >&2
+    return 1
+  fi
 
   # The throwaway-sandbox probe is gone with the USAi-specific key subsystem: the
   # authoritative verdict is the generic `ensure_valid_provider_keys` check on
   # next attach (it probes the provider's own facts.modelsUrl in the REAL
-  # sandbox), so a 200 here could never prove the real sandbox authenticates.
-  echo "Key stored. It will be validated against the running sandbox on next attach." >&2
+  # sandbox), and that probe opens a NEW connection, so it cannot tell whether a
+  # session that was already open has the new key. The restart offer covers that.
+  echo "Key stored. It is checked against a sandbox the next time you attach to it." >&2
+  # The restart is deferred to acq_backend_rotate_finish: the dispatcher still has
+  # to propagate the key to the other backend, and ending running sessions before
+  # it knows the whole rotation succeeded would be premature.
+  _ACQ_MSB_ROTATE_REFED_FILE="$reffile"
+  _ACQ_MSB_ROTATE_RESTART_MODE="$restart_mode"
+  return 0
+}
+
+# acq_backend_rotate_finish PROPAGATION_RC — the dispatcher's last step, after the
+# key has been propagated to the other backend. Only a rotation that completed
+# everywhere may restart (or prompt to restart) running sessions; after a partial
+# failure the re-fed sandboxes are named (hint) and nothing is stopped. A failed
+# restart does not undo the rotation; it is reported through
+# _ACQ_ROTATE_RESTART_FAILED, which the dispatcher turns into the exit status.
+acq_backend_rotate_finish() {
+  local prop_rc="${1:-0}" reffile="${_ACQ_MSB_ROTATE_REFED_FILE:-}" mode="${_ACQ_MSB_ROTATE_RESTART_MODE:-ask}"
+  _ACQ_MSB_ROTATE_REFED_FILE="" _ACQ_MSB_ROTATE_RESTART_MODE=""
+  [ -n "$reffile" ] || return 0
+  [ "$prop_rc" -eq 0 ] || mode=hint
+  _acq_msb_rotate_restart "$reffile" "$mode" || _ACQ_ROTATE_RESTART_FAILED=1
+  rm -f "$reffile"
   return 0
 }
 

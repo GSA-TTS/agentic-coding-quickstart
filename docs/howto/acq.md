@@ -223,9 +223,15 @@ for the next request:
    ./acq usai-rotate-api-key
    ```
 
-   It prompts for the new key, then validates it in a temporary sandbox.
-   Rotation runs through the active backend (msb or sbx), so it works regardless
-   of which backend you use. Source checkouts also carry `scripts/rotate-apikey`,
+   It prompts for the new key and stores it; on sbx it also validates the key
+   in a temporary sandbox. Rotation runs through the active backend (msb or
+   sbx), so it works regardless of which backend you use.
+
+   On msb, a session that is already open keeps the previous key until its
+   connection ends. acq lists the sandboxes it re-fed and offers to restart
+   them (Enter restarts). `--restart` does that without asking; with no
+   terminal nothing is restarted and the `acq restart NAME` commands are
+   printed. Source checkouts also carry `scripts/rotate-apikey`,
    a thin compatibility shim that forwards to `acq usai-rotate-api-key`.
 
 `acq` also validates your key on attach and offers to rotate it then, but the

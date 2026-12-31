@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/usai-rotate-ok",
-  "oracle": "ADR-0012 key-rotate on msb: rotation stores the new key in the acq secret store and re-feeds every running sandbox with `msb modify --secret USAI_API_KEY@api.gsa.usai.gov` (reported per backend as refed); the value reaches msb only through its environment (the stub refuses a value inside any argv element) and the driver fails the vector if it appears in any step's output",
+  "oracle": "ADR-0012 key-rotate on msb: rotation stores the new key in the acq secret store and re-feeds every running sandbox with `msb modify --secret USAI_API_KEY@api.gsa.usai.gov` (reported per backend as refed, and listed as restart_needed because a session already open keeps the previous key until the sandbox restarts, ADR-0082); the value reaches msb only through its environment (the stub refuses a value inside any argv element) and the driver fails the vector if it appears in any step's output",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -58,6 +58,10 @@
           "provider": "usai",
           "key_env": "USAI_API_KEY",
           "rotated": true,
+          "restart_needed": [
+            "rot-a",
+            "rot-b"
+          ],
           "backends": [
             {
               "backend": "msb",
