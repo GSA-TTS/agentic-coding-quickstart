@@ -11,6 +11,8 @@ import errno
 import json
 import os
 import stat
+import subprocess
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -392,3 +394,186 @@ def test_native_record_needs_no_read_of_obsolete_bash_input(tree, monkeypatch):
     migration.migrate_tree()
     assert state.record_read("msb", "box") is None
     assert kits.provenance_read("msb", "box") is None
+
+
+_NATIVE_READ_CLI = """
+import sys
+from pathlib import Path
+from acq_py import cli
+effects = Path(sys.argv.pop(1))
+original = cli.run_backend_set
+def handler(*args, **kwargs):
+    effects.write_text("handler entered")
+    return original(*args, **kwargs)
+def audit(event, args):
+    if event == "subprocess.Popen":
+        argv = args[1]
+        # Config locking may inspect its own process identity with ps on macOS.
+        if (isinstance(argv, (list, tuple)) and len(argv) == 5
+                and Path(argv[0]).name == "ps" and argv[1:4] == ["-o", "lstart=", "-p"]
+                and str(argv[4]).isdigit()):
+            return
+        effects.write_text("unexpected backend process")
+        raise AssertionError("migration refusal must precede backend effects")
+cli.run_backend_set = handler
+sys.addaudithook(audit)
+raise SystemExit(cli.main(sys.argv[1:]))
+"""
+
+
+def _native_read_cli(tree, emit_json):
+    """Bound the real CLI; subprocess.run kills and reaps a timed-out child."""
+    try:
+        return subprocess.run(
+            [sys.executable, "-c", _NATIVE_READ_CLI, str(tree / "effects"),
+             *(["--json"] if emit_json else []), "backend", "set", "msb"],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True,
+            timeout=5, check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("native record read blocked; CLI child killed and reaped")
+
+
+def _native_read_setup():
+    _config(schema=True)
+    _sandbox("a-ready")  # its completed record was deliberately deleted
+    _sandbox("b-pending")
+    migration.write_generation(migration.RECORDS_GENERATION, import_done={
+        "sandboxes:sbx", "sandboxes:msb:a-ready", "kit_sources", "provider_credentials",
+    })
+    # Include persistent lock files in the baseline; only transient locks may change.
+    _put(migration.lock_path(), b"\0")
+    _put(config.config_lock_path(), b"\0")
+    path = state.record_path("msb", "b-pending")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _snapshot(tree):
+    result = {}
+    for path in tree.rglob("*"):
+        mode = path.lstat().st_mode
+        # Never read a FIFO (or follow a link to one) while taking evidence.
+        value = path.read_bytes() if stat.S_ISREG(mode) else None
+        if stat.S_ISLNK(mode):
+            value = os.readlink(path)
+        result[str(path.relative_to(tree))] = (mode, value)
+    return result
+
+
+def _assert_native_refusal(result, path, emit_json, code):
+    assert result.returncode == 1, (result.stdout, result.stderr)
+    assert "Traceback" not in result.stderr
+    assert "UnicodeDecodeError" not in result.stderr
+    if emit_json:
+        doc = json.loads(result.stdout)  # exactly one complete JSON document
+        assert doc["error"]["code"] == code
+        assert str(path) in doc["error"]["message"]
+        assert doc["error"]["remediation"]
+    else:
+        assert result.stdout == ""
+        assert str(path) in result.stderr
+        assert "retry" in result.stderr
+
+
+def _assert_native_repair_retry(tree, path, emit_json):
+    state.record_write("msb", "b-pending", agent="claude", workspace=str(tree / "newer"))
+    repaired = path.read_bytes()
+    result = _native_read_cli(tree, emit_json)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert (tree / "effects").read_text() == "handler entered"
+    assert path.read_bytes() == repaired
+    assert state.record_read("msb", "a-ready") is None
+    assert kits.provenance_read("msb", "a-ready") is None
+    assert kits.provenance_read("msb", "b-pending") is None
+    assert migration.read_generation() == migration.TARGET_GENERATION
+    assert config.read_field("backend") == "msb"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="FIFO requires POSIX")
+@pytest.mark.parametrize("symlink", [False, True], ids=["fifo", "symlink-to-fifo"])
+def test_native_record_fifo_refuses_without_blocking_or_effects(tree, symlink):
+    path = _native_read_setup()
+    fifo = tree / "native-fifo" if symlink else path
+    os.mkfifo(fifo, 0o600)
+    if symlink:
+        path.symlink_to(fifo)
+    before = _snapshot(tree)
+    result = _native_read_cli(tree, True)
+    _assert_native_refusal(result, path, True, errors.MIGRATION_FAILED)
+    assert _snapshot(tree) == before
+    assert not (tree / "effects").exists()
+    # Remove only the temporary fixture's FIFO/link, not a user record.
+    path.unlink()
+    if symlink:
+        fifo.unlink()
+    _assert_native_repair_retry(tree, path, True)
+
+
+@pytest.mark.parametrize("emit_json", [False, True], ids=["human", "json"])
+def test_native_record_invalid_utf8_refuses_then_repair_retries(tree, emit_json):
+    path = _native_read_setup()
+    path.write_bytes(b'{"schema": 1, "agent": "\xff"}\n')
+    before = _snapshot(tree)
+    result = _native_read_cli(tree, emit_json)
+    _assert_native_refusal(result, path, emit_json, errors.STATE_SCHEMA_UNSUPPORTED)
+    assert _snapshot(tree) == before
+    assert not (tree / "effects").exists()
+    _assert_native_repair_retry(tree, path, emit_json)
+
+
+@pytest.mark.parametrize("boundary", ["native", "admission"])
+@pytest.mark.parametrize("raw", [b"\xff", b"{broken", b"[]", b'{"schema": true}',
+                                  b'{"schema": 2}', b'{"schema": 1, "min_reader": 2}'])
+def test_native_record_invalid_content_has_migration_error_boundary(tree, boundary, raw):
+    path = _native_read_setup()
+    path.write_bytes(raw)
+    before = _snapshot(tree)
+    with pytest.raises(migration.MigrationError) as caught:
+        if boundary == "native":
+            migration._native_record("msb", "b-pending")
+        else:
+            migration.assert_authority_complete("msb", ["b-pending"])
+    assert caught.value.code == errors.STATE_SCHEMA_UNSUPPORTED
+    assert caught.value.path == str(path)
+    assert caught.value.remediation
+    assert _snapshot(tree) == before
+
+
+@pytest.mark.parametrize("boundary", ["native", "admission"])
+def test_native_record_permission_error_is_not_optional_absence(tree, monkeypatch, boundary):
+    path = _native_read_setup()
+    path.write_bytes(b'{"schema": 1}')
+    before = _snapshot(tree)
+    with _unreadable(path, "permission-error", monkeypatch):
+        with pytest.raises(migration.MigrationError) as caught:
+            if boundary == "native":
+                migration._native_record("msb", "b-pending")
+            else:
+                migration.assert_authority_complete("msb", ["b-pending"])
+    assert caught.value.code == errors.MIGRATION_FAILED
+    assert caught.value.path == str(path)
+    assert caught.value.step == "read"
+    assert caught.value.remediation
+    assert _snapshot(tree) == before
+
+
+@pytest.mark.parametrize(("record", "native"), [
+    (None, False), ({}, False), ({"schema": 1}, True),
+    ({"schema": 1, "imported_from": "bash"}, False),
+    ({"schema": 1, "min_reader": 1}, True),
+])
+def test_native_record_retains_optional_absence_and_schema_checks(tree, record, native):
+    if record is not None:
+        _put(state.record_path("msb", "box"), json.dumps(record).encode())
+    assert migration._native_record("msb", "box") is native
+
+
+def test_unused_fallback_agent_is_not_consumed(tree, monkeypatch):
+    _sandbox("box")  # .env already supplies agent=shell
+    path = legacy_bash.host_config_dir("msb", "box") / "agent"
+    with _unreadable(path, "invalid-utf8", monkeypatch):
+        migration.migrate_tree()
+        _assert_imported("box")
+        assert migration.read_generation() == migration.TARGET_GENERATION
+        assert migration.read_import_warnings() == []

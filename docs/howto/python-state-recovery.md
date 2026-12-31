@@ -3,7 +3,7 @@ title: "Recover incomplete Python state imports"
 description: "Diagnose pending Bash imports and select recovery for earlier omissions without replaying completed history"
 status: canonical
 tier: 2
-last_updated: "2026-12-29"
+last_updated: "2026-12-31"
 ---
 
 # Recover incomplete Python state imports
@@ -50,8 +50,13 @@ make the whole tree world-readable. A missing optional input is not a read
 failure. A malformed config list remains pending until the entire list is
 valid; unrelated non-UTF-8 config bytes need not be rewritten.
 
-Inputs must be regular files, at most 16 MiB each. Symlinks to regular files are
-supported; FIFOs, devices, directories in place of files, and dangling links
+Consumed migration inputs must be regular files, at most 16 MiB each. This
+includes an existing Python sandbox record checked before importing Bash state.
+That record must contain readable UTF-8 JSON with a supported schema; an invalid
+record is refused without replacing it or marking that sandbox complete. Repair
+the named record, not the generation checkpoint, then retry.
+Symlinks to regular files are supported; FIFOs, devices, directories in place of
+files, and dangling links
 (including parent-directory links) are refused. Restore the intended regular
 file or link target rather than feeding a FIFO or removing a checkpoint. The
 nonblocking open prevents a FIFO from waiting for a writer while migration
@@ -60,6 +65,11 @@ The provenance root and backend directories must also be actual directories
 (or links to directories). A file or dangling directory link is not evidence
 that there were no sandboxes to import. Config readability is checked before
 mutating-command backend selection and kit preflight, not only inside migration.
+
+Only consumed inputs are checked: a valid native Python record needs no read of
+obsolete Bash inputs for that sandbox. During Bash import, the `.config/agent`
+file is a fallback and is not read when `.env` already supplies the agent. An
+unreadable unused fallback does not make that import pending.
 
 After repair, retry the original intended mutating command, then run doctor
 again. Do not invoke a destructive command just to trigger migration. Read-only

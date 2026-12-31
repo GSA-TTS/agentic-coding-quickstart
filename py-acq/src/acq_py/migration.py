@@ -606,11 +606,47 @@ def _checkpoint_import(done: set[str]) -> None:
 
 def _native_record(backend: str, name: str) -> bool:
     """A readable native Python record needs neither Bash fields nor its provenance."""
+    path = state.record_path(backend, name)
     try:
-        record = state.record_read(backend, name)
-    except state.StateSchemaError:
+        raw = config.read_regular_bytes(path)
+    except OSError as exc:
+        raise MigrationError(
+            errors.MIGRATION_FAILED,
+            f"could not read state record {str(path)!r}: {exc.strerror or exc}",
+            "restore a readable regular state record and valid parent directories, then retry; "
+            "do not reset the migration checkpoint",
+            path=str(path), step="read",
+        ) from exc
+    if raw is None:
         return False
-    return record is not None and record.get("imported_from") != "bash"
+    try:
+        record = json.loads(raw.decode("utf-8"))
+    except ValueError as exc:  # includes invalid UTF-8 and malformed JSON
+        raise MigrationError(
+            errors.STATE_SCHEMA_UNSUPPORTED,
+            f"state record {str(path)!r} is not valid UTF-8 JSON",
+            "restore a valid state record from backup, then retry; do not reset the migration checkpoint",
+            path=str(path), step="read",
+        ) from exc
+    if not isinstance(record, dict):
+        problem = "is not a JSON object"
+    else:
+        schema = record.get("schema")
+        if schema is None:
+            return False  # legacy v0: retain the ordinary state reader's classification
+        min_reader = record.get("min_reader")
+        if type(schema) is not int or schema != state.STATE_SCHEMA:
+            problem = f"carries schema {schema!r}; this reader understands schema {state.STATE_SCHEMA}"
+        elif type(min_reader) is int and min_reader > state.STATE_SCHEMA:
+            problem = f"requires min_reader {min_reader}; this reader understands schema {state.STATE_SCHEMA}"
+        else:
+            return record.get("imported_from") != "bash"
+    raise MigrationError(
+        errors.STATE_SCHEMA_UNSUPPORTED,
+        f"state record {str(path)!r} {problem}",
+        "restore a supported state record or upgrade acq, then retry; do not reset the migration checkpoint",
+        path=str(path), step="read",
+    )
 
 
 def assert_authority_complete(backend: str | None = None, names: list[str] | None = None) -> None:
