@@ -511,9 +511,11 @@ def test_native_record_fifo_refuses_without_blocking_or_effects(tree, symlink):
 
 
 @pytest.mark.parametrize("emit_json", [False, True], ids=["human", "json"])
-def test_native_record_invalid_utf8_refuses_then_repair_retries(tree, emit_json):
+@pytest.mark.parametrize("raw", [b'{"schema": 1, "agent": "\xff"}\n', b"[" * 2000 + b"0" + b"]" * 2000],
+                         ids=["invalid-utf8", "excessive-nesting"])
+def test_native_record_invalid_utf8_refuses_then_repair_retries(tree, emit_json, raw):
     path = _native_read_setup()
-    path.write_bytes(b'{"schema": 1, "agent": "\xff"}\n')
+    path.write_bytes(raw)
     before = _snapshot(tree)
     result = _native_read_cli(tree, emit_json)
     _assert_native_refusal(result, path, emit_json, errors.STATE_SCHEMA_UNSUPPORTED)
@@ -524,7 +526,8 @@ def test_native_record_invalid_utf8_refuses_then_repair_retries(tree, emit_json)
 
 @pytest.mark.parametrize("boundary", ["native", "admission"])
 @pytest.mark.parametrize("raw", [b"\xff", b"{broken", b"[]", b'{"schema": true}',
-                                  b'{"schema": 2}', b'{"schema": 1, "min_reader": 2}'])
+                                  b'{"schema": 2}', b'{"schema": 1, "min_reader": 2}',
+                                  b"[" * 2000 + b"0" + b"]" * 2000])
 def test_native_record_invalid_content_has_migration_error_boundary(tree, boundary, raw):
     path = _native_read_setup()
     path.write_bytes(raw)

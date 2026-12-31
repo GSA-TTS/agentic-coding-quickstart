@@ -621,7 +621,7 @@ def _native_record(backend: str, name: str) -> bool:
         return False
     try:
         record = json.loads(raw.decode("utf-8"))
-    except ValueError as exc:  # includes invalid UTF-8 and malformed JSON
+    except (ValueError, RecursionError) as exc:  # invalid encoding, syntax or nesting
         raise MigrationError(
             errors.STATE_SCHEMA_UNSUPPORTED,
             f"state record {str(path)!r} is not valid UTF-8 JSON",
