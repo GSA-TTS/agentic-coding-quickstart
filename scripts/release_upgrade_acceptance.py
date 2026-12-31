@@ -97,6 +97,8 @@ def public_commands(root: Path, bin_dir: Path, windows: bool) -> list[tuple[Path
 def version_identity(stdout: str, candidate: dict) -> dict:
     try:
         envelope = json.loads(stdout)
+        if type(envelope['schema_version']) is not int or envelope['schema_version'] != 1:
+            raise ValueError('unsupported version response schema')
         if envelope['command'] != 'version':
             raise ValueError('not a version response')
         data = envelope['data']
@@ -243,6 +245,21 @@ def observe_stable(bin_dir: Path, windows: bool, env: dict) -> None:
             raise ValueError('stable public command fixture failed')
 
 
+def check_runtime(payload: Path, windows: bool) -> None:
+    """Qualify the bundled route without executing it or allowing PATH fallback."""
+    runtime_root = payload / 'py-acq/runtime'
+    runtime = runtime_root / ('python.exe' if windows else 'bin/python3')
+    # installed_matches already binds any symlinks to the archive. Keep valid
+    # supplier links, but require their final target to be a local regular file.
+    target = runtime.resolve(strict=True)
+    mode = target.stat().st_mode
+    if (not target.is_relative_to(runtime_root.resolve()) or not stat.S_ISREG(mode)
+            or target.is_junction()):
+        raise ValueError('selected bundled runtime must be a local regular file')
+    if not windows and (not mode & 0o111 or not os.access(runtime, os.X_OK)):
+        raise ValueError('selected bundled runtime is not executable')
+
+
 def observe(root: Path, bin_dir: Path, windows: bool, candidate: dict,
             env: dict, private: Path, payload: Path, contract: dict[str, bytes] | None = None) -> list[dict]:
     observations = []
@@ -254,6 +271,7 @@ def observe(root: Path, bin_dir: Path, windows: bool, candidate: dict,
             raise ValueError('public launcher escaped private installation')
         if not windows and target != payload.resolve() / 'acq-python':
             raise ValueError('public symlink does not select the verified payload')
+        check_runtime(payload, windows)
         result = run(argv, label='Public launcher identity', timeout=60,
                      env=env, cwd=str(path.parent))
         if result.returncode:

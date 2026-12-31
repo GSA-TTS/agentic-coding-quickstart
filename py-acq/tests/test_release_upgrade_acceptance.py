@@ -48,12 +48,12 @@ ln -sf "$target/acq-python" "$bin/acq-python"
 '''
 
 
-def package(parent, version, source, installer=None):
+def package(parent, version, source, installer=None, real_launcher=False):
     dist = parent / version
     dist.mkdir()
     for name in candidate.asset_names() - {'SHA256SUMS'}:
         (dist / name).write_text('synthetic fixture\n')
-    data = {'command': 'version', 'data': {
+    data = {'schema_version': 1, 'command': 'version', 'data': {
         'impl': 'python', 'acq_version': version, 'source_revision': source}}
     launcher = '#!/bin/sh\n[ "$1" = version ] && [ "$2" = --json ] || exit 2\n'
     launcher += "printf '%s\\n' '" + json.dumps(data) + "'\n"
@@ -63,6 +63,10 @@ def package(parent, version, source, installer=None):
                'py-acq/runtime/bin/python3': runtime,
                'py-acq/src/acq_py/__init__.py': b'# synthetic source\n',
                'wheelhouse/fixture.txt': b'not a supplier wheel\n'}
+    if real_launcher:
+        content['acq-python'] = (ROOT / 'acq-python').read_bytes()
+        content['py-acq/src/acq_py/__main__.py'] = (
+            'import json\nprint(json.dumps(' + repr(data) + '))\n').encode()
     for name in candidate.asset_names():
         if name.startswith('acq-') and name.endswith('.tar.gz'):
             with tarfile.open(dist / name, 'w:gz') as archive:
@@ -137,7 +141,28 @@ def test_public_identity_cannot_echo_wrong_package(key, value):
             'source_revision': selected['source_sha']}
     data[key] = value
     with pytest.raises(ValueError, match='identity differs'):
-        upgrade.version_identity(json.dumps({'command': 'version', 'data': data}), selected)
+        upgrade.version_identity(json.dumps({'schema_version': 1, 'command': 'version',
+                                             'data': data}), selected)
+
+
+@pytest.mark.parametrize('schema', [None, 0, 2, '1', 1.0, True])
+def test_public_identity_requires_supported_integer_schema(schema):
+    selected = {'version': '5.0.0-rc.4', 'source_sha': 'b' * 40}
+    envelope = {'command': 'version', 'data': {
+        'impl': 'python', 'acq_version': selected['version'],
+        'source_revision': selected['source_sha']}}
+    if schema is not None:
+        envelope['schema_version'] = schema
+    with pytest.raises(ValueError, match='malformed'):
+        upgrade.version_identity(json.dumps(envelope), selected)
+
+
+def test_public_identity_accepts_supported_schema_and_additive_fields():
+    selected = {'version': '5.0.0-rc.4', 'source_sha': 'b' * 40}
+    data = {'impl': 'python', 'acq_version': selected['version'],
+            'source_revision': selected['source_sha']}
+    assert upgrade.version_identity(json.dumps({
+        'schema_version': 1, 'command': 'version', 'data': data, 'extra': 'allowed'}), selected) == data
 
 
 def test_environment_does_not_share_user_state_or_credentials(tmp_path, monkeypatch):
@@ -218,8 +243,8 @@ def test_windows_payload_requires_whole_ps1_and_cmd_contract(tmp_path):
 
 @pytest.mark.parametrize('newline', ['\n', '\r\n'])
 def test_windows_template_extraction_is_static_and_preserves_bytes(tmp_path, newline):
-    # Use the real legacy templates plus a small literal version-template source;
-    # no PowerShell interpreter is needed or invoked to obtain expected bytes.
+    # Real legacy templates plus SYNTHETIC version helpers: this is parser
+    # coverage, not parity with an external switch installer or native execution.
     script = tmp_path / 'installer.ps1'
     base = (ROOT / 'install.ps1').read_text()
     base += '''
@@ -293,6 +318,95 @@ def test_preservation_rejects_fixture_type_change(tmp_path):
 
 
 LINUX = platform.system() == 'Linux' and platform.machine() in ('x86_64', 'aarch64')
+
+
+@pytest.mark.skipif(not LINUX or sys.version_info < (3, 12),
+                    reason='real POSIX launcher requires Linux fixture and Python >=3.12')
+def test_real_launcher_path_fallback_cannot_hide_nonexecutable_runtime(tmp_path, monkeypatch):
+    dist, _ = package(tmp_path, '5.0.0-rc.3', 'a' * 40, real_launcher=True)
+    private, tools = tmp_path / 'private', tmp_path / 'tools'
+    private.mkdir()
+    tools.mkdir()
+    (tools / 'python3').symlink_to(sys.executable)
+    monkeypatch.setenv('PATH', str(tools) + os.pathsep + os.environ.get('PATH', ''))
+    root, bin_dir = private / 'preview', private / 'bin'
+    bin_dir.mkdir()
+    env = upgrade.private_environment(private, bin_dir)
+    files = upgrade.seed_preservation(private, bin_dir, False)
+    argv = upgrade.install_command(dist / 'install.sh', dist, '5.0.0-rc.3', root,
+                                   bin_dir, False, candidate.digest(dist / 'SHA256SUMS'))
+    result = upgrade.run(argv, label='Real launcher fixture install', timeout=60,
+                         env=env, cwd=str(private))
+    assert result.returncode == 0
+    selected = candidate.verify(dist)
+    archive = dist / f'acq-linux-{platform.machine()}.tar.gz'
+    payload = upgrade.active_payload(private, root, bin_dir, archive, False,
+                                     selected['version'], True)
+    assert upgrade.observe(root, bin_dir, False, selected, env, private, payload)
+    runtime = payload / 'py-acq/runtime/bin/python3'
+    runtime.chmod(runtime.stat().st_mode & ~0o111)
+    upgrade.installed_matches(archive, payload)  # Byte checks alone miss this change.
+    _, command = upgrade.public_commands(root, bin_dir, False)[0]
+    fallback = upgrade.run(command, label='Healthy PATH fallback fixture', timeout=60,
+                           env=env, cwd=str(bin_dir))
+    assert fallback.returncode == 0
+    assert upgrade.version_identity(fallback.stdout, selected)['impl'] == 'python'
+    before = {path: upgrade.file_snapshot(path) for path in tmp_path.rglob('*')
+              if path.is_symlink() or path.is_file()}
+    def forbidden(*args, **kwargs):
+        pytest.fail('nonexecutable bundled runtime must be refused before public execution')
+    monkeypatch.setattr(upgrade, 'run', forbidden)
+    with pytest.raises(ValueError, match='bundled runtime is not executable'):
+        upgrade.observe(root, bin_dir, False, selected, env, private, payload)
+    assert before == {path: upgrade.file_snapshot(path) for path in tmp_path.rglob('*')
+                      if path.is_symlink() or path.is_file()}
+    upgrade.preserved(files, bin_dir, private, False)
+    assert runtime.stat().st_mode & 0o111 == 0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX archive runtime symlink and execute modes')
+def test_runtime_accepts_archive_verified_local_executable_symlink(tmp_path):
+    payload, archive = tmp_path / 'payload', tmp_path / 'runtime.tar.gz'
+    runtime_dir = payload / 'py-acq/runtime/bin'
+    runtime_dir.mkdir(parents=True)
+    target = runtime_dir / 'python3.12'
+    target.write_bytes(b'synthetic runtime; not executed')
+    target.chmod(0o755)
+    (runtime_dir / 'python3').symlink_to('python3.12')
+    with tarfile.open(archive, 'w:gz') as packed:
+        packed.add(payload / 'py-acq', arcname='py-acq')
+    upgrade.installed_matches(archive, payload)
+    upgrade.check_runtime(payload, False)
+
+
+@pytest.mark.parametrize('windows', [False, True])
+def test_runtime_refuses_directory_type(tmp_path, windows):
+    runtime = tmp_path / 'py-acq/runtime' / ('python.exe' if windows else 'bin/python3')
+    runtime.mkdir(parents=True)
+    with pytest.raises(ValueError, match='local regular file'):
+        upgrade.check_runtime(tmp_path, windows)
+
+
+def test_runtime_requires_executable_access_even_with_execute_bits(tmp_path, monkeypatch):
+    runtime = tmp_path / 'py-acq/runtime/bin/python3'
+    runtime.parent.mkdir(parents=True)
+    runtime.write_bytes(b'not executed')
+    runtime.chmod(0o755)
+    monkeypatch.setattr(upgrade.os, 'access', lambda path, mode: False)
+    with pytest.raises(ValueError, match='bundled runtime is not executable'):
+        upgrade.check_runtime(tmp_path, False)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX symlink fixture')
+def test_runtime_refuses_target_outside_runtime_tree(tmp_path):
+    runtime_dir = tmp_path / 'py-acq/runtime/bin'
+    runtime_dir.mkdir(parents=True)
+    foreign = tmp_path / 'foreign-python'
+    foreign.write_bytes(b'not executed')
+    foreign.chmod(0o755)
+    (runtime_dir / 'python3').symlink_to(foreign)
+    with pytest.raises(ValueError, match='local regular file'):
+        upgrade.check_runtime(tmp_path, False)
 
 
 @pytest.mark.skipif(not LINUX, reason='real POSIX installer with synthetic Linux package')

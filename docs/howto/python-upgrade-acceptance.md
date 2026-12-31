@@ -1,3 +1,16 @@
+---
+title: "Python preview cross-version rehearsal"
+description: "Rehearse pinned RC3 to candidate activation and executable back-out through public launchers"
+status: canonical
+tier: 2
+last_updated: "2026-12-31"
+audience: "developers"
+keywords: ["python", "release", "upgrade", "acceptance", "back-out"]
+related_files: ["scripts/release_upgrade_acceptance.py", "py-acq/tests/test_release_upgrade_acceptance.py", "docs/adr/0081-github-release-pipeline.md"]
+load_priority: "on-demand"
+review_cycle: "quarterly"
+---
+
 # Python preview cross-version rehearsal
 
 `scripts/release_upgrade_acceptance.py` retains an offline, reproducible
@@ -83,8 +96,15 @@ The runner:
 3. Installs old, switches to candidate, then switches back to old. At every step
    it invokes the **installed public POSIX symlink**, or **both installed
    `bin/acq-python.ps1` and `bin/acq-python.cmd` routes on Windows**, with
-   `version --json`. It requires exact `impl`, version and source identity.
-   It never substitutes the direct-Python shortcut in `release_host.install`.
+    `version --json`. It requires the supported integer `schema_version` of `1`
+    and exact `impl`, version and source identity.
+    It never substitutes the direct-Python shortcut in `release_host.install`.
+    Before public invocation, the selected bundled runtime must resolve to a
+    regular file within its runtime tree; POSIX also requires execute bits and
+    executable access. Archive-verified internal runtime symlinks remain allowed.
+    A healthy PATH Python cannot compensate for a nonexecutable bundled runtime.
+    This check does not execute the candidate; the installer selecting a version
+    does not independently establish launchability.
 4. Compares installed and retained payload bytes to the verified archives. On
    POSIX the public symlink must resolve to the exact verified `acq-python` file,
    not another file beside an intact payload. On Windows **both complete PS1 and
@@ -135,13 +155,21 @@ The focused fixture suite is:
 python -m pytest py-acq/tests/test_release_upgrade_acceptance.py
 ```
 
-Run it only in the workspace sandbox. Linux tests create small executable shell
-packages and perform real subprocess/symlink transitions, including a failed
+Run it only in the workspace sandbox. By default, Linux tests create synthetic
+packages whose shell launchers print constant identity JSON without invoking the
+bundled runtime. They perform real subprocess/symlink transitions, including a failed
 back-out and lost-user-file case. The suite also invokes the repository's real
 POSIX installer against a minimal matching package, checks rejection of a wrong
 checksum pin, and requires both real and fixture parsers to reject unknown flags.
 The synthetic runtime delegates to the test interpreter; it is not a supplier
 runtime.
+
+A separate negative fixture uses the unchanged repository POSIX launcher with
+synthetic Python module source and a healthy test Python on PATH. Removing only
+the bundled runtime's execute bits still lets that launcher return the expected
+identity through PATH fallback. The runner must refuse before public execution,
+without modifying source assets, installed bytes/modes, or preservation fixtures.
+This is runner regression coverage, not supplier-runtime qualification.
 
 For the complete real-switch-installer fixture, the primary must additionally set
 `RELEASE_TEST_UPGRADE_INSTALLER` to the reviewed external POSIX installer and
@@ -153,9 +181,18 @@ installer for forward activation and back-out. Its package versions/source
 identities are synthetic. Independently run the CLI above with complete authentic
 retained packages afterward; synthetic fixture success is not that observation.
 
+Windows version-template parser fixtures append **synthetic** version helpers to
+the repository's real legacy templates. They do not establish parity with an
+external switch installer, and do not imply that repository `install.ps1` contains
+those version helpers. Any separately performed external PS1 contract observation
+must retain the named reviewed source revision and independently recorded file
+SHA256 alongside its result. Neither such static extraction nor command-construction
+tests establish native Windows execution. Complete authentic retained RC3 inputs
+are still required; release qualification remains pending.
+
 Other tests reject missing/wrong pins, wrong public identity, same-version inputs
 and the old installer as switcher, inspect both Windows public routes and the
-full selector contract, and ensure the progress helper does not print either
+synthetic full selector contract, and ensure the progress helper does not print either
 captured child stream. Negative fixtures cover a correct-identity unarchived
 sibling launcher beside intact payload bytes, changed Windows selector bodies
 and CMD routes, relative/current-directory tool shadows, and an installer that
