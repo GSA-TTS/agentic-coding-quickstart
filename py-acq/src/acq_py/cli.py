@@ -766,20 +766,29 @@ def _is_mutating(parsed) -> bool:
     return False
 
 
-def _kit_record_pre_step(parsed, explicit_backend: str | None) -> None:
+def _kit_record_pre_step(parsed, explicit: str | None, names: list[str] | None) -> None:
     """Validate only the selected sandbox's replay record before migration writes."""
     cmd = parsed.command
     if cmd not in ("start", "restart", "run", "create", "kit"):
         return
     if cmd == "kit" and parsed.kit_command != "update":
         return
-    name = getattr(parsed, "recreate", None) if cmd == "create" else getattr(parsed, "name", None)
-    if cmd == "run":
-        name = getattr(parsed, "name", None) or (parsed.target if parsed.target not in KNOWN_AGENTS else None)
-    backend = common._resolve_active_backend(explicit_backend)
-    if name and backend:
+    backend = common._resolve_active_backend(explicit)
+    if names and backend:
         from . import legacy_bash
-        legacy_bash.read_cli_kits(backend, name)
+        for name in names:
+            legacy_bash.read_cli_kits(backend, name)
+
+
+def _secret_mutation_scope(parsed):
+    """Use the handler's token normalization, including trailing removal flags."""
+    subcommand = parsed.secret_command
+    if subcommand == "rm":
+        positionals, _, problem = secret._split_accept(parsed)
+    else:
+        positionals, _, _, problem = common._split_host_env(parsed.args)
+    scope, service = common._parse_secret_scope_service(parsed.global_scope, positionals)
+    return scope, service, problem
 
 
 def _legacy_targets_pre_step(parsed, emit_json: bool) -> int | None:
@@ -800,12 +809,11 @@ def _legacy_targets_pre_step(parsed, emit_json: bool) -> int | None:
             names.append(opts.sandbox)
             fanout = False  # import stores only; no backend fanout
         else:
-            positionals, _, _, _ = common._split_host_env(parsed.args)
-            scope, service = common._parse_secret_scope_service(parsed.global_scope, positionals)
+            scope, service, parse_problem = _secret_mutation_scope(parsed)
             if scope is not None and scope.sandbox is not None and not scope.sandbox.isascii():
                 return common._operational_failure(_command_label(parsed), errors.UNSUPPORTED,
                     lock.LEGACY_NAME_REFUSAL, lock.LEGACY_NAME_REMEDIATION, emit_json)
-            if scope is None or service is None or common._secret_names_problem(scope, service):
+            if parse_problem or scope is None or service is None or common._secret_names_problem(scope, service):
                 return None  # the handler's existing usage refusal runs without access
             if subcommand == "set":
                 hosts = list(getattr(parsed, "hosts", None) or [])
@@ -850,6 +858,111 @@ def _migration_pre_step(emit_json: bool, command: str) -> int | None:
     except migration.MigrationError as exc:
         return common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
     return None
+
+
+def _raw_removal_form(parsed) -> bool:
+    """The handler's single-placeholder grammar, using its existing flag parser."""
+    if parsed.command != "secret" or getattr(parsed, "secret_command", None) != "rm":
+        return False
+    args, accept, problem = secret._split_accept(parsed)
+    return (accept is None and problem is None and not parsed.global_scope
+            and len(args) == 1 and not args[0].startswith("-"))
+
+
+def _authority_targets(parsed) -> list[str] | None:
+    """Sandbox targets of a mutation; None means global credential fanout."""
+    cmd = parsed.command
+    if cmd in ("provider-credential", "usai-rotate-api-key"):
+        return None
+    if cmd == "secret":
+        subcommand = parsed.secret_command
+        if subcommand == "import":
+            return []  # host store only, no trusted sandbox operation
+        if _raw_removal_form(parsed):
+            return None  # a raw proxy placeholder may affect global credentials
+        scope, service, problem = _secret_mutation_scope(parsed)
+        if problem or scope is None or service is None:
+            return []  # usage validation belongs to the existing handler
+        return [scope.sandbox] if scope.sandbox is not None else None
+    if cmd == "cp":
+        return [ref[0] for token in (parsed.src, parsed.dst) if (ref := common._sandbox_ref(token))]
+    if cmd in ("create", "run"):
+        if cmd == "run" and parsed.target not in KNOWN_AGENTS:
+            return [parsed.target]  # --name is only meaningful in the agent form
+        name = getattr(parsed, "recreate", None) or parsed.name
+        if not name:
+            agent = parsed.target if cmd == "run" else parsed.agent
+            if agent:
+                workspace = common._logical_abspath((parsed.path or ".").removesuffix(":ro"))
+                name = common._derive_name(agent, workspace)
+        return [name] if name else []
+    if cmd in ("stop", "start", "restart", "rm", "exec", "attach", "shell", "ports", "kit"):
+        return [parsed.name]
+    if cmd == "github-scope":
+        return [parsed.sandbox]
+    return []  # host config/source registry edits do not consume sandbox authority
+
+
+def _authority_pre_step(parsed, emit_json: bool, backend: str | None, names: list[str] | None) -> int | None:
+    if names == []:
+        return None
+    try:
+        migration.assert_authority_complete(backend if names is not None else None, names)
+    except migration.MigrationError as exc:
+        return common._operational_failure(_command_label(parsed), exc.code, exc.message, exc.remediation, emit_json)
+    return None
+
+
+def _mutation_pre_steps(parsed, emit_json: bool, explicit: str | None) -> tuple[str | None, int | None]:
+    """One normalized target/backend boundary for preflight, admission and dispatch."""
+    # Backend selection and legacy kit preflight use ordinary config readers.
+    # Classify the migration input first, without changing config or checkpoint.
+    try:
+        config.read_regular_bytes(config.config_path())
+    except OSError:
+        return explicit, common._operational_failure(
+            _command_label(parsed), errors.MIGRATION_FAILED,
+            f"could not read config.yaml at {config.config_path()}; migration was not completed",
+            "restore a readable regular config file and valid parent directories, then retry", emit_json,
+        )
+    refused = _legacy_targets_pre_step(parsed, emit_json)
+    if refused is not None:
+        return explicit, refused
+    names = _authority_targets(parsed)
+    _kit_record_pre_step(parsed, explicit, names)
+    if parsed.command == "usai-rotate-api-key":
+        return explicit, None  # rotation migrates and admits under its provider/store locks
+    refused = _migration_pre_step(emit_json, _command_label(parsed))
+    if refused is not None or names == []:
+        return explicit, refused
+    try:
+        complete = (migration.read_generation() >= migration.TARGET_GENERATION
+                    or "sandboxes" in migration.read_import_done())
+    except migration.MigrationError as exc:
+        return explicit, common._operational_failure(
+            _command_label(parsed), exc.code, exc.message, exc.remediation, emit_json,
+        )
+    if complete:
+        # No admission constraint: retain normal dispatch resolution, including
+        # configuration materialized by migration, validation order and probes.
+        return explicit, None
+    return _pending_mutation_admission(parsed, emit_json, explicit, names)
+
+
+def _pending_mutation_admission(
+    parsed, emit_json: bool, explicit: str | None, names: list[str] | None,
+) -> tuple[str | None, int | None]:
+    """Bind a post-migration selection only when pending authority requires it."""
+    backend = explicit
+    # Provider removal may be host-only; admission checks all backends regardless.
+    optional = parsed.command == "provider-credential" and parsed.provider_credential_command == "rm"
+    if not optional:
+        backend, refused = common._resolve_backend_for_mutation(explicit, emit_json, _command_label(parsed))
+        if refused is not None:
+            return backend, refused
+    if _raw_removal_form(parsed) and backend is not None and not hasattr(common._adapter(backend), "secret_rm_raw"):
+        return backend, None  # preserve the handler's usage refusal for unsupported raw syntax
+    return backend, _authority_pre_step(parsed, emit_json, backend, names)
 
 
 def _command_label(parsed) -> str:
@@ -1119,13 +1232,7 @@ def _dispatch(parser: _Parser, parsed, emit_json: bool, backend_override: str | 
             return name_check
 
     if _is_mutating(parsed):
-        target_check = _legacy_targets_pre_step(parsed, emit_json)
-        if target_check is not None:
-            return target_check
-        _kit_record_pre_step(parsed, backend_override)
-        # Rotation owns a version/budget-aware target preflight. It migrates
-        # only after that preflight, before storing the validated credential.
-        pre_step = None if parsed.command == "usai-rotate-api-key" else _migration_pre_step(emit_json, _command_label(parsed))
+        backend_override, pre_step = _mutation_pre_steps(parsed, emit_json, backend_override)
         if pre_step is not None:
             return pre_step
 

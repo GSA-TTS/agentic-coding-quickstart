@@ -81,6 +81,56 @@ recreated from the Bash files left behind; a `config.yaml` list Bash itself
 would refuse keeps its part pending (with a warning) and the tree at
 generation 1 until the list is fixed.
 
+Migration reads distinguish absent optional inputs from unreadable existing
+inputs. An unreadable `config.yaml` stops the migration pre-step; a failed
+import-time config read keeps its lists pending. A failed read or UTF-8 decode
+of a consumed sandbox `.env` or `.config` key leaves that sandbox pending,
+without writing a partial Python record. Ordinary lenient readers and the
+readable-but-unwritable config contract remain unchanged; unrelated config
+bytes are still preserved verbatim.
+
+Strict migration inputs must resolve to regular files, including supported
+symlinks. Missing inputs are optional only when no ancestor is a broken symlink.
+The shared strict reader uses a nonblocking open and checks the opened file
+descriptor, so a FIFO substituted between path inspection and open cannot block
+the migration lock. Each input is limited to 16 MiB, including growth during the
+read. This bounds bytes read, not filesystem/network I/O latency.
+
+Within a pending backend, each completed sandbox is durably checkpointed after
+both its sandbox record and applicable provenance have been written. Retrying
+does not revisit those sandboxes, including records subsequently changed or
+removed by Python. Completed backend and part marks retain their meaning. A
+crash before the sandbox checkpoint retries the non-replacing writes, including
+provenance omitted by an interrupted first attempt. Read errors are reported in
+the pending warnings retained for `doctor`; a checkpoint write error stops the
+migration rather than claiming durable progress.
+
+A readable native Python sandbox record needs no Bash fields or provenance and
+is checkpointed without reading its obsolete Bash inputs. A record created by
+the importer still requires the provenance retry until checkpointed.
+
+Partial import success is not admission to trusted operations on a pending
+sandbox. CLI mutations targeting a sandbox require its authority import to be
+complete; global credential mutations require complete authority for their
+possible sandbox targets before writing. USAi rotation checks immediately after
+its own migration, under its existing provider/store locks and after backend
+preflight, so a repaired input can be retried without an earlier stale refusal.
+Completed targets and host-only configuration mutations remain usable, and read-only diagnostics
+do not trigger migration. An unreadable backend directory is an unknown target
+set, not proof that a requested sandbox has no host-enforced requirements.
+
+Mutation preflight normalizes the actual handler targets and binds the selected
+backend through dispatch. Secret removal uses the handler's existing trailing
+flag parser; named-sandbox `run` targets its positional name, not the agent-form
+`--name` option. Config readability is checked before backend selection or kit
+preflight can invoke an ordinary reader. Provenance directories that are files
+or resolve through dangling links are failed discovery, not empty state.
+
+Generation 2 is never automatically reset or replayed: an absent Python record
+cannot distinguish a past import omission from an intentional deletion. Already
+affected trees require operator-selected comparison and recovery, described in
+[Python state recovery](../howto/python-state-recovery.md).
+
 Migratable records are the §3 semantic state plus `clones/`, `ports/`, `ssh/`;
 disposable caches are those acq can regenerate from host-held authority and
 pinned refs with no observable difference. Classification is proven by a

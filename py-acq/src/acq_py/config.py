@@ -211,9 +211,60 @@ def seed_config() -> None:
     _replace_bytes(path, seed.encode("utf-8", "surrogateescape"), _NEW_FILE_MODE)
 
 
-def _read_bytes() -> bytes | None:
-    """The config's bytes, or ``None`` when it is absent or unreadable."""
+def check_missing_input(path: Path) -> None:
+    """Verify ENOENT means absence, not a broken link in the path's ancestry."""
+    for candidate in (path, *path.parents):
+        try:
+            info = candidate.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(info.st_mode):
+            try:
+                candidate.resolve(strict=True)  # broken/looping links are errors, not absence
+            except RuntimeError as exc:  # older pathlib reports a symlink loop this way
+                raise OSError(errno.ELOOP, "loop in migration input path", str(path)) from exc
+
+
+def read_regular_bytes(path: Path) -> bytes | None:
+    """Migration-only bounded read; follow links only to regular files.
+
+    Nonblocking open plus fstat checks the opened object, not merely a prior
+    pathname stat. The byte limit also bounds a regular file growing during a
+    read. Ordinary lenient readers intentionally retain their existing contract.
+    """
+    limit = 16 * 1024 * 1024
+    try:
+        info = path.stat()
+    except FileNotFoundError:
+        check_missing_input(path)
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(errno.EINVAL, "migration input must be a regular file", str(path))
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode):
+            raise OSError(errno.EINVAL, "migration input must be a regular file", str(path))
+        if info.st_size > limit:
+            raise OSError(errno.EFBIG, "migration input exceeds 16 MiB", str(path))
+        chunks: list[bytes] = []
+        size = 0
+        while chunk := os.read(fd, min(65536, limit + 1 - size)):
+            size += len(chunk)
+            if size > limit:
+                raise OSError(errno.EFBIG, "migration input exceeds 16 MiB", str(path))
+            chunks.append(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _read_bytes(*, strict: bool = False) -> bytes | None:
+    """Config bytes; migration refuses read failures, ordinary readers tolerate them."""
     path = config_path()
+    if strict:
+        return read_regular_bytes(path)
     try:
         return path.read_bytes()
     except OSError:
@@ -262,19 +313,22 @@ def _parse_value(rest: bytes) -> bytes:
     return value
 
 
-def read_field(key: str) -> str | None:
+def read_field(key: str, *, strict: bool = False) -> str | None:
     """The value of the flat top-level ``KEY: value`` line, or ``None``.
 
     Mirrors Bash ``_acq_config_read_field``: an absent file, an absent key, an
     empty value, or a key name outside ``[A-Za-z0-9_]`` all read as ``None``; when
     a key repeats, the last line wins. The schema marker is not checked here, so a
-    read-only caller can still report a persisted value.
+    read-only caller can still report a persisted value. Migration opts into
+    ``strict`` to propagate read failures instead of treating them as absence.
     """
     if not _KEY_RE.fullmatch(key):
         return None
     try:
-        raw = _read_bytes()
+        raw = _read_bytes(strict=strict)
     except userdirs.UserDirError:
+        if strict:
+            raise
         return None
     if raw is None:
         return None
@@ -287,15 +341,16 @@ def read_field(key: str) -> str | None:
     return value.decode("utf-8", "surrogateescape") if value else None
 
 
-def config_schema() -> int | None:
+def config_schema(*, strict: bool = False) -> int | None:
     """The flat ``schema`` marker: its value, :data:`LEGACY_SCHEMA` for an existing
     file with no marker, or ``None`` when there is no config file.
 
     Raises :class:`ConfigSchemaError` for unsupported or malformed markers.
     Every top-level marker is checked; duplicate supported values are tolerated,
     but a valid first marker never hides a later conflicting or malformed one.
+    With ``strict``, an unreadable file raises rather than returning ``None``.
     """
-    raw = _read_bytes()
+    raw = _read_bytes(strict=strict)
     if raw is None:
         return None
     found = LEGACY_SCHEMA
@@ -480,10 +535,16 @@ def migrate_config() -> str:
 def _migrate_config_locked() -> str:
     path = config_path()
     backup = path.with_name(path.name + ".bak.0")
-    raw = _read_bytes()
+    try:
+        raw = _read_bytes(strict=True)
+        schema = config_schema(strict=True) if raw is not None else None
+    except OSError as exc:
+        raise ConfigMigrationError(
+            f"could not read config.yaml at {path}; migration was not completed",
+            "repair config.yaml and its parent directories so your user can read it, then retry",
+        ) from exc
     if raw is None:
         return "none"
-    schema = config_schema()
     _remove_stale_temps(path)
     if schema == CONFIG_SCHEMA:
         _remove_leftover_backup(backup)
@@ -613,13 +674,16 @@ def _unlink_quietly(path: Path) -> None:
 
 def _verified() -> bool:
     """True when the config reads back with the current marker on its first line."""
-    raw = _read_bytes()
+    try:
+        raw = _read_bytes(strict=True)
+    except OSError:
+        return False
     lines = _lines(raw) if raw is not None else []
     if not lines or _SCHEMA_LINE_RE.match(lines[0].decode("utf-8", "surrogateescape")) is None:
         return False
     try:
-        return config_schema() == CONFIG_SCHEMA
-    except ConfigSchemaError:
+        return config_schema(strict=True) == CONFIG_SCHEMA
+    except (ConfigSchemaError, OSError):
         return False
 
 

@@ -821,6 +821,7 @@ def _rotate_locked(backend: str, value: str, emit_json: bool) -> int:
 
     try:
         migration.migrate_tree()
+        migration.assert_authority_complete()
     except migration.MigrationError as exc:
         return common._operational_failure(_ROTATE, exc.code, exc.message, exc.remediation, emit_json)
     try:
