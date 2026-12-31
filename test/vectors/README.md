@@ -32,6 +32,38 @@ runner and `scripts/run-vectors`) carry the *how*.
 
 ## Schema
 
+### Historical interactive fixtures
+
+Selected downstream MSB vectors explicitly declare
+`ACQ_VECTOR_ADMISSION_FIXTURE=historical-interactive` in `invoke.env`. This
+test-only label models admission so existing kit, trust, migration and update
+oracles remain reachable; it retains the real session-version/capability check.
+Neither selecting the bundled backend fake nor installing synthetic transport
+alone opts a case in. The Python vector test clears any inherited label before
+applying each vector's declared environment. Unknown vector fields, unsupported
+capabilities and isolation requirements retain their fail-closed behavior.
+
+These labelled cases are historical downstream evidence, not proof that the
+shipped interactive route is available or natively qualified. Unlabelled
+`attach-json`, `attach-missing`, `shell-json`, `shell-exit-code`, `lifecycle-run`
+and `run-stopped-interactive-refusal` assert the shipped early refusal. The run
+refusal driver independently seeds absent/stopped catalogs and verifies their
+preservation rather than obtaining a stopped guest through a failing create.
+The displaced login-shell, child-status and missing-state assertions remain in
+the explicitly labelled `historical-shell-json`, `historical-shell-exit-code`,
+`historical-attach-missing-record` and `historical-attach-missing-sandbox` cases.
+The manifest maps those separately rather than crediting a refusal vector with
+successful launch coverage.
+
+Every labelled historical invocation uses `drivers/synthetic-session.py` or
+`drivers/seeded-run.py`, including cases that need no state setup. The driver
+adds only the test startup-fixture directories to its child's import path and
+runs the selected CLI command unchanged; it does not substitute source code for
+an installed wheel or change the session-version prerequisite. This makes the
+fixture explicit under the Bash runner and installed-wheel tests as well as
+pytest. Both drivers reject unknown admission labels. The label is consumed by
+test-only startup code, never by the production CLI.
+
 ```jsonc
 {
   "schema": 1,               // vector-schema version
@@ -76,16 +108,21 @@ assertion list are invalid too.
 not implemented; a vector that declares either is refused (fail closed) rather
 than silently ignored.
 
-`invoke.fixtures` stays unimplemented on purpose. Every vector that needs prior
-state today needs acq state created through acq's own CLI (a stored secret, a
-recorded binding, a git workspace), which `drivers/seeded-run.py` produces by
-running the earlier acq calls (`["{python}", "-I",
-"test/vectors/drivers/seeded-run.py", STEPS, "{acq}"]`; the script documents
-the step format, and the coverage manifest records which vectors use it). A
-static file fixture could only write acq's on-disk formats directly, which
-would tie a language-neutral vector to one implementation's storage layout. Add
-`invoke.fixtures` to both runners when a vector needs a fixture that is not acq
-state, such as an input file the CLI reads.
+`invoke.fixtures` stays unimplemented. Most stateful vectors use
+`drivers/seeded-run.py` to run earlier acq calls (for example, storing a secret)
+or create documented fixture records and git workspaces. The invocation is
+`["{python}", "-I", "test/vectors/drivers/seeded-run.py", STEPS, "{acq}"]`;
+the driver documents its steps and the manifest records these deviations.
+
+The independent refusal fixtures are an explicit **Python-layout-specific
+exception**, not language-neutral storage evidence. `drivers/interactive-refusal.py`
+directly seeds the bundled MSB catalog/native metadata and, for an existing
+guest, a Python host record. It never creates the stopped fixture via a failing
+`run`. `cli/lifecycle-run` and `cli/run-stopped-interactive-refusal` compare the
+catalog and host-record bytes after the observed command. This exception does
+not implement `invoke.fixtures`, relax orphan/schema checks, or qualify native
+transport. Any general fixture support still requires implementation in both
+runners rather than silently accepting an unsupported field.
 
 Placeholders in `invoke.argv`: `{acq}` splices the CLI-under-test command list;
 `{python}` splices the interpreter used by deterministic sentinel subjects.

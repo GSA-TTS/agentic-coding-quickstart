@@ -70,7 +70,6 @@ def test_doctor_sandbox_operational_failure_exit_1(monkeypatch):
     assert doc["error"]["message"]
     assert doc["error"]["remediation"]
 
-import pytest
 from acq_py import cli, config, hostexec, msb, sbx
 from acq_py.commands import configure
 
@@ -97,6 +96,54 @@ def test_backend_versions(monkeypatch, backend, version, expected):
     assert "installed" in checks[f"backend-{backend}"]["message"]
     if expected == "fail":
         assert checks[f"backend-{backend}"]["remediation"]
+
+
+@pytest.mark.parametrize("version", ["0.7.7", "0.8.4"])
+@pytest.mark.parametrize("emit_json", [False, True], ids=["human", "json"])
+def test_msb_doctor_separates_lifecycle_session_and_interactive(monkeypatch, capsys, version, emit_json):
+    stub(monkeypatch, "msb", version)
+    monkeypatch.setenv("ACQ_MSB_INSTALLED", "1")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "0")
+    monkeypatch.setenv("ACQ_NO_PROMPT", "1")
+    assert cli.main(["--backend", "msb", *(["--json"] if emit_json else []), "doctor"]) == 0
+    captured = capsys.readouterr()
+    if emit_json:
+        checks = {check["id"]: check for check in json.loads(captured.out)["data"]["checks"]}
+        assert checks["backend"]["status"] == "pass"
+        assert checks["backend-msb"]["status"] == "pass"
+        assert checks["backend-msb-readiness"]["status"] == "pass"
+        session = checks["backend-msb-session-version"]
+        assert session["status"] == ("pass" if version == "0.8.4" else "warn")
+        interactive = checks["backend-msb-interactive"]
+        assert interactive["status"] == "warn"
+        assert interactive["remediation"]
+        text = " ".join(check.get(field, "") for check in (session, interactive)
+                        for field in ("message", "remediation")).lower()
+    else:
+        text = captured.out.lower()
+        assert "[pass] backend-msb:" in text
+        assert "backend-msb-session-version" in text
+        assert "[warn] backend-msb-interactive:" in text
+    assert "0.8.4" in text
+    assert "interactive" in text
+    assert "unqualified" in text or "unsupported" in text
+    assert "noninteractive" in text or "non-interactive" in text
+    assert "exec" in text and "create" in text
+    for operation in ("run", "attach", "shell"):
+        assert operation in text
+
+
+@pytest.mark.parametrize("version", ["0.8.4-rc1", "0.8.4+build", "unknown"])
+def test_session_version_diagnostic_does_not_admit_normalized_nonfinal(monkeypatch, version):
+    stub(monkeypatch, "msb", version)
+    checks = {check["id"]: check for check in doctor.session_checks("msb")}
+    assert checks["backend-msb-session-version"]["status"] == "warn"
+    assert checks["backend-msb-interactive"]["status"] == "warn"
+
+
+def test_session_diagnostics_are_msb_only():
+    assert doctor.session_checks("sbx") == []
+    assert doctor.session_checks(None) == []
 
 
 def test_readiness_skip_and_advice(monkeypatch):

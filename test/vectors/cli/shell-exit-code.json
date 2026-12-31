@@ -1,15 +1,15 @@
 {
   "schema": 1,
   "id": "cli/shell-exit-code",
-  "oracle": "ADR-0056 §1 shell preserves the login shell's exit status",
+  "oracle": "ADR-0082: production MSB shell returns refusal status 1, not an unlaunched guest's configured exit status",
   "tier": 1,
   "backend": null,
   "platform": "any",
   "invoke": {
-    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\", \"msb\", \"shell\", \"box\"]", "{acq}"],
+    "argv": ["{acq}", "--backend", "msb", "shell", "box"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
-      "ACQ_MSB_VERSION": "0.7.7",
+      "ACQ_MSB_VERSION": "0.8.4",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
       "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}",
@@ -20,9 +20,9 @@
     "timeout_ms": 5000
   },
   "expect": {
-    "exit": 5,
-    "stdout": {"mode": "contains", "value": "[stub exec] /bin/sh -l", "normalize": []},
-    "stderr": {"mode": "exact", "value": "", "normalize": []}
+    "exit": 1,
+    "stdout": {"mode": "exact", "value": "", "normalize": []},
+    "stderr": {"mode": "contains", "value": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported", "normalize": []}
   },
   "isolation": {
     "offline": true,

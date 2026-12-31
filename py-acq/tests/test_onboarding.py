@@ -175,6 +175,9 @@ class _Nul:
 
 
 def test_run_offers_on_a_fresh_create_but_not_on_a_reattach(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = _env(monkeypatch, tmp_path)
     monkeypatch.setattr("acq_py.commands.lifecycle._launch_after_envelope", lambda *a, **k: 0)
     term = _Terminal(monkeypatch, keys=["QUIT"], lines=["n\n"])

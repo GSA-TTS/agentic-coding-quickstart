@@ -173,7 +173,13 @@ def test_session_verbs_with_missing_cli_give_envelope(monkeypatch, tmp_path, cap
     rc, doc, _err = _invoke(capsys, "--backend", "msb", "--json", *verb)
     assert rc == errors.EXIT_FAILURE
     assert doc["command"] == verb[0]
-    assert doc["error"]["code"] == errors.BACKEND_NOT_FOUND
+    if verb[0] in ("attach", "shell"):
+        # The interactive prerequisite now encounters the missing CLI before
+        # readiness; it retains its session-protocol error boundary.
+        assert doc["error"]["code"] == errors.UNSUPPORTED
+        assert "MSB sessions require" in doc["error"]["message"]
+    else:
+        assert doc["error"]["code"] == errors.BACKEND_NOT_FOUND
 
 
 def test_ls_with_missing_cli_human_output(monkeypatch, tmp_path, capsys):
@@ -359,6 +365,9 @@ def test_record_write_failure_gives_envelope_and_removes_guest(monkeypatch, tmp_
 
 
 def test_record_write_failure_on_run_removes_guest(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)
@@ -448,6 +457,9 @@ def _fail_foreground_spawn(monkeypatch):
 
 
 def test_run_create_then_launch_failure_keeps_one_document(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)
@@ -461,6 +473,9 @@ def test_run_create_then_launch_failure_keeps_one_document(monkeypatch, tmp_path
 
 
 def test_run_reattach_by_name_launch_failure_keeps_one_document(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     ws = tmp_path / "workspace"
     ws.mkdir()
     _env(monkeypatch, tmp_path)

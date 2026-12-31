@@ -1,0 +1,29 @@
+{
+  "schema": 1,
+  "id": "cli/historical-attach-missing-sandbox",
+  "oracle": "Historical downstream ADR-0056 missing-sandbox oracle under explicit synthetic admission: MSB attach refuses with sandbox_not_found. Not shipped interactive availability or native qualification.",
+  "tier": 1,
+  "backend": null,
+  "platform": "any",
+  "invoke": {
+    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\",\"msb\",\"--json\",\"attach\",\"nope\"]", "{acq}"],
+    "env": {
+      "ACQ_VECTOR_ADMISSION_FIXTURE": "historical-interactive",
+      "ACQ_MSB_BIN": "__stub__",
+      "ACQ_MSB_VERSION": "0.8.4",
+      "ACQ_MSB_STUB_VERSION": "0.8.4",
+      "ACQ_MSB_INSTALLED": "1",
+      "ACQ_SBX_INSTALLED": "0",
+      "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}"
+    },
+    "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "MSB_HOME", "ACQ_STATE_SEED"],
+    "stdin": "",
+    "timeout_ms": 5000
+  },
+  "expect": {
+    "exit": 1,
+    "stdout": {"mode": "json", "value": {"schema_version": 1, "command": "attach", "error": {"code": "sandbox_not_found", "message": "sandbox 'nope' not found"}}, "normalize": []},
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
+  },
+  "isolation": {"offline": true, "ssh_stubs": false, "redirect": ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]}
+}

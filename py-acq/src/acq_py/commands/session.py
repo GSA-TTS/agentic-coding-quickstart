@@ -241,6 +241,9 @@ def run_exec(parsed, emit_json: bool, backend: str) -> int:
 def run_attach(parsed, emit_json: bool, backend: str) -> int:
     """``acq attach NAME`` — attach to an existing sandbox, launching its agent.
 
+    MSB refuses unqualified interactive transport before readiness or setup.
+    The remaining launch contract describes the SBX path.
+
     This is the interactive path; its non-interactive contract is deterministic
     (ADR-0056 §1, spec ordinary-user story 10): fail closed on a missing sandbox or a
     missing/unreadable host record, then launch the recorded agent and propagate
@@ -301,17 +304,18 @@ def run_attach(parsed, emit_json: bool, backend: str) -> int:
 def run_shell(parsed, emit_json: bool, backend: str) -> int:
     """``acq shell NAME`` — open an interactive login shell in a sandbox.
 
-    Runs a login shell as the unprivileged ``agent`` user (never root), with the
+    MSB refuses unqualified interactive transport before readiness or setup.
+    SBX runs a login shell as the unprivileged ``agent`` user (never root), with the
     child's status preserved. Like ``attach``, it gets a PTY when stdin is a
     terminal and the session environment.
     """
     adapter = common._adapter(backend)
     name = parsed.name
+    if backend == "msb":
+        return fresh_attach(name, emit_json, command="shell")
     readiness = _session_readiness(backend, name, "shell", emit_json)
     if readiness is not None:
         return readiness
-    if backend == "msb":
-        return fresh_attach(name, emit_json, command="shell")
     try:
         record = state.record_read(backend, name)
     except state.StateSchemaError as exc:
@@ -334,7 +338,11 @@ def run_shell(parsed, emit_json: bool, backend: str) -> int:
 
 def fresh_attach(name: str, emit_json: bool, *, command: str = "attach", agent_args=None,
                   guest_command: list[str] | None = None) -> int:
-    """Qualified MSB dispatcher; select under lock, acknowledge, then wait outside."""
+    """Refuse unqualified interactive MSB transport before ownership or setup."""
+    try:
+        fresh_launch.require_interactive_backend()
+    except msb.MsbError as exc:
+        return common._operational_failure(command, exc.code, exc.message, exc.remediation, emit_json)
     with fresh_launch.own_launch(name) as ownership:
         return _fresh_attach_owned(name, emit_json, ownership, command=command, agent_args=agent_args,
                                     guest_command=guest_command)

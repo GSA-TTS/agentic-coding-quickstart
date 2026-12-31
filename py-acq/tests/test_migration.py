@@ -284,6 +284,9 @@ _SEC_RECORD = {
 
 
 def test_attach_fails_closed_on_missing_mount(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
     _write_record("msb", "sec", _SEC_RECORD)
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "missing"}))
@@ -295,6 +298,9 @@ def test_attach_fails_closed_on_missing_mount(monkeypatch, tmp_path, capsys):
 
 
 def test_attach_ok_when_mount_present(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
     # Exercise the mount gate independently of OpenCode's fresh-profile gate.
     _write_record("msb", "sec", {**_SEC_RECORD, "agent": "shell"})
@@ -305,6 +311,9 @@ def test_attach_ok_when_mount_present(monkeypatch, tmp_path, capsys):
 
 
 def test_attach_not_gated_without_record_requirement(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path, catalog={"plain": "running"})
     _write_record("msb", "plain", {"schema": 1, "name": "plain", "backend": "msb", "agent": "shell", "workspace": "/w"})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"plain": "missing"}))
@@ -426,6 +435,9 @@ def test_doctor_state_check_reports_newer_as_fail(monkeypatch, tmp_path, capsys)
 
 def test_attach_fails_closed_when_probe_unset(monkeypatch, tmp_path, capsys):
     """The security gate fails closed when the mount probe is unset (not "ok")."""
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path, catalog={"sec": "running"})
     _write_record("msb", "sec", _SEC_RECORD)
     # No ACQ_SECURITY_MOUNT_STATE -> the offline default is "unknown", fail closed.
