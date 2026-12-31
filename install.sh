@@ -2239,7 +2239,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '  [dry-run] verify the enumerated set (launchers, backend tree, runtime, source, wheelhouse) is present\n'
   printf '  [dry-run] link %s/acq-python -> %s/acq-python\n' "$BIN_DIR" "$INSTALL_DIR"
   if [ "$PREVIEW_SWITCH" -eq 1 ]; then
-    info "  [dry-run] validate real launcher identity, then activate only the owned command; retain prior trees"
+    info "  [dry-run] verify archive/provenance checksums and retained bytes, then activate only the owned command; runtime acceptance is separate"
   fi
   if path_has_bindir; then
     ok "  $BIN_DIR is already on your PATH."

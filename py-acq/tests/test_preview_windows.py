@@ -845,6 +845,28 @@ def test_windows_unverified_or_malformed_upgrade_preserves_commands(tmp_path, fa
     assert not (root.with_name(root.name + ".versions") / _UPGRADE_NEW).exists()
 
 
+def test_windows_switch_dry_run_describes_selection_without_execution(tmp_path):
+    runtime = tmp_path / "runtime"
+    runtime.mkdir()
+    (runtime / "python.exe").write_bytes(b"not executed")
+    old = _upgrade_release(tmp_path, runtime, _UPGRADE_OLD)
+    new = _upgrade_release(tmp_path, runtime, _UPGRADE_NEW)
+    root = _upgrade_legacy(tmp_path, old)
+    before = _upgrade_snapshot(root)
+    commands = {p.name: p.read_bytes() for p in (root / "bin").iterdir()}
+    args = ("-Channel", "python", "-Version", _UPGRADE_NEW, "-InstallDir", str(root),
+            "-Source", str(new), "-Yes", "-NoPrereqCheck", "-DryRun")
+    result = _installer_entry(root, *args)
+    assert result.returncode == 0, result.stderr.decode(errors="replace")
+    output = result.stdout + result.stderr
+    assert b"verify archive/provenance checksums and retained bytes" in output
+    assert b"runtime acceptance is separate" in output
+    assert b"validate real launcher" not in output
+    assert _upgrade_snapshot(root) == before
+    assert {p.name: p.read_bytes() for p in (root / "bin").iterdir()} == commands
+    assert not (root.with_name(root.name + ".versions") / _UPGRADE_NEW).exists()
+
+
 def test_windows_activation_checks_final_selector_bytes(tmp_path):
     runtime = tmp_path / "runtime"
     runtime.mkdir()

@@ -1202,7 +1202,7 @@ function Install-AcqZip {
 
     if ($DryRun) {
         if ($previewVersionSwitch) {
-            Write-Host "  [dry-run] verify and retain $InstallDir.versions\$Version; validate real launchers before owned-command activation"
+            Write-Host "  [dry-run] verify archive/provenance checksums and retained bytes, then activate only the owned command; runtime acceptance is separate"
         }
         if ($resolved.IsUrl) {
             Write-Host "  [dry-run] download $($resolved.Url)/$SumsName, $($resolved.Url)/$ProvenanceName and $($resolved.Url)/$PackageName"

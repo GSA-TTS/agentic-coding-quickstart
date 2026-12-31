@@ -346,6 +346,10 @@ def test_preview_switch_dry_run_changes_neither_trees_nor_command(tmp_path):
     before, link = _snapshot(root), os.readlink(command)
     result = _install(tmp_path, new, NEW, "--dry-run")
     assert result.returncode == 0, result.stderr.decode()
+    output = result.stdout + result.stderr
+    assert b"verify archive/provenance checksums and retained bytes" in output
+    assert b"runtime acceptance is separate" in output
+    assert b"validate real launcher" not in output
     assert not _version_dir(root, NEW).exists()
     assert _snapshot(root) == before and os.readlink(command) == link
     _identity(command, OLD)
