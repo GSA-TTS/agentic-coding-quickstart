@@ -54,6 +54,7 @@ REQUIRED = {
     "scripts/pytest_shard.py",
     "scripts/pytest_platform_selection.py",
     "scripts/release_acceptance.py", "scripts/release_candidate.py", "scripts/release_host.py",
+    "scripts/release_upgrade_acceptance.py",  # Imported during collection before marker deselection.
     "scripts/release_installers.py", "scripts/release_oracle.py", "scripts/release_progress.py",
     "scripts/release_msb_cleanup.py",
     "scripts/release_publish.py", "scripts/release_tools.py",

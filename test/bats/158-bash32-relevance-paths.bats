@@ -155,6 +155,7 @@ scripts/pytest_shard.py
 scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
 scripts/release_acceptance.py
+scripts/release_upgrade_acceptance.py
 scripts/release_candidate.py
 scripts/release_host.py
 scripts/release_approve.py
