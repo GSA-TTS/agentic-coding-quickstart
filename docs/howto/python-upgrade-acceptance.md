@@ -76,21 +76,34 @@ The runner:
    Installers use explicit paths and skip prerequisite installation; Windows
    also receives `-NoPath`. No host profile is intentionally changed. Private
    directories alone are not a security boundary for installer execution.
+   Tool resolution uses `acq_py.hostexec.which` through the existing oracle
+   loader, searches only absolute PATH entries, and requires an absolute result.
+   Empty, relative and implicit current-directory entries cannot select an
+   interpreter. Absolute tool directories still require independent trust.
 3. Installs old, switches to candidate, then switches back to old. At every step
    it invokes the **installed public POSIX symlink**, or **both installed
    `bin/acq-python.ps1` and `bin/acq-python.cmd` routes on Windows**, with
    `version --json`. It requires exact `impl`, version and source identity.
    It never substitutes the direct-Python shortcut in `release_host.install`.
 4. Compares installed and retained payload bytes to the verified archives. On
-   POSIX the active payload is located from the public symlink. On Windows the
-   initial legacy PS1 selector must match the installed legacy route; subsequent
-   selectors must identify the selected version, whose bytes are checked under
-   `<preview-root>.versions/<version>`. Finding a matching stale tree elsewhere
-   is not sufficient. Both public Windows routes must report the selected identity.
+   POSIX the public symlink must resolve to the exact verified `acq-python` file,
+   not another file beside an intact payload. On Windows **both complete PS1 and
+   CMD files** must match expected bytes extracted statically from literal
+   templates in the independently reviewed, digest-pinned installer. No
+   PowerShell is evaluated to obtain that contract, and no installed shim is
+   asked where it points before byte comparison. The parser accepts the reviewed
+   literal template forms only; changed forms require review, not a fallback to
+   checking a comment. This binding depends on independent review of the pinned
+   installer, not trust in arbitrary candidate code. Initial routes select the
+   flat tree; versioned routes select `<preview-root>.versions/<version>`.
+   Both public Windows routes must then report the selected identity.
    Retained trees
    are located by payload bytes and fixture markers rather than a hard-coded
    version-directory name. Stable Bash command fixtures and synthetic profiles
-   remain byte-identical. User files added and then modified alongside each
+   retain bytes, file type and mode, including the stable public symlink target.
+   The public stable fixture is also invoked at every transition with its exact
+   expected output and zero exit status (both PS1/CMD fixtures on Windows).
+   These fixtures are not an installed Bash distribution. User files added and then modified alongside each
    installed version must remain byte-identical through subsequent transitions.
    The original flat RC3 tree is retained separately from the versioned RC3 tree
    selected during back-out; user-file checks do not assume they are the same root.
@@ -142,8 +155,12 @@ retained packages afterward; synthetic fixture success is not that observation.
 
 Other tests reject missing/wrong pins, wrong public identity, same-version inputs
 and the old installer as switcher, inspect both Windows public routes and the
-version selector, and ensure the progress helper does not print either captured
-child stream. None establishes native release-artifact qualification or
+full selector contract, and ensure the progress helper does not print either
+captured child stream. Negative fixtures cover a correct-identity unarchived
+sibling launcher beside intact payload bytes, changed Windows selector bodies
+and CMD routes, relative/current-directory tool shadows, and an installer that
+removes the stable fixture's execute bit without changing its bytes.
+None establishes native release-artifact qualification or
 shared-state rollback. See
 [the Python release workflow design](../adr/0081-github-release-pipeline.md)
 for the separate release authorization boundary.

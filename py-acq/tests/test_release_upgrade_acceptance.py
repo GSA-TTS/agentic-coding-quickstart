@@ -189,20 +189,84 @@ def test_public_symlink_cannot_escape_private_installation(tmp_path):
                                tmp_path / 'unused.tar.gz', False, '5.0.0-rc.4', False)
 
 
-def test_windows_payload_follows_public_selector_not_a_stale_matching_tree(tmp_path):
+def test_windows_payload_requires_whole_ps1_and_cmd_contract(tmp_path):
     root = tmp_path / 'preview'
     (root / 'bin').mkdir(parents=True)
     selector = root / 'bin/acq-python.ps1'
-    selector.write_bytes(b'& (Join-Path $PSScriptRoot "..\\acq-python.ps1") @args; exit $LASTEXITCODE')
-    assert upgrade.windows_payload(root, '5.0.0-rc.3', True) == root
-    selector.write_bytes(b'# acq-preview-version=5.0.0-rc.4\r\nfixture body')
-    assert upgrade.windows_payload(root, '5.0.0-rc.4', False) == (
+    script = ROOT / 'install.ps1'
+    contract = upgrade.windows_contract(script, candidate.digest(script), '5.0.0-rc.3', True)
+    for name, content in contract.items():
+        (root / 'bin' / name).write_bytes(content)
+    assert upgrade.windows_payload(root, '5.0.0-rc.3', True, contract) == root
+    # A pinned expected template is independent of the installed bytes under test.
+    contract = {'acq-python.ps1': b'# acq-preview-version=5.0.0-rc.4\r\nreviewed fixture body',
+                'acq-python.cmd': b'@echo reviewed fixture route\r\n'}
+    for name, content in contract.items():
+        (root / 'bin' / name).write_bytes(content)
+    assert upgrade.windows_payload(root, '5.0.0-rc.4', False, contract) == (
         tmp_path / 'preview.versions/5.0.0-rc.4')
-    with pytest.raises(ValueError, match='selector differs'):
-        upgrade.windows_payload(root, '5.0.0-rc.3', False)
-    selector.write_bytes(b'')
-    with pytest.raises(ValueError, match='selector differs'):
-        upgrade.windows_payload(root, '5.0.0-rc.4', False)
+    selector.write_bytes(b'# acq-preview-version=5.0.0-rc.4\r\nwrong body')
+    with pytest.raises(ValueError, match='differs from pinned template'):
+        upgrade.windows_payload(root, '5.0.0-rc.4', False, contract)
+    selector.write_bytes(contract['acq-python.ps1'])
+    (root / 'bin/acq-python.cmd').write_bytes(b'@echo wrong route\r\n')
+    with pytest.raises(ValueError, match='differs from pinned template'):
+        upgrade.windows_payload(root, '5.0.0-rc.4', False, contract)
+    with pytest.raises(ValueError, match='contract required'):
+        upgrade.windows_payload(root, '5.0.0-rc.4', False, None)
+
+
+@pytest.mark.parametrize('newline', ['\n', '\r\n'])
+def test_windows_template_extraction_is_static_and_preserves_bytes(tmp_path, newline):
+    # Use the real legacy templates plus a small literal version-template source;
+    # no PowerShell interpreter is needed or invoked to obtain expected bytes.
+    script = tmp_path / 'installer.ps1'
+    base = (ROOT / 'install.ps1').read_text()
+    base += '''
+function Get-PreviewDelegateCmdText {
+    return (Get-PreviewCmdText).Replace('%~dp0..\\acq.ps1', '%~dp0acq-python.ps1')
+}
+function Get-PreviewVersionPs1Text {
+    return "# acq-preview-version=$SelectedVersion`r`n" + @'
+$root = (Split-Path -Parent $PSScriptRoot) + '.versions'
+& (Join-Path (Join-Path $root $version) 'acq-python.ps1') @args
+'@
+}
+'''
+    script.write_bytes(base.replace('\n', newline).encode())
+    pin = candidate.digest(script)
+    contract = upgrade.windows_contract(script, pin, '5.0.0-rc.4', False)
+    expected = ("$root = (Split-Path -Parent $PSScriptRoot) + '.versions'" + newline
+                + "& (Join-Path (Join-Path $root $version) 'acq-python.ps1') @args")
+    assert contract['acq-python.ps1'] == b'# acq-preview-version=5.0.0-rc.4\r\n' + expected.encode()
+    assert b'%~dp0acq-python.ps1' in contract['acq-python.cmd']
+    assert b'%~dp0..\\acq.ps1' not in contract['acq-python.cmd']
+    script.write_bytes(script.read_bytes() + b'changed')
+    with pytest.raises(ValueError, match='digest mismatch'):
+        upgrade.windows_contract(script, pin, '5.0.0-rc.4', False)
+
+
+@pytest.mark.parametrize('name', ['sh', 'pwsh', 'cmd.exe'])
+def test_tools_ignore_empty_relative_and_current_directory_shadows(tmp_path, monkeypatch, name):
+    resolver = upgrade.load().hostexec
+    filename = name + '.exe' if os.name == 'nt' and not name.endswith('.exe') else name
+    trusted = tmp_path / 'trusted'
+    relative = tmp_path / 'relative'
+    trusted.mkdir()
+    relative.mkdir()
+    for directory in (tmp_path, relative, trusted):
+        path = directory / filename
+        path.write_bytes(b'synthetic executable fixture')
+        path.chmod(0o755)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('PATH', os.pathsep.join(['', '.', 'relative', str(trusted)]))
+    assert upgrade.executable(name) == str(trusted / filename)
+    monkeypatch.setenv('PATH', os.pathsep.join(['', '.', 'relative']))
+    with pytest.raises(ValueError, match='absolute PATH'):
+        upgrade.executable(name)
+    monkeypatch.setattr(resolver, 'which', lambda *args: 'relative/tool')
+    with pytest.raises(ValueError, match='absolute PATH'):
+        upgrade.executable(name)
 
 
 def test_preservation_detects_modified_stable_and_profile(tmp_path):
@@ -213,6 +277,18 @@ def test_preservation_detects_modified_stable_and_profile(tmp_path):
     upgrade.preserved(files, bin_dir, tmp_path, False)
     (tmp_path / 'home/.profile').write_bytes(b'changed')
     with pytest.raises(ValueError, match='changed'):
+        upgrade.preserved(files, bin_dir, tmp_path, False)
+
+
+def test_preservation_rejects_fixture_type_change(tmp_path):
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    upgrade.private_environment(tmp_path, bin_dir)
+    files = upgrade.seed_preservation(tmp_path, bin_dir, False)
+    profile = tmp_path / 'home/.profile'
+    profile.unlink()
+    profile.mkdir()
+    with pytest.raises(ValueError, match='changed type'):
         upgrade.preserved(files, bin_dir, tmp_path, False)
 
 
@@ -292,6 +368,8 @@ def test_real_subprocess_old_candidate_old_preserves_versions_and_sources(pair):
     assert [step['checksums_sha256'] for step in report['transitions']] == [
         candidate.digest(dist / 'SHA256SUMS') for dist in (pair[0], pair[1], pair[0])]
     assert all(step['launchers'][0]['route'] == 'acq-python' for step in report['transitions'])
+    assert all(step['preservation'].endswith('stable public fixture passed')
+               for step in report['transitions'])
     assert report['transitions'][-1]['retained_versions'] == 2
     assert all(p.read_bytes() == content for p, content in before.items())
     assert report['publication_authorized'] is False
@@ -324,6 +402,67 @@ def test_runner_detects_discarded_retained_user_changes(pair):
     pair[5] = candidate.digest(pair[4])
     with pytest.raises(ValueError, match='missing or modified'):
         upgrade.exercise(*pair, upgrade.evidence())
+
+
+@pytest.mark.skipif(not LINUX, reason='POSIX extra-launcher and mode regression fixtures')
+@pytest.mark.parametrize('change,message', [
+    ('cp "$target/acq-python" "$target/identity-only"\n'
+     'ln -sf "$target/identity-only" "$bin/acq-python"', 'exact archived'),
+    ('chmod a-x "$bin/acq"', 'user file changed'),
+])
+def test_installer_cannot_substitute_sibling_or_remove_stable_execute_bit(pair, change, message):
+    # The genuine archive payload remains intact. The extra launcher emits the
+    # correct identity, and chmod changes no bytes; neither may count as success.
+    pair[4].write_text(pair[4].read_text() + '\n' + change + '\n')
+    pair[5] = candidate.digest(pair[4])
+    report = upgrade.evidence()
+    with pytest.raises(ValueError, match=message):
+        upgrade.exercise(*pair, report)
+    assert len(report['transitions']) == 1
+    assert report['status'] == 'incomplete'
+
+
+def test_observe_refuses_unarchived_sibling_before_execution(tmp_path, monkeypatch):
+    payload, bin_dir = tmp_path / 'payload', tmp_path / 'bin'
+    payload.mkdir()
+    bin_dir.mkdir()
+    (payload / 'acq-python').write_bytes(b'archived launcher')
+    (payload / 'identity-only').write_bytes(b'unarchived launcher')
+    (bin_dir / 'acq-python').symlink_to(payload / 'identity-only')
+    def forbidden(*args, **kwargs):
+        pytest.fail('unarchived sibling must not execute')
+    monkeypatch.setattr(upgrade, 'run', forbidden)
+    with pytest.raises(ValueError, match='does not select'):
+        upgrade.observe(tmp_path, bin_dir, False, {}, {}, tmp_path, payload)
+
+
+@pytest.mark.parametrize('name', ['acq-python.ps1', 'acq-python.cmd'])
+def test_windows_observation_refuses_changed_body_before_execution(tmp_path, monkeypatch, name):
+    (tmp_path / 'bin').mkdir()
+    contract = {'acq-python.ps1': b'# acq-preview-version=5.0.0-rc.4\r\nreviewed body',
+                'acq-python.cmd': b'@echo reviewed route\r\n'}
+    for filename, content in contract.items():
+        (tmp_path / 'bin' / filename).write_bytes(content)
+    with (tmp_path / 'bin' / name).open('ab') as stream:
+        stream.write(b'\r\nchanged route with identical identity output')
+    def forbidden(*args, **kwargs):
+        pytest.fail('unverified Windows command must not execute')
+    monkeypatch.setattr(upgrade, 'run', forbidden)
+    with pytest.raises(ValueError, match='differs from pinned template'):
+        upgrade.observe(tmp_path, tmp_path / 'bin', True, {}, {}, tmp_path, tmp_path, contract)
+
+
+@pytest.mark.parametrize('stream,code', [('unexpected\n', 0), ('stable-bash-fixture\n', 7)])
+def test_stable_public_fixture_requires_expected_output_and_success(tmp_path, monkeypatch, stream, code):
+    import subprocess
+    calls = []
+    def observed(argv, **kwargs):
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, code, stream, '')
+    monkeypatch.setattr(upgrade, 'run', observed)
+    with pytest.raises(ValueError, match='stable public command fixture failed'):
+        upgrade.observe_stable(tmp_path, False, {'PATH': str(tmp_path)})
+    assert calls == [[str(tmp_path / 'acq')]]
 
 
 def test_cli_retains_sanitized_failure_not_success(pair, tmp_path, monkeypatch):

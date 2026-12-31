@@ -6,13 +6,22 @@ import argparse
 import json
 import os
 import re
+import stat
 import tempfile
 from pathlib import Path
 
 from .release_candidate import digest, identity, verify
 from .release_host import installed_matches, native_platform
+from .release_oracle import load
 from .release_progress import run
-from .release_tools import executable
+
+
+def executable(name: str) -> str:
+    resolver = load().hostexec
+    found = resolver.which(name, os.environ.get('PATH', ''))
+    if not found or not resolver._is_absolute(found):
+        raise ValueError('required tool unavailable on absolute PATH entries')
+    return found
 
 
 def sha256(value: str) -> str:
@@ -46,8 +55,7 @@ def private_environment(private: Path, bin_dir: Path) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
     path = next((v for k, v in env.items() if k.upper() == 'PATH'), '')
     env = {k: v for k, v in env.items() if k.upper() != 'PATH'}
-    env['PATH'] = os.pathsep.join([str(bin_dir), *(
-        entry for entry in path.split(os.pathsep) if Path(entry).is_absolute())])
+    env['PATH'] = os.pathsep.join([str(bin_dir), *load().hostexec._path_entries(path)])
     homes = {'HOME': 'home', 'USERPROFILE': 'home', 'XDG_CONFIG_HOME': 'config',
              'XDG_DATA_HOME': 'data', 'XDG_STATE_HOME': 'state', 'XDG_CACHE_HOME': 'cache',
              'APPDATA': 'appdata', 'LOCALAPPDATA': 'localappdata', 'MSB_HOME': 'msb',
@@ -117,26 +125,60 @@ def payload_root(area: Path, archive: Path, marker: str = '') -> Path:
     raise ValueError('selected or retained package bytes are missing or modified')
 
 
-def windows_payload(root: Path, version: str, initial: bool) -> Path:
-    """Bind verification to the PS1 activation commit point, never a matching stale tree."""
-    selector = root / 'bin/acq-python.ps1'
-    if selector.is_symlink() or selector.is_junction():
-        raise ValueError('Windows public selector must be a regular file')
-    text = selector.read_bytes()
-    if initial:
-        legacy = b'& (Join-Path $PSScriptRoot "..\\acq-python.ps1") @args; exit $LASTEXITCODE'
-        if text != legacy:
-            raise ValueError('initial Windows public selector differs from the legacy route')
-        return root
-    if not text.startswith(f'# acq-preview-version={version}\r\n'.encode('ascii')):
-        raise ValueError('Windows public selector differs from selected version')
-    return root.with_name(root.name + '.versions') / version
+def windows_contract(installer: Path, expected: str, version: str, initial: bool) -> dict[str, bytes]:
+    """Read literal templates from independently reviewed pinned source; never evaluate PowerShell."""
+    if digest(installer) != sha256(expected):
+        raise ValueError('Windows template installer digest mismatch')
+    identity(version, '0' * 40)
+    source = installer.read_bytes().decode('utf-8-sig')
+    names = ['Get-PreviewCmdText', 'Get-PreviewPs1Text']
+    if not initial:
+        names += ['Get-PreviewDelegateCmdText', 'Get-PreviewVersionPs1Text']
+    if any(len(re.findall(r'(?m)^function ' + name + r' \{', source)) != 1 for name in names):
+        raise ValueError('ambiguous Windows template definitions')
+    cmd = re.search(r"(?m)^function Get-PreviewCmdText \{\r?\n    return (.+)\r?\n\}", source)
+    legacy = re.search(r"(?m)^function Get-PreviewPs1Text \{\r?\n    return '([^'\r\n]*)'\r?\n\}", source)
+    if not cmd or not legacy:
+        raise ValueError('unsupported Windows literal template contract')
+    expression = cmd[1].rstrip('\r')
+    tokens = expression.split(' + ')
+    if any(token != '"`r`n"' and not re.fullmatch(r"'[^'\r\n]*'", token) for token in tokens):
+        raise ValueError('unsupported Windows CMD template expression')
+    cmd_text = ''.join('\r\n' if token == '"`r`n"' else token[1:-1] for token in tokens)
+    ps1 = legacy[1]
+    if not initial:
+        delegate = "return (Get-PreviewCmdText).Replace('%~dp0..\\acq.ps1', '%~dp0acq-python.ps1')"
+        if source.count(delegate) != 1 or cmd_text.count('%~dp0..\\acq.ps1') != 1:
+            raise ValueError('unsupported Windows CMD delegation contract')
+        body = re.search(r'    return "# acq-preview-version=\$SelectedVersion`r`n" \+ @\'\r?\n'
+                         r"(.*?)\r?\n'@\r?\n\}", source, re.DOTALL)
+        if not body:
+            raise ValueError('unsupported Windows version template contract')
+        ps1 = f'# acq-preview-version={version}\r\n' + body[1]
+        cmd_text = cmd_text.replace('%~dp0..\\acq.ps1', '%~dp0acq-python.ps1')
+    return {'acq-python.ps1': ps1.encode('ascii'), 'acq-python.cmd': cmd_text.encode('ascii')}
+
+
+def check_windows_commands(root: Path, contract: dict[str, bytes] | None) -> None:
+    if contract is None or set(contract) != {'acq-python.ps1', 'acq-python.cmd'}:
+        raise ValueError('independently pinned Windows command contract required')
+    for name, expected in contract.items():
+        path = root / 'bin' / name
+        if (path.is_symlink() or path.is_junction() or not path.is_file()
+                or path.read_bytes() != expected):
+            raise ValueError('Windows public command differs from pinned template')
+
+
+def windows_payload(root: Path, version: str, initial: bool, contract: dict[str, bytes] | None) -> Path:
+    check_windows_commands(root, contract)
+    return root if initial else root.with_name(root.name + '.versions') / version
 
 
 def active_payload(area: Path, root: Path, bin_dir: Path, archive: Path,
-                   windows: bool, version: str, initial: bool) -> Path:
+                   windows: bool, version: str, initial: bool,
+                   contract: dict[str, bytes] | None = None) -> Path:
     if windows:
-        selected = windows_payload(root, version, initial)
+        selected = windows_payload(root, version, initial, contract)
     else:
         path = bin_dir / 'acq-python'
         if not path.is_symlink():
@@ -144,11 +186,13 @@ def active_payload(area: Path, root: Path, bin_dir: Path, archive: Path,
         selected = path.resolve(strict=True).parent
     if not selected.resolve().is_relative_to(area):
         raise ValueError('public launcher escaped private installation')
+    if not windows and path.resolve(strict=True) != selected / 'acq-python':
+        raise ValueError('public symlink must select the exact archived acq-python launcher')
     installed_matches(archive, selected)
     return selected
 
 
-def seed_preservation(private: Path, bin_dir: Path, windows: bool) -> dict[Path, bytes]:
+def seed_preservation(private: Path, bin_dir: Path, windows: bool) -> dict:
     # A fixture for the stable command, not evidence of a real Bash distribution.
     stable = private / 'stable'
     stable.mkdir()
@@ -168,25 +212,47 @@ def seed_preservation(private: Path, bin_dir: Path, windows: bool) -> dict[Path,
             path = bin_dir / name
             files[path] = (stable / name).read_bytes()
             path.write_bytes(files[path])
-    return files
+    paths = [*files, *([] if windows else [bin_dir / 'acq'])]
+    return {path: file_snapshot(path) for path in paths}
 
 
-def preserved(files: dict[Path, bytes], bin_dir: Path, private: Path, windows: bool) -> None:
-    if any(path.is_symlink() or path.read_bytes() != data for path, data in files.items()):
+def file_snapshot(path: Path) -> tuple[int, bytes | str]:
+    mode = path.lstat().st_mode
+    if stat.S_ISLNK(mode):
+        return mode, str(path.readlink())
+    if not stat.S_ISREG(mode) or path.is_junction():
+        raise ValueError('preserved fixture changed type')
+    return mode, path.read_bytes()
+
+
+def preserved(files: dict, bin_dir: Path, private: Path, windows: bool) -> None:
+    if any(file_snapshot(path) != snapshot for path, snapshot in files.items()):
         raise ValueError('stable command, profile or unrelated user file changed')
     if not windows and (not (bin_dir / 'acq').is_symlink()
                         or (bin_dir / 'acq').readlink() != private / 'stable/acq'):
         raise ValueError('stable Bash public command changed')
 
 
+def observe_stable(bin_dir: Path, windows: bool, env: dict) -> None:
+    commands = ([[executable('pwsh'), '-NoLogo', '-NoProfile', '-File', str(bin_dir / 'acq.ps1')],
+                 [executable('cmd.exe'), '/d', '/c', '.\\acq.cmd']] if windows else
+                [[str(bin_dir / 'acq')]])
+    for argv in commands:
+        result = run(argv, label='Stable command fixture', timeout=60, env=env, cwd=str(bin_dir))
+        if result.returncode or result.stdout != 'stable-bash-fixture\n' or result.stderr:
+            raise ValueError('stable public command fixture failed')
+
+
 def observe(root: Path, bin_dir: Path, windows: bool, candidate: dict,
-            env: dict, private: Path, payload: Path) -> list[dict]:
+            env: dict, private: Path, payload: Path, contract: dict[str, bytes] | None = None) -> list[dict]:
     observations = []
+    if windows:
+        check_windows_commands(root, contract)
     for path, argv in public_commands(root, bin_dir, windows):
         target = path.resolve(strict=True)
         if not target.is_relative_to(private):
             raise ValueError('public launcher escaped private installation')
-        if not windows and target.parent != payload.resolve():
+        if not windows and target != payload.resolve() / 'acq-python':
             raise ValueError('public symlink does not select the verified payload')
         result = run(argv, label='Public launcher identity', timeout=60,
                      env=env, cwd=str(path.parent))
@@ -213,7 +279,16 @@ def record_inputs(report: dict, previous: dict, candidate: dict, old_hash: str,
         'initial_installer': {'asset': name, 'sha256': previous['assets'][name],
                               'source_sha': previous['source_sha']},
         'switch_installer': {'sha256': installer_hash, 'source_sha': installer_source,
-                             'source_binding': 'operator-recorded; not authenticated here'}})
+                              'source_binding': 'operator-recorded; not authenticated here'}})
+
+
+def record_transition(report: dict, label: str, selected: dict, script: Path,
+                      launchers: list[dict], retained: list) -> None:
+    report['transitions'].append({'step': label, 'version': selected['version'],
+                                  'installer_sha256': digest(script), 'launchers': launchers,
+                                  'checksums_sha256': selected['assets']['SHA256SUMS'],
+                                  'preservation': 'bytes-type-mode-identical; stable public fixture passed',
+                                  'retained_versions': len(retained)})
 
 
 def exercise(old: Path, incoming: Path, old_hash: str, incoming_hash: str,
@@ -242,24 +317,23 @@ def exercise(old: Path, incoming: Path, old_hash: str, incoming_hash: str,
             report['phase'] = label
             # Reverify all source assets at each boundary, without editing them.
             inputs(old, incoming, old_hash, incoming_hash, installer, installer_hash, installer_source)
+            contract = windows_contract(script, selected['assets'][name] if label == 'old' else installer_hash,
+                                        selected['version'], label == 'old') if windows else None
             argv = install_command(script, dist, selected['version'], root, bin_dir,
                                    windows, selected['assets']['SHA256SUMS'])
             result = run(argv, label=f'Install {label}', timeout=300, env=env, cwd=str(private))
             if result.returncode:
                 raise ValueError('installer failed; inspect independently before retry')
             active = active_payload(area, root, bin_dir, dist / archive,
-                                    windows, selected['version'], label == 'old')
-            launchers = observe(root, bin_dir, windows, selected, env, private, active)
+                                    windows, selected['version'], label == 'old', contract)
+            launchers = observe(root, bin_dir, windows, selected, env, private, active, contract)
             installed_matches(dist / archive, active)
             check_retained(retained, area)
             preserved(files, bin_dir, private, windows)
+            observe_stable(bin_dir, windows, env)
             if label != 'back-out':
                 retain_fixture(active, dist / archive, label, retained)
-            report['transitions'].append({'step': label, 'version': selected['version'],
-                                          'installer_sha256': digest(script), 'launchers': launchers,
-                                          'checksums_sha256': selected['assets']['SHA256SUMS'],
-                                          'preservation': 'byte-identical',
-                                          'retained_versions': len(retained)})
+            record_transition(report, label, selected, script, launchers, retained)
         inputs(old, incoming, old_hash, incoming_hash, installer, installer_hash, installer_source)
     report['status'] = 'passed-local-rehearsal'
 
