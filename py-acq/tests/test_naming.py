@@ -281,6 +281,9 @@ def test_create_refuses_a_symlink_whose_target_has_a_colon(monkeypatch, tmp_path
 
 @posix_only
 def test_run_refuses_a_dot_workspace_in_a_colon_directory(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     cwd = tmp_path / "a:b"
     cwd.mkdir()
     monkeypatch.chdir(cwd)

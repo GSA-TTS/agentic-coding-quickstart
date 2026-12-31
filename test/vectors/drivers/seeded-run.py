@@ -177,6 +177,9 @@ def _fixture(step: dict, root: Path, env: dict, locked: list) -> str | None:
 
 def _run(steps: list, acq: list[str], value: bytes, root: Path, locked: list) -> int:
     env = dict(os.environ)
+    label = env.get("ACQ_VECTOR_ADMISSION_FIXTURE")
+    if label is not None and label != "historical-interactive":
+        raise ValueError("unknown synthetic admission fixture label")
     # These vectors model CLI behavior against the bundled backend fake, not
     # native SDK foreground qualification. Share pytest's explicit transport
     # opt-in while retaining real CLI entry points and all admission checks.

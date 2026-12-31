@@ -160,6 +160,9 @@ def test_a_start_promotes_what_it_delivered_after_readiness(monkeypatch, tmp_pat
 
 
 def test_a_run_resume_promotes_what_it_delivered_after_readiness(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     _create(capsys, tmp_path)
     _set(capsys, monkeypatch, "-g", "usai", value=ROTATED)
@@ -171,6 +174,10 @@ def test_a_run_resume_promotes_what_it_delivered_after_readiness(monkeypatch, tm
 
 @pytest.mark.parametrize("verb", ["start", "run", "typed-run"])
 def test_legacy_dotted_name_resumes_with_a_global_credential(monkeypatch, tmp_path, capsys, verb):
+    from synthetic_session import allow_interactive_admission
+
+    if verb != "start":
+        allow_interactive_admission(monkeypatch)
     _env(monkeypatch, tmp_path)
     name = "legacy_box" if verb == "typed-run" else "legacy.box"
     catalog = tmp_path / "msb-home" / ".microsandbox" / "catalog.json"

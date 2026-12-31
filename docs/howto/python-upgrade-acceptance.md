@@ -181,10 +181,10 @@ installer for forward activation and back-out. Its package versions/source
 identities are synthetic. Independently run the CLI above with complete authentic
 retained packages afterward; synthetic fixture success is not that observation.
 
-Windows version-template parser fixtures append **synthetic** version helpers to
-the repository's real legacy templates. They do not establish parity with an
-external switch installer, and do not imply that repository `install.ps1` contains
-those version helpers. Any separately performed external PS1 contract observation
+Windows version-template parser fixtures combine **synthetic** version helpers with
+only the repository's real legacy templates. They do not establish parity with an
+external switch installer or substitute for the repository's versioned helpers.
+Any separately performed external PS1 contract observation
 must retain the named reviewed source revision and independently recorded file
 SHA256 alongside its result. Neither such static extraction nor command-construction
 tests establish native Windows execution. Complete authentic retained RC3 inputs

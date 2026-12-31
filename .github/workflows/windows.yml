@@ -247,7 +247,7 @@ jobs:
         run: |
           Write-Host "PowerShell $($PSVersionTable.PSVersion) at $((Get-Command pwsh).Source)"
           & (Join-Path $env:RUNNER_TEMP 'acq-test-tools\Scripts\python.exe') -c "import sys; assert sys.version_info[:3] == (3, 14, 10), sys.version"
-          & (Join-Path $env:RUNNER_TEMP 'acq-test-tools\Scripts\python.exe') -m pytest py-acq/tests -q -m "$(python scripts/pytest_platform_selection.py windows-native)"
+          & (Join-Path $env:RUNNER_TEMP 'acq-test-tools\Scripts\python.exe') -m pytest py-acq/tests -v -x --tb=short --durations=20 -m "$(python scripts/pytest_platform_selection.py windows-native)"
           if ($LASTEXITCODE -ne 0) { throw "pytest exited $LASTEXITCODE" }
 
       # acq.cmd runs acq.ps1 under Windows PowerShell 5.1, as users run it; acq.ps1

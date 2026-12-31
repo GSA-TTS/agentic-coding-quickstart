@@ -195,6 +195,9 @@ else:
 @pytest.fixture
 def fake(tmp_path, monkeypatch):
     """A fake msb/sbx CLI wired into both adapters; returns its log reader."""
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     script = tmp_path / "fake-backend"
     script.write_text(f"#!{sys.executable}\n{FAKE_BACKEND}", encoding="utf-8")
     script.chmod(0o755)
@@ -272,7 +275,8 @@ def _acq(*argv: str) -> list[str]:
     # This module measures historical CLI terminal ownership with a synthetic
     # backend; it is not evidence for production SDK foreground qualification.
     fixture = (
-        "from synthetic_session import install; install(explicit_cli_fixture=True); "
+        "from synthetic_session import install; "
+        "install(explicit_cli_fixture=True, explicit_interactive_admission=True); "
         "from acq_py.cli import main; raise SystemExit(main())"
     )
     return [sys.executable, "-c", fixture, *argv]

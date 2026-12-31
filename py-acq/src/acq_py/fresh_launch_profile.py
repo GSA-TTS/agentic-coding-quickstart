@@ -56,7 +56,10 @@ def existing_profile(name: str, record: dict) -> None:
 def terminal_refusal() -> msb.MsbError:
     return msb.MsbError(errors.UNSUPPORTED,
                         "this command is unsupported for the fresh plain OpenCode profile",
-                         "use plain acq run or attach without daemon/subcommand arguments; exec/shell also require fresh admission")
+                        "use 'acq create' with the supported plain profile for detached provisioning; "
+                        "bounded noninteractive 'acq exec' requires fresh admission and the authenticated SDK payload. "
+                        "MSB interactive run/attach/shell remain unqualified. "
+                        "See docs/howto/python-interactive-limits.md")
 
 
 def require_session_backend() -> None:

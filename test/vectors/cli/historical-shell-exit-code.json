@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "id": "cli/historical-shell-exit-code",
+  "oracle": "Historical downstream ADR-0056 login-shell child status preservation under explicit synthetic admission. Not shipped interactive availability or native qualification.",
+  "tier": 1,
+  "backend": null,
+  "platform": "any",
+  "invoke": {
+    "argv": ["{python}", "-I", "test/vectors/drivers/synthetic-session.py", "[\"--backend\",\"msb\",\"shell\",\"box\"]", "{acq}"],
+    "env": {
+      "ACQ_VECTOR_ADMISSION_FIXTURE": "historical-interactive",
+      "ACQ_MSB_BIN": "__stub__",
+      "ACQ_MSB_VERSION": "0.8.4",
+      "ACQ_MSB_STUB_VERSION": "0.8.4",
+      "ACQ_MSB_INSTALLED": "1",
+      "ACQ_SBX_INSTALLED": "0",
+      "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}",
+      "ACQ_MSB_STUB_EXEC_EXIT": "5"
+    },
+    "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "MSB_HOME", "ACQ_STATE_SEED", "ACQ_MSB_STUB_FAIL"],
+    "stdin": "",
+    "timeout_ms": 5000
+  },
+  "expect": {
+    "exit": 5,
+    "stdout": {"mode": "contains", "value": "[stub exec] /bin/sh -l", "normalize": []},
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
+  },
+  "isolation": {"offline": true, "ssh_stubs": false, "redirect": ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]}
+}

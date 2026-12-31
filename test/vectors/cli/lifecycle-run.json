@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/lifecycle-run",
-  "oracle": "ADR-0058 msb provision+exec capability: run creates (if missing) then launches the recorded agent (a usai key is stored first: the default provider kit is selected, and acq refuses an msb create whose provider has no stored key)",
+  "oracle": "ADR-0082: production typed MSB run refuses before provisioning an absent guest; the driver verifies catalog and host-record state remain absent",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -9,14 +9,14 @@
     "argv": [
       "{python}",
       "-I",
-      "test/vectors/drivers/seeded-run.py",
-      "[[[\"--backend\",\"msb\",\"secret\",\"set\",\"-g\",\"usai\"],true,0],[[\"--backend\",\"msb\",\"run\",\"opencode\",\".\",\"--name\",\"run-test\",\"--json\"],false,null]]",
+      "test/vectors/drivers/interactive-refusal.py",
+      "absent",
+      "[\"--backend\",\"msb\",\"run\",\"shell\",\".\",\"--name\",\"run-test\",\"--no-provider-kits\",\"--json\"]",
       "{acq}"
     ],
     "env": {
-      "ACQ_VECTOR_FRESH_SESSION": "1",
       "ACQ_MSB_BIN": "__stub__",
-      "ACQ_MSB_VERSION": "0.7.7",
+      "ACQ_MSB_VERSION": "0.8.4",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0"
     },
@@ -34,29 +34,23 @@
       "ACQ_PROVIDER_CREDENTIAL_SEED",
       "ACQ_MSB_STUB_PROBE"
     ],
-    "stdin": "vector-usai-sentinel-2897",
+    "stdin": "",
     "timeout_ms": 15000
   },
   "expect": {
-    "exit": 0,
+    "exit": 1,
     "stdout": {
       "mode": "json",
       "value": {
         "schema_version": 1,
         "command": "run",
-        "data": {
-          "name": "run-test",
-          "backend": "msb",
-          "agent": "opencode",
-          "state": "running",
-          "action": "created"
-        }
+        "error": {"code": "unsupported_capability", "message": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported"}
       },
       "normalize": []
     },
     "stderr": {
-      "mode": "contains",
-      "value": "[stub exec]",
+      "mode": "exact",
+      "value": "",
       "normalize": []
     }
   },

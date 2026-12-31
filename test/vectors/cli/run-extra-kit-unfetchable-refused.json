@@ -7,17 +7,12 @@
   "platform": "any",
   "invoke": {
     "argv": [
-      "{acq}",
-      "--backend",
-      "msb",
-      "run",
-      "claude",
-      ".",
-      "--name",
-      "cl-box",
-      "--json"
+      "{python}", "-I", "test/vectors/drivers/synthetic-session.py",
+      "[\"--backend\",\"msb\",\"run\",\"claude\",\".\",\"--name\",\"cl-box\",\"--json\"]",
+      "{acq}"
     ],
     "env": {
+      "ACQ_VECTOR_ADMISSION_FIXTURE": "historical-interactive",
       "ACQ_MSB_BIN": "__stub__",
       "ACQ_MSB_VERSION": "0.7.7",
       "ACQ_MSB_INSTALLED": "1",

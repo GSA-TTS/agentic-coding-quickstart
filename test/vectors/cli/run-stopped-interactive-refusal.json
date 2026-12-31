@@ -1,0 +1,38 @@
+{
+  "schema": 1,
+  "id": "cli/run-stopped-interactive-refusal",
+  "oracle": "ADR-0082: production named MSB run refuses without resuming an independently seeded stopped guest or writing host records",
+  "tier": 1,
+  "backend": null,
+  "platform": "any",
+  "invoke": {
+    "argv": ["{python}", "-I", "test/vectors/drivers/interactive-refusal.py", "stopped", "[\"--backend\",\"msb\",\"run\",\"run-test\",\"--json\"]", "{acq}"],
+    "env": {
+      "ACQ_MSB_BIN": "__stub__",
+      "ACQ_MSB_VERSION": "0.8.4",
+      "ACQ_MSB_INSTALLED": "1",
+      "ACQ_SBX_INSTALLED": "0"
+    },
+    "unset": ["ACQ_BACKEND", "ACQ_STATE_DIR", "MSB_HOME", "ACQ_VECTOR_ADMISSION_FIXTURE"],
+    "stdin": "",
+    "timeout_ms": 15000
+  },
+  "expect": {
+    "exit": 1,
+    "stdout": {
+      "mode": "json",
+      "value": {
+        "schema_version": 1,
+        "command": "run",
+        "error": {"code": "unsupported_capability", "message": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported"}
+      },
+      "normalize": []
+    },
+    "stderr": {"mode": "exact", "value": "", "normalize": []}
+  },
+  "isolation": {
+    "offline": true,
+    "ssh_stubs": false,
+    "redirect": ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"]
+  }
+}

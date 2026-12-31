@@ -15,6 +15,7 @@ import tempfile
 from pathlib import Path
 
 import pytest
+from synthetic_session import allow_interactive_admission
 
 # Capture before the autouse fixture replaces HOME with a directory under /tmp.
 _TEST_HOME = Path.home()
@@ -57,11 +58,15 @@ def trusted_fresh_root(tmp_path, pytestconfig):
 
 
 def fresh_fixture(monkeypatch, tmp_path, *, real_ancestors=False):
-    """Keep the real profile, generation, binding, transport and result gates."""
+    """Explicit synthetic admission; real version/profile/input/result gates.
+
+    Historical CLI transport is modeled, not native qualification evidence.
+    """
     if os.name != "posix":
         pytest.skip("fresh preparation is POSIX-only")
     from acq_py import fresh_launch, msb_preparation
 
+    allow_interactive_admission(monkeypatch)
     monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
     monkeypatch.setattr(fresh_launch.sdk_guest_preparation, "run_preparation",
                         lambda name, identity, recheck, target_home, target_id, **paths:
@@ -89,6 +94,7 @@ def qualified_session_fixture(monkeypatch):
     from acq_py import _stub_msb
     from acq_py import fresh_launch
 
+    allow_interactive_admission(monkeypatch)
     monkeypatch.setattr(fresh_launch, "_acknowledge_foreground", fresh_launch._unqualified_cli_foreground)
 
     monkeypatch.setenv("ACQ_MSB_VERSION", "0.8.4")

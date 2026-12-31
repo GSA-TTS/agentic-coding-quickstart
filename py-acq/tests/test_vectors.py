@@ -16,7 +16,10 @@ VECTORS = [(vid, p) for vid, p in engine.discover_vectors(VECTORS_DIR) if not vi
 
 
 @pytest.mark.parametrize("vec_id,path", VECTORS, ids=[v[0] for v in VECTORS])
-def test_vector(vec_id, path, tmp_path, acq_cmd, python_exe):
+def test_vector(vec_id, path, tmp_path, acq_cmd, python_exe, monkeypatch):
+    # Admission is an explicit per-vector declaration, never inherited from the
+    # runner environment. Unknown capability/isolation fields still fail closed.
+    monkeypatch.delenv("ACQ_VECTOR_ADMISSION_FIXTURE", raising=False)
     vector = engine.load_vector(path)
 
     platform = vector.get("platform", "any")
@@ -30,3 +33,11 @@ def test_vector(vec_id, path, tmp_path, acq_cmd, python_exe):
         corpus_root=VECTORS_DIR,
         workdir=tmp_path,
     )
+
+
+def test_production_refusal_vectors_never_request_synthetic_admission():
+    for name in ("attach-json", "attach-missing", "shell-json", "shell-exit-code",
+                 "lifecycle-run", "run-stopped-interactive-refusal"):
+        vector = engine.load_vector(VECTORS_DIR / "cli" / f"{name}.json")
+        assert "ACQ_VECTOR_ADMISSION_FIXTURE" not in vector["invoke"].get("env", {})
+        assert vector["expect"]["exit"] == 1

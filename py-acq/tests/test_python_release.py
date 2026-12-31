@@ -97,6 +97,23 @@ def test_generated_installers_pin_archives_and_preserve_checkout(tmp_path, monke
     subprocess.run(['sh', '-n', str(dist / 'install.sh')], check=True)
 
 
+@pytest.mark.parametrize('name,start,end', [
+    ('install.ps1', 'function Set-PreviewOwnedShim {', 'function Test-PreviewShim {'),
+    ('install.sh', 'preview_check_executable_files() {', 'preview_name="${INSTALL_DIR##*/}"'),
+])
+def test_generated_installer_preserves_narrow_selector(tmp_path, monkeypatch, name, start, end):
+    dist = make_candidate(tmp_path, monkeypatch)
+    installers.generate(dist, '5.0.0-rc.1', 'a' * 40)
+    source = (ROOT / name).read_text()
+    generated = (dist / name).read_text()
+    selector = source.split(start, 1)[1].split(end, 1)[0]
+    assert generated.split(start, 1)[1].split(end, 1)[0] == selector
+    assert 'postcondition failed' in selector
+    for forbidden in ('CandidateProbe', 'Test-PreviewCandidateLauncher',
+                      'preview_validate_launcher', 'subprocess.run', 'CreateJobObjectW'):
+        assert forbidden not in generated
+
+
 def test_publish_wrong_attempt_never_writes(tmp_path, monkeypatch):
     dist = make_candidate(tmp_path, monkeypatch)
     candidate.seal(dist, '5.0.0-rc.1', 'a' * 40, '123', '1')

@@ -4,6 +4,7 @@ import io
 import json
 import os
 import platform
+import re
 import shlex
 import sys
 import tarfile
@@ -246,7 +247,13 @@ def test_windows_template_extraction_is_static_and_preserves_bytes(tmp_path, new
     # Real legacy templates plus SYNTHETIC version helpers: this is parser
     # coverage, not parity with an external switch installer or native execution.
     script = tmp_path / 'installer.ps1'
-    base = (ROOT / 'install.ps1').read_text()
+    source = (ROOT / 'install.ps1').read_text()
+    templates = []
+    for name in ('Get-PreviewCmdText', 'Get-PreviewPs1Text'):
+        matches = re.findall(r'(?ms)^function ' + name + r' \{.*?(?=^function |\Z)', source)
+        assert len(matches) == 1
+        templates.append(matches[0])
+    base = '\n'.join(templates)
     base += '''
 function Get-PreviewDelegateCmdText {
     return (Get-PreviewCmdText).Replace('%~dp0..\\acq.ps1', '%~dp0acq-python.ps1')
@@ -266,6 +273,10 @@ $root = (Split-Path -Parent $PSScriptRoot) + '.versions'
     assert contract['acq-python.ps1'] == b'# acq-preview-version=5.0.0-rc.4\r\n' + expected.encode()
     assert b'%~dp0acq-python.ps1' in contract['acq-python.cmd']
     assert b'%~dp0..\\acq.ps1' not in contract['acq-python.cmd']
+    duplicate = tmp_path / 'duplicate.ps1'
+    duplicate.write_bytes(script.read_bytes() + b'\nfunction Get-PreviewVersionPs1Text {\n}\n')
+    with pytest.raises(ValueError, match='ambiguous Windows template definitions'):
+        upgrade.windows_contract(duplicate, candidate.digest(duplicate), '5.0.0-rc.4', False)
     script.write_bytes(script.read_bytes() + b'changed')
     with pytest.raises(ValueError, match='digest mismatch'):
         upgrade.windows_contract(script, pin, '5.0.0-rc.4', False)
