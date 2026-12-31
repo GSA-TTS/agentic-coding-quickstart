@@ -8,6 +8,7 @@ import pytest
 
 from acq_py import cli, msb, sbx, security, state
 from acq_py.commands import lifecycle
+from fresh_fixture import qualified_session_fixture
 
 
 @pytest.fixture(params=["msb", "sbx"])
@@ -36,6 +37,8 @@ def invoke(capsys, backend, *args):
 
 @pytest.mark.parametrize("verb", ["create", "run"])
 def test_multiple_mounts_and_state(backend, monkeypatch, tmp_path, capsys, verb):
+    if backend == "msb":
+        qualified_session_fixture(monkeypatch)
     primary = workspace(tmp_path, "primary")
     extra = workspace(tmp_path, "extra space")
     last = workspace(tmp_path, "last")
@@ -148,10 +151,12 @@ def test_agent_tail_fresh_and_reattach(backend, monkeypatch, tmp_path, capsys, t
     monkeypatch.setattr(adapter, "_run_stream", lambda argv, **kw: calls.append(argv) or 17)
     if backend == "msb":
         # ADR-0078 deliberately refuses OpenCode harness tails before creation.
+        qualified_session_fixture(monkeypatch)
         rc, doc, err = invoke(capsys, backend, "run", "opencode", primary,
                               "--name", "box", "--", *tail)
         assert rc == 1, (doc, err)
         assert doc["error"]["code"] == "unsupported_capability"
+        assert "fresh plain OpenCode profile" in doc["error"]["message"]
         assert calls == []
         assert state.record_read(backend, "box") is None
         return
@@ -219,6 +224,8 @@ def test_sbx_guest_workspace_drops_the_ro_suffix(monkeypatch):
 
 
 def test_recorded_extra_overlap_refused(backend, monkeypatch, tmp_path, capsys):
+    if backend == "msb":
+        qualified_session_fixture(monkeypatch)
     primary = workspace(tmp_path, "primary")
     extra = workspace(tmp_path, "extra")
     rc, doc, err = invoke(capsys, backend, "create", "shell", primary, extra, "--name", "box")
@@ -272,6 +279,8 @@ def test_clone_only_primary(backend, monkeypatch, tmp_path, capsys):
 
 
 def test_reattach_ignores_new_mounts(backend, monkeypatch, tmp_path, capsys):
+    if backend == "msb":
+        qualified_session_fixture(monkeypatch)
     primary = workspace(tmp_path, "primary")
     extra = workspace(tmp_path, "extra")
     rc, doc, err = invoke(capsys, backend, "create", "shell", primary, extra + ":ro", "--name", "box")
@@ -316,10 +325,30 @@ def test_msb_specific_image_wins(backend, monkeypatch, tmp_path, capsys):
 
 
 def test_reattach_race_revalidates_before_create(backend, monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(lifecycle, "_exists_quietly", lambda *a: True)
+    if backend == "msb":
+        qualified_session_fixture(monkeypatch)
+    adapter = msb if backend == "msb" else sbx
+    present = True
+    rechecks = []
+    original = lifecycle._run_prepare_locked
+
+    def removed_before_locked_recheck(*args, **kwargs):
+        nonlocal present
+        present = False
+        rechecks.append("locked")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(adapter, "list_names", lambda: ["gone"] if present else [])
+    monkeypatch.setattr(lifecycle, "_run_prepare_locked", removed_before_locked_recheck)
     monkeypatch.setattr(lifecycle, "_scope_advice", lambda *a: False)
     monkeypatch.setattr(lifecycle, "_create_sandbox", lambda *a, **kw: pytest.fail("unsafe raced create"))
     primary = workspace(tmp_path, "primary")
+    if backend == "msb":
+        # The preflight's existing guest needs a real host identity until the
+        # simulated removal at the locked recheck, not a native lookup of a fake.
+        state.record_write("msb", "gone", agent="shell", workspace=primary)
+        msb.HeldRecord("gone", complete=True).save()
     rc, doc, _ = invoke(capsys, backend, "run", "shell", primary, "/bad:path", "--name", "gone")
+    assert rechecks == ["locked"], doc
     assert rc == 1
     assert "contains ':'" in doc["error"]["message"]

@@ -502,6 +502,9 @@ def _remediation(exc: msb.MsbError) -> str:
 
 
 def test_20_clone_on_an_existing_sandbox_notes_it_applies_only_at_create(env, monkeypatch, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     monkeypatch.setenv("ACQ_MSB_STUB_CATALOG", json.dumps({"clnreattach": "running"}))
     state.record_write("msb", "clnreattach", workspace=str(env), agent="shell")
     seen = _msb_spy(monkeypatch)
@@ -1153,7 +1156,10 @@ def test_65_host_side_git_refuses_to_run_when_the_isolation_cannot_be_applied(en
 # ---------------------------------------------------------------------------
 
 
-def test_run_agent_path_clone_creates_on_a_clone_and_reports_it(env, tmp_path, capsys):
+def test_run_agent_path_clone_creates_on_a_clone_and_reports_it(env, tmp_path, capsys, monkeypatch):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     rc, doc, err = _acq(capsys, "run", "shell", str(env), "--clone")
     assert rc == 0, err
     assert doc["data"]["action"] == "created" and doc["data"]["clone"] is True
@@ -1169,6 +1175,9 @@ def test_create_json_reports_clone_only_in_clone_mode(env, capsys):
 
 
 def test_run_name_ignores_acq_clone_silently(env, monkeypatch, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     assert _create(capsys, str(env))[0] == 0
     monkeypatch.setenv("ACQ_CLONE", "1")
     rc, doc, err = _acq(capsys, "run", NAME)
@@ -1190,8 +1199,20 @@ def test_a_create_whose_sandbox_may_survive_keeps_the_scratch(env, tmp_path, mon
     # msb create failed but the listing cannot prove the sandbox gone: the
     # scratch may be its mount source, so it stays for 'acq rm' (as in Bash).
     monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "create")
-    monkeypatch.setattr(msb, "list_names", lambda **_k: None)
+    original_run = msb._run
+    attempted = False
+
+    def failed_create_then_unknown(argv, **kwargs):
+        nonlocal attempted
+        if argv[0] == "create":
+            attempted = True
+        if argv[0] == "list" and attempted:
+            return subprocess.CompletedProcess(argv, 1, "", "inventory unavailable")
+        return original_run(argv, **kwargs)
+
+    monkeypatch.setattr(msb, "_run", failed_create_then_unknown)
     rc, _doc, _err = _create(capsys, str(env), "--clone")
+    assert attempted
     assert rc == 1 and (_scratch(tmp_path) / ".git").is_dir()
 
 

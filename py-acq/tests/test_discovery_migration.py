@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from acq_py import config, kits, kitspec, migration
+from acq_py import config, kits, kitspec, legacy_bash, migration, state
 
 TEAM = "github.com/acme/team-kits"
 FLOATING = "github.com/acme/floating-kits"
@@ -173,7 +173,12 @@ def test_unreadable_config_keeps_source_import_pending_then_retries(tree, monkey
     path = _config("kit_sources: none\n")
     done = {"sandboxes", "provider_credentials"}
     migration.write_generation(migration.RECORDS_GENERATION, import_done=done)
-    original_bytes, original_text = Path.read_bytes, Path.read_text
+    original_bytes, original_text, original_open = Path.read_bytes, Path.read_text, os.open
+
+    def open_input(target, *args, **kwargs):
+        if Path(target) == path:
+            raise PermissionError("fixture: config is unreadable")
+        return original_open(target, *args, **kwargs)
 
     def read_bytes(target):
         if target == path:
@@ -188,6 +193,7 @@ def test_unreadable_config_keeps_source_import_pending_then_retries(tree, monkey
     with monkeypatch.context() as patch:
         patch.setattr(Path, "read_bytes", read_bytes)
         patch.setattr(Path, "read_text", read_text)
+        patch.setattr(os, "open", open_input)
         # Exercise the source import boundary, independently of config-schema
         # migration's earlier read and the separate strict-read repair.
         assert migration.import_bash_state() is False
@@ -319,6 +325,113 @@ def test_pending_other_part_does_not_reimport_sources_or_reset_python_optout(tre
     migration.migrate_tree()
 
     assert migration.read_generation() == migration.TARGET_GENERATION
+    assert kits.source_record(TEAM) is None
+    assert marker.read_bytes() == before
+    assert _repositories() == []
+    _assert_builtin_trust()
+
+
+@pytest.mark.parametrize("kind", ["directory", "dangling-symlink", "oversized"])
+def test_strict_source_read_failure_cannot_publish_optout_and_retries(tree, kind):
+    path = config.config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if kind == "directory":
+        path.mkdir()
+    elif kind == "dangling-symlink":
+        path.symlink_to(tree / "missing-config")
+    else:
+        with path.open("wb") as stream:
+            stream.write(b"schema: 1\nkit_sources: none\n")
+            stream.seek(16 * 1024 * 1024)
+            stream.write(b"\n")
+    done = {"sandboxes", "provider_credentials"}
+    migration.write_generation(migration.RECORDS_GENERATION, import_done=done)
+
+    # Isolate the import read after config-schema validation: a subsequent
+    # failure must not be mistaken for an absent list or a completed opt-out.
+    assert migration.import_bash_state() is False
+    assert migration.read_import_done() == done
+    assert migration.read_generation() == migration.RECORDS_GENERATION
+    assert migration.read_import_warnings()
+    assert not kits._default_discovery_marker().exists()
+    assert _repositories() == [CONTROL]
+
+    path.rename(path.with_name("config.saved"))
+    _config("kit_sources: none\n")
+    migration.migrate_tree()
+
+    assert migration.read_generation() == migration.TARGET_GENERATION
+    assert kits._default_discovery_marker().read_bytes() == b"disabled\n"
+    assert _repositories() == []
+    _assert_builtin_trust()
+
+
+@pytest.mark.parametrize("value", ["none", TEAM_ENTRY])
+def test_source_entries_and_optout_use_one_bounded_config_snapshot(tree, monkeypatch, value):
+    path = _config(f"kit_sources: {CONTROL}\nkit_sources: '{value}' # last key wins\n")
+    original_read = config.read_regular_bytes
+    reads = []
+
+    def changing_config(target):
+        raw = original_read(target)
+        if target == path:
+            reads.append(target)
+            _config(f"kit_sources: {CONTROL}\n")
+        return raw
+
+    with monkeypatch.context() as patch:
+        patch.setattr(config, "read_regular_bytes", changing_config)
+        assert migration._import_kit_sources() == (int(value != "none"), True)
+
+    assert reads == [path]
+    assert config.read_field("kit_sources") == CONTROL
+    assert kits._default_discovery_marker().read_bytes() == b"disabled\n"
+    assert _repositories() == ([] if value == "none" else [TEAM])
+    _assert_builtin_trust()
+
+
+@pytest.mark.parametrize("value", ["none", TEAM_ENTRY])
+def test_optout_and_sandbox_checkpoints_survive_strict_fallback_retry(tree, value):
+    _config(f"kit_sources: {value}\n")
+    for name in ("a-ready", "b-pending"):
+        env = legacy_bash.provenance_file("msb", name)
+        env.parent.mkdir(parents=True, exist_ok=True)
+        env.write_text("agent=shell\n" if name == "a-ready" else "schema=1\n", encoding="utf-8")
+        fallback = legacy_bash.host_config_dir("msb", name) / "agent"
+        fallback.parent.mkdir(parents=True)
+        fallback.write_bytes(b"\xff\n")
+
+    migration.migrate_tree()
+
+    assert migration.read_generation() == migration.RECORDS_GENERATION
+    assert {"sandboxes:msb:a-ready", "kit_sources"} <= migration.read_import_done()
+    assert "sandboxes:msb:b-pending" not in migration.read_import_done()
+    assert state.record_read("msb", "a-ready")["agent"] == "shell"
+    assert state.record_read("msb", "b-pending") is None
+    migration.assert_authority_complete("msb", ["a-ready"])
+    with pytest.raises(migration.MigrationError):
+        migration.assert_authority_complete("msb", ["b-pending"])
+    assert _repositories() == ([] if value == "none" else [TEAM])
+    marker = kits._default_discovery_marker()
+    before = marker.read_bytes()
+    assert before == b"disabled\n"
+    state.record_remove("msb", "a-ready")
+    if value != "none":
+        assert kits.remove_source(TEAM)
+    _config(f"kit_sources: {CONTROL} {TEAM_ENTRY}\n")
+    migration.migrate_tree()  # still pending; neither completed import may replay
+    assert state.record_read("msb", "a-ready") is None
+    assert kits.source_record(TEAM) is None
+    assert marker.read_bytes() == before
+
+    (legacy_bash.host_config_dir("msb", "b-pending") / "agent").write_bytes(b"claude\n")
+    migration.migrate_tree()
+
+    assert migration.read_generation() == migration.TARGET_GENERATION
+    assert state.record_read("msb", "b-pending")["agent"] == "claude"
+    assert state.record_read("msb", "a-ready") is None
+    assert (legacy_bash.host_config_dir("msb", "a-ready") / "agent").read_bytes() == b"\xff\n"
+    assert migration.read_import_warnings() == []
     assert kits.source_record(TEAM) is None
     assert marker.read_bytes() == before
     assert _repositories() == []

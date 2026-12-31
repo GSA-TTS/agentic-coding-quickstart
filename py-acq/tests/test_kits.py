@@ -780,6 +780,9 @@ def test_run_opencode_selects_devenv_and_applies_kit(monkeypatch, tmp_path, caps
 
 
 def test_run_shell_keeps_no_kit(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # shell selects no agent kit but still lands on the devenv base (ADR-0030:
     # the base image no longer differs per agent).
     ws = tmp_path / "workspace"
@@ -796,6 +799,9 @@ def test_run_shell_keeps_no_kit(monkeypatch, tmp_path, capsys):
 
 
 def test_run_claude_ignores_team_kits(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: a team/personal kit named after a non-built-in agent
     # (claude) is never inferred as the agent kit (ADR-0030 inference scope).
     ws = tmp_path / "workspace"
@@ -815,6 +821,9 @@ def test_run_claude_ignores_team_kits(monkeypatch, tmp_path, capsys):
 
 
 def test_run_unfetchable_extra_kits_are_refused_not_ignored(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Extra kits that are neither bundled nor existing local kit directories are
     # refused before create, never silently dropped.
     ws = tmp_path / "workspace"
@@ -833,6 +842,9 @@ def test_run_unfetchable_extra_kits_are_refused_not_ignored(monkeypatch, tmp_pat
 
 
 def test_run_kit_explicit_override_wins(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: an explicit --kit overrides inference — shell (which
     # selects no agent kit) with --kit opencode applies the opencode kit.
     ws = tmp_path / "workspace"
@@ -849,6 +861,9 @@ def test_run_kit_explicit_override_wins(monkeypatch, tmp_path, capsys):
 
 
 def test_run_kit_unverifiable_substrate_fails_closed(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: a kit on an overridden image whose substrate state is
     # UNKNOWN (no seam) fails closed with validation_failed BEFORE create — acq
     # never applies a kit to an unverified image (ADR-0030 bring-your-own image
@@ -869,6 +884,9 @@ def test_run_kit_unverifiable_substrate_fails_closed(monkeypatch, tmp_path, caps
 
 
 def test_run_kit_unaddressable_substrate_fails_closed(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: an unaddressable substrate gap (non-linux) is refused
     # with validation_failed BEFORE create — acq cannot provision it in-guest.
     ws = tmp_path / "workspace"
@@ -890,6 +908,9 @@ def test_run_kit_unaddressable_substrate_fails_closed(monkeypatch, tmp_path, cap
 
 
 def test_run_kit_addressable_substrate_is_provisioned(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: addressable substrate gaps (nix + agent-user) are
     # PROVISIONED in-guest rather than rejected, then the agent kit is applied.
     ws = tmp_path / "workspace"
@@ -919,6 +940,9 @@ def test_run_kit_addressable_substrate_is_provisioned(monkeypatch, tmp_path, cap
 
 
 def test_run_kit_substrate_ok_no_provision(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # An overridden image whose substrate is declared "ok" is applied without any
     # provision step (no bootstrap, just the agent install).
     ws = tmp_path / "workspace"
@@ -942,6 +966,9 @@ def test_run_kit_substrate_ok_no_provision(monkeypatch, tmp_path, capsys):
 
 
 def test_run_unbundled_kit_ref_is_refused(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: --kit takes kit refs (Bash semantics); one outside the
     # built-in bundle that names no kit directory is refused before create,
     # never silently dropped or replaced by inference.
@@ -956,6 +983,9 @@ def test_run_unbundled_kit_ref_is_refused(monkeypatch, tmp_path, capsys):
 
 
 def test_kit_flag_is_repeatable_and_accepts_bundled_refs(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # --kit repeats; a bundled ref is applied after the built-ins (here twice the
     # same kit: applied once), and --kit opencode still selects the agent kit.
     ws = tmp_path / "workspace"
@@ -973,6 +1003,9 @@ def test_kit_flag_is_repeatable_and_accepts_bundled_refs(monkeypatch, tmp_path, 
 
 
 def test_launch_uses_recorded_entrypoint(monkeypatch, tmp_path, capsys):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     # Mutation-proof guard: attach launches the recorded kit entrypoint, not the
     # raw agent token, so a future kit whose entrypoint differs from its agent name
     # works (ADR-0030 "declares its entrypoint").

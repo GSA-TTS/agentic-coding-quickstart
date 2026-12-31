@@ -26,7 +26,7 @@ from __future__ import annotations
 import os
 import subprocess
 
-from . import backends, config, hostexec, migration, runtime, userdirs
+from . import backends, config, fresh_launch, hostexec, migration, runtime, userdirs
 
 PASS = "pass"  # nosec B105 # a check status
 WARN = "warn"
@@ -99,10 +99,40 @@ def readiness_check(active: str | None) -> list[dict]:
              "or ask agentic-coding@gsa.gov. Set ACQ_SKIP_MSB_DOCTOR=1 to skip."}]
 
 
+def session_checks(active: str | None) -> list[dict]:
+    """Separate version compatibility from interactive availability; no guest probes.
+
+    A version match is not verification of help flags, an installed SDK payload,
+    native execution or foreground transport. Those must not inherit readiness's
+    passing status (ADR-0078/0082).
+    """
+    if active != "msb":
+        return []
+    detected = backends.detect(backends.BACKENDS["msb"])
+    compatible = (detected.installed and detected.version == "0.8.4"
+                  and detected.parsed is not None and detected.parsed.final)
+    session = {
+        "id": "backend-msb-session-version", "status": PASS if compatible else WARN,
+        "message": ("MSB session version matches exact 0.8.4; SDK payload and native execution are not verified"
+                    if compatible else
+                    f"MSB sessions require exact 0.8.4 (detected {detected.version}); "
+                    "lifecycle version admission does not establish session compatibility"),
+    }
+    if not compatible:
+        session["remediation"] = (
+            "use exact MSB 0.8.4 for bounded noninteractive exec with the authenticated SDK payload; "
+            "stop all writers and back up the MSB home consistently before upgrading. "
+            "Upgrading does not enable interactive sessions")
+    refusal = fresh_launch.interactive_refusal()
+    return [session, {"id": "backend-msb-interactive", "status": WARN,
+                      "message": refusal.message, "remediation": refusal.remediation}]
+
+
 def doctor_checks(active: str | None = None) -> list[dict]:
     """Return the ordered check list for the current build."""
     with backends.detection_cache():
         return [runtime_check(), backend_check(active), *backend_checks(), *readiness_check(active),
+                *session_checks(active),
                 state_check(), config.doctor_check(), persisted_backend_check(), bash_import_check()]
 
 

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "cli/attach-json",
-  "oracle": "ADR-0056 §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
+  "oracle": "ADR-0082: production MSB attach refuses unqualified interactive transport before reading a running sandbox's missing host record",
   "tier": 1,
   "backend": null,
   "platform": "any",
@@ -9,7 +9,7 @@
     "argv": ["{acq}", "--backend", "msb", "--json", "attach", "box"],
     "env": {
       "ACQ_MSB_BIN": "__stub__",
-      "ACQ_MSB_VERSION": "0.7.7",
+      "ACQ_MSB_VERSION": "0.8.4",
       "ACQ_MSB_INSTALLED": "1",
       "ACQ_SBX_INSTALLED": "0",
       "ACQ_MSB_STUB_CATALOG": "{\"box\":\"running\"}"
@@ -25,7 +25,7 @@
       "value": {
         "schema_version": 1,
         "command": "attach",
-        "error": {"code": "validation_failed"}
+        "error": {"code": "unsupported_capability", "message": "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported"}
       },
       "normalize": []
     },

@@ -3,9 +3,10 @@
   "description": "Maps each contract row to at least one vector id. CI-validated against the actual corpus: a missing or renamed vector fails the check rather than being assumed absent.",
   "inventory": "docs/test-retirement-inventory.md",
   "notes": [
-    "attach child/backend exit-status preservation is Tier-2 only: the vector harness cannot yet seed host-authoritative state records (a readable record is required before attach will launch an agent). attach's status propagation shares the launch -> exec_command -> _run_stream path that cli/shell-exit-code covers at Tier-1, so it is covered transitively; attach-specific fail-closed behavior (missing sandbox, missing/unreadable record) is Tier-1 covered directly by cli/attach-missing and cli/attach-json. Do not re-add an attach-exit-code vector until the harness can seed state.",
+    "MSB interactive availability (ADR-0082): cli/attach-json, cli/attach-missing, cli/shell-json and cli/shell-exit-code now assert shipped early unsupported_capability refusal, not host-state validation, login-shell launch or child status. cli/lifecycle-run and cli/run-stopped-interactive-refusal assert absent/stopped state preservation. Displaced downstream requirements are retained by explicitly labelled cli/historical-attach-missing-record, cli/historical-attach-missing-sandbox, cli/historical-shell-json and cli/historical-shell-exit-code. These use synthetic admission with the real version/capability prerequisite; they do not qualify or claim shipped interactive transport. Attach-specific child status remains Tier-2 synthetic evidence in test_session_fidelity.py, not transitive production coverage from shell refusal.",
+    "Python-layout-specific fixture exception: cli/lifecycle-run and cli/run-stopped-interactive-refusal invoke drivers/interactive-refusal.py, not seeded-run.py. It directly seeds the bundled MSB catalog/native metadata and Python host record independently of create/run, then compares catalog/record bytes after the observed refusal. This prevents the stopped case from depending on the creation bug. These are Python implementation-specific offline subprocess oracles, not language-neutral storage or native qualification evidence; invoke.fixtures remains unsupported and orphan checks remain enforced.",
     "msb credential path (contract change): cli/secret-msb-unsupported, cli/secret-has-present, cli/secret-has-absent and cli/provider-credential-set-json were edited because msb now serves the secret verbs and provider-credential set from the acq secret store instead of failing with unsupported_capability (secret-msb-unsupported keeps its id but now asserts an empty listing). The msb create/run vectors gained an ACQ_SECRET_STORE_DIR redirect because create now reads the store to bind secrets.",
-    "ADR-0061 deviation: a vector is one CLI invocation with no fixtures, and neither runner implements invoke.fixtures yet. Vectors whose oracle needs a seeded acq secret store (cli/secret-ls-msb, cli/secret-has-msb-scoped-over-global, cli/secret-rm-msb, cli/create-msb-binds-usai, cli/secret-has-present, cli/secret-ls-msb-sandbox-named-global, cli/start-msb, cli/restart-msb, and every msb create/run vector that needs the default provider key stored first: cli/lifecycle-create, cli/lifecycle-create-backend-failure, cli/lifecycle-run, cli/run-inference-ignores-team-kits, cli/run-kit-explicit-override, cli/run-kit-substrate-provision, cli/run-opencode-applies-builtins, cli/run-opencode-kit, cli/run-shell-no-kit, cli/security-gate-real-probe, cli/security-gate-real-probe-writable, cli/security-recreate-then-run, cli/security-recreate-yes, cli/security-recreate-windows), or a fixture acq cannot create through its CLI (temporary git workspaces for cli/github-scope-json, cli/github-scope-sbx, cli/github-scope-no-value and cli/github-scope-multi-owner; a hand-written or undeletable binding record for cli/provider-credential-set-schema-error-no-orphan and cli/provider-credential-rm-unlink-fails; a Bash acq provenance record for cli/migration-bash-provenance), or a committed git workspace for the clone-mode vectors cli/create-clone-flag-msb, cli/create-clone-env-msb and cli/create-clone-not-a-repo (an empty one for the last), therefore invoke test/vectors/drivers/seeded-run.py, which runs earlier acq calls to seed state, reports one observed acq invocation, and fails the vector if any other step exits unexpectedly or the stdin sentinel appears in any step's output. Replace the driver with invoke.fixtures once both runners implement it.",
+    "ADR-0061 deviation: a vector is one CLI invocation with no fixtures, and neither runner implements invoke.fixtures yet. Vectors whose oracle needs a seeded acq secret store (cli/secret-ls-msb, cli/secret-has-msb-scoped-over-global, cli/secret-rm-msb, cli/create-msb-binds-usai, cli/secret-has-present, cli/secret-ls-msb-sandbox-named-global, cli/start-msb, cli/restart-msb, and every msb create/run vector that needs the default provider key stored first: cli/lifecycle-create, cli/lifecycle-create-backend-failure, cli/run-inference-ignores-team-kits, cli/run-kit-explicit-override, cli/run-kit-substrate-provision, cli/run-opencode-applies-builtins, cli/run-opencode-kit, cli/run-shell-no-kit, cli/security-gate-real-probe, cli/security-gate-real-probe-writable, cli/security-recreate-then-run, cli/security-recreate-yes, cli/security-recreate-windows), or a fixture acq cannot create through its CLI (temporary git workspaces for cli/github-scope-json, cli/github-scope-sbx, cli/github-scope-no-value and cli/github-scope-multi-owner; a hand-written or undeletable binding record for cli/provider-credential-set-schema-error-no-orphan and cli/provider-credential-rm-unlink-fails; a Bash acq provenance record for cli/migration-bash-provenance), or a committed git workspace for the clone-mode vectors cli/create-clone-flag-msb, cli/create-clone-env-msb and cli/create-clone-not-a-repo (an empty one for the last), therefore invoke test/vectors/drivers/seeded-run.py, which runs earlier acq calls to seed state, reports one observed acq invocation, and fails the vector if any other step exits unexpectedly or the stdin sentinel appears in any step's output. Replace the driver with invoke.fixtures once both runners implement it.",
     "github-scope and provider-credential rm (contract change): github-scope no longer reports or records scoped: true. It reports scope (sandbox, or none when the workspace has no GitHub repositories), owner, repos and stored, and refuses multi-owner workspaces; msb now serves it through the acq secret store instead of failing with unsupported_capability. cli/github-scope-json, cli/github-scope-sbx and cli/github-scope-no-value were edited to run against a temporary one-owner git workspace instead of the repository root, whose remotes vary by checkout. provider-credential rm now also unbinds and deletes the provider's stored credential and reports credential_removed, so cli/provider-credential-rm-json gained that field and the rm vectors gained an ACQ_SECRET_STORE_DIR redirect.",
     "msb kit application (contract change): cli/kit-update-yes now expects the in-place reapply (status current, action refreshed) instead of consent recorded with the reapply deferred, and cli/run-inference-ignores-team-kits passes a bundled kit ref in ACQ_EXTRA_KITS, because unbundled extra kits are now refused rather than ignored (cli/run-extra-kit-unfetchable-refused covers that refusal). ACQ_SECURITY_MOUNT_STATE is honoured only with the stub backend; without it the gate runs the real msb inspect plus guest probe against the stub, which records each create's mounts. cli/configure-json-layers now reports extra_kits and provider_kit as honoured by Python, which reads them at create, with python_applies: bundled-only because it applies only kits from its built-in bundle. cli/security-gate-real-probe and cli/security-gate-real-probe-writable are scoped to linux (the schema has no posix value) because Windows never requests the read-only mount (KNOWN_FAILURE_MODES 54); cli/security-recreate-then-run is scoped to linux too, because ACQ_STATE_SEED re-seeds the ro_host_config record on every call, which no Windows recreate can clear; cli/security-recreate-windows covers Windows (recreate rebuilds without claiming the mount) and cli/security-recreate-yes runs everywhere.",
     "usai key rotation (contract change): cli/usai-rotate-ok and cli/usai-rotate-sbx expected unsupported_capability; they now run rotation through test/vectors/drivers/seeded-run.py (so the driver fails them if the key appears in any output) and assert the per-backend re-feed. cli/usai-rotate-unreachable and cli/usai-rotate-auth-failed were renamed cli/usai-rotate-sbx-partial and cli/usai-rotate-msb-partial: rotation never calls the provider (the provider_unreachable / provider_auth_failed codes belong to the attach-time key check), so they now cover a partial re-feed that exits 1 naming the sandbox and the retry that fixes it, using the driver's env step to clear the stub failure knob between the two calls.",
@@ -75,7 +76,15 @@
     },
     {
       "contract": "ADR-0058 msb provision capability (create end to end, host-authoritative state record)",
-      "vectors": ["cli/lifecycle-create", "cli/lifecycle-run"]
+      "vectors": ["cli/lifecycle-create"]
+    },
+    {
+      "contract": "ADR-0082 production MSB interactive admission: typed run refuses without creating an absent guest; named run refuses without resuming an independently seeded stopped guest or changing host records",
+      "vectors": ["cli/lifecycle-run", "cli/run-stopped-interactive-refusal"]
+    },
+    {
+      "contract": "ADR-0082 production MSB attach/shell fail unsupported before readiness or guest launch, including missing sandbox/host record; refusal status is not a child exit status",
+      "vectors": ["cli/attach-json", "cli/attach-missing", "cli/shell-json", "cli/shell-exit-code"]
     },
     {
       "contract": "ADR-0058 sbx provision + list capabilities (create end to end, host-authoritative state record keyed by backend)",
@@ -122,24 +131,28 @@
       "vectors": ["cli/lifecycle-create-backend-failure"]
     },
     {
-      "contract": "ADR-0056 §1 child/backend status preservation for exec/shell (not acq's 0/1)",
-      "vectors": ["cli/exec-exit-code", "cli/shell-exit-code"]
+      "contract": "ADR-0056 §1 child/backend status preservation for bounded exec (not acq's 0/1)",
+      "vectors": ["cli/exec-exit-code"]
+    },
+    {
+      "contract": "ADR-0056 §1 historical shell child status preservation under explicit synthetic admission; unavailable on the shipped MSB interactive route",
+      "vectors": ["cli/historical-shell-exit-code"]
     },
     {
       "contract": "ADR-0056 §2 --json envelope for exec (one document, child stdout routed to stderr)",
       "vectors": ["cli/exec-json"]
     },
     {
-      "contract": "ADR-0056 §2 --json envelope for shell (login shell as the agent user)",
-      "vectors": ["cli/shell-json"]
+      "contract": "ADR-0056 §2 historical shell success envelope and login-shell argv under explicit synthetic admission; unavailable on the shipped MSB interactive route",
+      "vectors": ["cli/historical-shell-json"]
     },
     {
-      "contract": "ADR-0056 §48 drop agent-to-shell fallback: attach fails closed (validation_failed) on a missing host record",
-      "vectors": ["cli/attach-json"]
+      "contract": "ADR-0056 §48 historical downstream no-agent-to-shell-fallback: missing host record refuses validation_failed under explicit synthetic admission; shipped MSB attach refuses earlier",
+      "vectors": ["cli/historical-attach-missing-record"]
     },
     {
-      "contract": "ADR-0056 §1 attach fails closed (sandbox_not_found) on a missing sandbox",
-      "vectors": ["cli/attach-missing"]
+      "contract": "ADR-0056 §1 historical downstream attach missing sandbox refuses sandbox_not_found under explicit synthetic admission; shipped MSB attach refuses earlier",
+      "vectors": ["cli/historical-attach-missing-sandbox"]
     },
     {
       "contract": "ADR-0056 §4 cp host/guest path types are distinct (direction in/out, never implicit)",

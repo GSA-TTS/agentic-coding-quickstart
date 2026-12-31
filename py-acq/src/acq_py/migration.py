@@ -45,7 +45,9 @@ with this acq (``rm``, ``kit-source rm``, ``provider-credential rm``) is not
 brought back from the Bash files left behind. A ``config.yaml`` list Bash itself
 would refuse leaves its part pending, retried on each mutating verb (its warning
 is printed again only when it changes), and the tree stays at generation 1 until
-the list is fixed and imported.
+the list is fixed and imported. Consumed sandbox read failures likewise remain
+pending. Per-sandbox checkpoints preserve completed writes inside a partially
+imported backend, so repairing a different sandbox cannot resurrect a deletion.
 
 ``ACQ_STATE_SEED`` is an internal test seam (never a secret, never written to
 output): a JSON object mapping ``"<backend>/<name>"`` to a record (a dict is
@@ -59,10 +61,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from typing import NoReturn
 
 from . import (
     backends,
@@ -158,8 +162,8 @@ def _read_marker() -> dict:
             or type(gen) is not int or not 0 <= gen <= TARGET_GENERATION):
         raise _marker_error(path)
     done = doc.get("bash_import_done", [])
-    valid_marks = {*_IMPORT_PARTS, *(f"sandboxes:{backend}" for backend in backends.BACKENDS)}
-    if not isinstance(done, list) or any(not isinstance(part, str) or part not in valid_marks for part in done):
+    if (not isinstance(done, list) or any(not _valid_import_mark(part) for part in done)
+            or len(set(done)) != len(done)):
         raise _marker_error(path)
     if gen < RECORDS_GENERATION and any(key.startswith("bash_import_") for key in doc):
         raise _marker_error(path)  # a generation-0 reset would discard completed import history
@@ -168,6 +172,18 @@ def _read_marker() -> dict:
                 or any(not isinstance(w, str) for w in doc["bash_import_warnings"]))):
         raise _marker_error(path)
     return doc
+
+
+def _valid_import_mark(mark: object) -> bool:
+    """Accept existing part/backend marks and exact, recoverable Bash sandbox names."""
+    if not isinstance(mark, str):
+        return False
+    if mark in _IMPORT_PARTS:
+        return True
+    parts = mark.split(":")
+    if len(parts) not in (2, 3) or parts[0] != "sandboxes" or parts[1] not in backends.BACKENDS:
+        return False
+    return len(parts) == 2 or re.fullmatch(r"[A-Za-z0-9._-]+", parts[2]) is not None
 
 
 def _marker_object(pairs: list[tuple[str, object]]) -> dict:
@@ -542,7 +558,7 @@ def _import_kit_sources() -> tuple[int, bool]:
 def _import_provider_bindings() -> tuple[int, bool]:
     """Import ``config.yaml`` ``provider_credential_bindings``; returns ``(created, complete)``."""
     try:
-        bindings = legacy_bash.provider_credential_bindings()
+        bindings = legacy_bash.provider_credential_bindings(strict=True)
     except legacy_bash.LegacyParseError as exc:
         legacy_bash.warn(f"config.yaml provider_credential_bindings was not imported: {exc}; fix it to import it")
         return 0, False
@@ -586,16 +602,126 @@ def _imported_record(backend: str, name: str) -> bool:
     return record is not None and record.get("imported_from") == "bash"
 
 
-def _import_sandboxes(done: set[str]) -> tuple[int, bool]:
-    """Import every Bash sandbox; returns ``(created, complete)``.
+def _checkpoint_import(done: set[str]) -> None:
+    """Persist completed writes before attempting another input (ADR-0059)."""
+    write_generation(RECORDS_GENERATION, import_done=done, import_warned=read_import_warned(),
+                     import_warnings=read_import_warnings())
 
-    A Bash backend directory that cannot be read leaves the part pending (with
-    a warning naming it), so the sandboxes in it are imported once it can be,
-    rather than the part completing with them missing. Each backend that
-    imports fully adds its own ``sandboxes:<backend>`` mark to ``done`` and is
-    never imported again, so while another backend keeps the part pending, a
-    record removed afterwards is not brought back.
+
+def _native_record(backend: str, name: str) -> bool:
+    """A readable native Python record needs neither Bash fields nor its provenance."""
+    path = state.record_path(backend, name)
+    try:
+        raw = config.read_regular_bytes(path)
+    except OSError as exc:
+        raise MigrationError(
+            errors.MIGRATION_FAILED,
+            f"could not read state record {str(path)!r}: {exc.strerror or exc}",
+            "restore a readable regular state record and valid parent directories, then retry; "
+            "do not reset the migration checkpoint",
+            path=str(path), step="read",
+        ) from exc
+    if raw is None:
+        return False
+    try:
+        record = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as exc:  # invalid encoding, syntax or nesting
+        raise MigrationError(
+            errors.STATE_SCHEMA_UNSUPPORTED,
+            f"state record {str(path)!r} is not valid UTF-8 JSON",
+            "restore a valid state record from backup, then retry; do not reset the migration checkpoint",
+            path=str(path), step="read",
+        ) from exc
+    if not isinstance(record, dict):
+        problem = "is not a JSON object"
+    else:
+        schema = record.get("schema")
+        if schema is None:
+            return False  # legacy v0: retain the ordinary state reader's classification
+        min_reader = record.get("min_reader")
+        if type(schema) is not int or schema != state.STATE_SCHEMA:
+            problem = f"carries schema {schema!r}; this reader understands schema {state.STATE_SCHEMA}"
+        elif type(min_reader) is int and min_reader > state.STATE_SCHEMA:
+            problem = f"requires min_reader {min_reader}; this reader understands schema {state.STATE_SCHEMA}"
+        else:
+            return record.get("imported_from") != "bash"
+    raise MigrationError(
+        errors.STATE_SCHEMA_UNSUPPORTED,
+        f"state record {str(path)!r} {problem}",
+        "restore a supported state record or upgrade acq, then retry; do not reset the migration checkpoint",
+        path=str(path), step="read",
+    )
+
+
+def assert_authority_complete(backend: str | None = None, names: list[str] | None = None) -> None:
+    """Refuse mutation of uncheckpointed Bash targets, not unrelated completed work.
+
+    Called after migration by CLI admission. A missing Python record in a
+    pending import must not be mistaken for a sandbox with no mount requirement.
+    ``None`` selects all backends/targets for a global credential mutation.
     """
+    marker = _read_marker()
+    if marker.get("generation", 0) >= TARGET_GENERATION:
+        return
+    done = set(marker.get("bash_import_done", []))
+    if "sandboxes" in done:
+        return
+    for selected in ([backend] if backend else backends.BACKENDS):
+        if f"sandboxes:{selected}" in done:
+            continue
+        remaining = None if names is None else [name for name in names
+            if f"sandboxes:{selected}:{name}" not in done and not _native_record(selected, name)]
+        if remaining == []:
+            continue
+        try:
+            known = legacy_bash.sandbox_names(selected)
+        except OSError:
+            _pending_authority(selected, "sandbox directory")
+        for name in known:
+            if remaining is not None and name not in remaining:
+                continue
+            if f"sandboxes:{selected}:{name}" not in done and not _native_record(selected, name):
+                _pending_authority(selected, name)
+
+
+def _pending_authority(backend: str, name: str) -> NoReturn:
+    raise MigrationError(
+        errors.MIGRATION_FAILED,
+        f"Bash authority import is pending for {backend} {name!r}; the operation was not admitted",
+        "repair the inputs named by doctor, then retry; do not reset the migration checkpoint",
+    )
+
+
+def _import_backend(backend: str, names: list[str], done: set[str]) -> tuple[int, bool]:
+    created, complete = 0, True
+    for name in names:
+        mark = f"sandboxes:{backend}:{name}"
+        if mark in done:
+            continue
+        if _native_record(backend, name):
+            done.add(mark)
+            _checkpoint_import(done)
+            continue
+        try:
+            sandbox = legacy_bash.read_sandbox(backend, name, strict=True)
+        except legacy_bash.LegacyReadError as exc:
+            legacy_bash.warn(f"the Bash acq's {backend} sandbox {name!r} was not imported: {exc}")
+            complete = False
+            continue
+        # Write failures must escape: only successfully completed record AND
+        # provenance writes authorize a checkpoint. Interrupted writes retry.
+        created += _import_sandbox(sandbox)
+        done.add(mark)
+        _checkpoint_import(done)
+    if complete:
+        done.difference_update({mark for mark in done if mark.startswith(f"sandboxes:{backend}:")})
+        done.add(f"sandboxes:{backend}")
+        _checkpoint_import(done)
+    return created, complete
+
+
+def _import_sandboxes(done: set[str]) -> tuple[int, bool]:
+    """Import readable sandboxes, durably preserving each completed sandbox/backend."""
     created = 0
     complete = True
     for backend in backends.BACKENDS:
@@ -612,9 +738,9 @@ def _import_sandboxes(done: set[str]) -> tuple[int, bool]:
             )
             complete = False
             continue
-        for name in names:
-            created += _import_sandbox(legacy_bash.read_sandbox(backend, name))
-        done.add(mark)
+        count, backend_complete = _import_backend(backend, names, done)
+        created += count
+        complete = complete and backend_complete
     return created, complete
 
 

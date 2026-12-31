@@ -914,6 +914,9 @@ def test_a_start_with_an_agent_after_the_opt_out_reconnects(tmp_path, monkeypatc
 
 @needs_unix_sockets
 def test_run_re_attach_without_an_agent_disconnects_the_forward(tmp_path, monkeypatch, capsys, roomy):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(tmp_path, monkeypatch, capsys)
     monkeypatch.delenv("SSH_AUTH_SOCK")
     launched = _session_spy(monkeypatch)
@@ -993,6 +996,9 @@ def test_start_of_a_running_sandbox_does_not_restart_from_the_record(tmp_path, m
 
 @needs_unix_sockets
 def test_run_re_attach_to_a_running_sandbox_re_drives_the_forward(tmp_path, monkeypatch, capsys, roomy):
+    from synthetic_session import allow_interactive_admission
+
+    allow_interactive_admission(monkeypatch)
     _created(tmp_path, monkeypatch, capsys)
     kit_msb.hc_clear("box", "ssh-auth-sock")  # e.g. created before forwarding was configured
     launched = _session_spy(monkeypatch)

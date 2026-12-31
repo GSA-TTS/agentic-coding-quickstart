@@ -301,7 +301,10 @@ def test_a_kit_with_volumes_and_ports_is_created(monkeypatch, tmp_path, capsys):
 
 @PROVIDER
 def test_publish_on_a_reattach_says_it_is_ignored(monkeypatch, tmp_path, capsys):
+    from fresh_fixture import qualified_session_fixture
+
     ws = _msb_env(monkeypatch, tmp_path)
+    qualified_session_fixture(monkeypatch)
     assert _invoke(capsys, "--backend", "msb", "create", "shell", str(ws), "--name", "re", "--json")[0] == 0
     monkeypatch.setattr(lifecycle, "_launch_after_envelope", lambda *a, **k: 0)
     rc, _, err = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "re",
@@ -320,7 +323,7 @@ def test_publish_on_a_reattach_says_it_is_ignored(monkeypatch, tmp_path, capsys)
 
 
 def test_recreate_keeps_the_declared_create_time_mappings(monkeypatch):
-    monkeypatch.setattr(msb, "exists", lambda name: True)
+    monkeypatch.setattr(msb, "list_names", lambda: ["box"])
     monkeypatch.setattr(msb, "ports", lambda name: [
         {"host_port": 6868, "guest_port": 6767, "origin": "create"},
         {"host_port": 9000, "guest_port": 22, "origin": "post-hoc"},
@@ -404,7 +407,7 @@ def test_recreate_survives_a_kept_port_taken_after_the_old_guest_is_removed(
 
 
 def test_recreate_maps_afresh_when_the_old_ports_cannot_be_read(monkeypatch, capsys):
-    monkeypatch.setattr(msb, "exists", lambda name: True)
+    monkeypatch.setattr(msb, "list_names", lambda: ["box"])
 
     def broken(name):
         raise msb.MsbError(errors.FAILURE, "could not read declared ports")
@@ -412,7 +415,7 @@ def test_recreate_maps_afresh_when_the_old_ports_cannot_be_read(monkeypatch, cap
     monkeypatch.setattr(msb, "ports", broken)
     assert lifecycle._declared_create_ports("box") == ()
     assert "maps its ports afresh" in capsys.readouterr().err
-    monkeypatch.setattr(msb, "exists", lambda name: False)
+    monkeypatch.setattr(msb, "list_names", lambda: [])
     assert lifecycle._declared_create_ports("box") == ()
 
 

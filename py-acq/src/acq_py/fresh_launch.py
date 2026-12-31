@@ -231,13 +231,30 @@ class ForegroundTransportUnqualified(msb.MsbError):
     """No evidenced interactive control handle: refuse before any host spawn."""
 
 
+def interactive_refusal() -> ForegroundTransportUnqualified:
+    """One diagnostic for early admission and the final transport defense."""
+    return ForegroundTransportUnqualified(errors.UNSUPPORTED,
+        "foreground SDK transport is unqualified; MSB run/attach/shell are unsupported",
+        "use 'acq create' for detached provisioning or 'acq exec NAME -- CMD...' for bounded "
+        "noninteractive execution on MSB 0.8.4 with the authenticated SDK payload; "
+        "exec has no interactive stdin or TTY. See docs/howto/python-interactive-limits.md")
+
+
+def require_interactive_backend() -> None:
+    """Refuse before effects, preserving the separate session-version diagnostic.
+
+    Do not fold this into require_session_backend: bounded SDK exec shares that
+    prerequisite, not this unqualified interactive transport (ADR-0082).
+    """
+    require_session_backend()
+    raise interactive_refusal()
+
+
 def _acknowledge_foreground(name: str, workspace: str | None, env: list[str], recheck: Callable[[], None],
                               *, json_mode: bool, ownership: LaunchOwnership,
                               guest_command: list[str] | None = None, tty: bool | None = None,
                               shell_env: bool = True) -> None:
-    raise ForegroundTransportUnqualified(errors.UNSUPPORTED,
-        "foreground SDK transport is unqualified; no harness or shell/exec launched",
-        "qualify identity-bound interactive STARTED/control/stdio ownership; CLI job inventory is not execution evidence")
+    raise interactive_refusal()
 
 
 def _unqualified_cli_foreground(name: str, workspace: str | None, env: list[str], recheck: Callable[[], None],
