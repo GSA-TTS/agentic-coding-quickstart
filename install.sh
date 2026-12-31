@@ -1579,6 +1579,10 @@ It downloads the checksum-verified release archive for this host (the enumerated
 offline asset set: readable source + bundled managed CPython runtime + wheelhouse
 + launchers), installs it separately, and links only `acq-python`.
 Update by re-running this installer against a pinned release.
+Different versions use <preview-root>.versions/<version>; prior trees are retained.
+Rollback uses the recorded prior pin and verified assets, not an unverified receipt.
+Installation verifies bytes and command selection; it never runs the candidate
+and does not certify launchability. Runtime acceptance is a separate release gate.
 
 Options:
   --install-dir <dir>   Preview root (default: $XDG_DATA_HOME/acq-python-preview).
@@ -1588,7 +1592,7 @@ Options:
                         asset set) is read in place.
   --ref <ver>           Required explicit X.Y.Z-rc.N preview pin.
   --channel <name>      bash (default, stable methods) or python (explicit preview).
-  --remove-preview     Remove matching owned preview files; preserve modifications.
+  --remove-preview     Remove only the owned public command; preserve every tree.
   --sha256 <digest>    Expected SHA-256 of SHA256SUMS (64 hex characters).
   --no-prereq-check     Skip the post-install sandbox prerequisite report.
   --dry-run             Print what would happen; make no changes, no network.
@@ -1681,6 +1685,24 @@ preview_real_path "$BIN_DIR"
 [ "$INSTALL_DIR" != "$DATA_HOME/acq" ] || die "Python preview cannot use Bash's shared install root"
 PREVIEW_RECEIPT="$INSTALL_DIR/.acq-python-preview-receipt"
 PREVIEW_BACKUP="$INSTALL_DIR.acq-python-preview-previous"
+PREVIEW_ROOT="$INSTALL_DIR"
+PREVIEW_VERSIONS="$INSTALL_DIR.versions"
+PREVIEW_SWITCH=0
+
+# Ownership is the exact public link shape, never a receipt's arbitrary path.
+# Receipts may describe a retained tree, but cannot authorize overwriting it.
+preview_command_target() {
+  [ -L "$BIN_DIR/acq-python" ] || return 1
+  # A launcher is a file, never a directory (including through the public link).
+  [ ! -d "$BIN_DIR/acq-python" ] || return 1
+  pct_target="$(readlink "$BIN_DIR/acq-python")" || return 1
+  if [ "$pct_target" = "$PREVIEW_ROOT/acq-python" ]; then return 0; fi
+  case "$pct_target" in "$PREVIEW_VERSIONS/"*/acq-python) ;; *) return 1 ;; esac
+  pct_version="${pct_target#"$PREVIEW_VERSIONS/"}"
+  pct_version="${pct_version%/acq-python}"
+  printf '%s\n' "$pct_version" | LC_ALL=C grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$' || return 1
+  preview_real_path "$pct_target"
+}
 
 preview_runtime_link_ok() {
   prl_root="$1" prl_path="$2"
@@ -1740,7 +1762,7 @@ preview_remove() {
   # authority to remove a file: preserve every tree entry, including files that
   # once came from a preview archive, and remove only the separately proven
   # public command below. This is intentionally a limited backout, not M2 uninstall.
-  if [ -L "$BIN_DIR/acq-python" ] && [ "$(readlink "$BIN_DIR/acq-python")" = "$INSTALL_DIR/acq-python" ]; then
+  if preview_command_target; then
     if [ "$DRY_RUN" -eq 0 ]; then rm "$BIN_DIR/acq-python"; fi
   fi
   info "Preview backout complete; unknown files, receipts and shared PATH preserved."
@@ -1757,10 +1779,14 @@ if [ -e "$INSTALL_DIR" ] && [ "$PREVIEW_REMOVE" -eq 0 ]; then
   [ "$pv_real" != "$pv_mount" ] || die "preview cannot atomically replace a mount-point root"
 fi
 if [ "$PREVIEW_REMOVE" -eq 0 ] && { [ -e "$BIN_DIR/acq-python" ] || [ -L "$BIN_DIR/acq-python" ]; }; then
-  preview_receipt_valid && [ -L "$BIN_DIR/acq-python" ] \
-    && [ -e "$BIN_DIR/acq-python" ] \
-    && [ "$(readlink "$BIN_DIR/acq-python")" = "$INSTALL_DIR/acq-python" ] \
+  preview_command_target && [ -f "$BIN_DIR/acq-python" ] \
     || die "refusing foreign or dangling acq-python command"
+  pct_root="${pct_target%/acq-python}"
+  [ -f "$pct_root/.acq-python-preview-receipt" ] && [ ! -L "$pct_root/.acq-python-preview-receipt" ] \
+    && grep -Fxq 'channel=python' "$pct_root/.acq-python-preview-receipt" \
+    && grep -Fxq "root=$pct_root" "$pct_root/.acq-python-preview-receipt" \
+    && grep -Fxq "command=$BIN_DIR/acq-python" "$pct_root/.acq-python-preview-receipt" \
+    || die "refusing preview command without matching receipt"
 fi
 if [ "$PREVIEW_REMOVE" -eq 1 ]; then
   sha256_of() {
@@ -1770,6 +1796,26 @@ if [ "$PREVIEW_REMOVE" -eq 1 ]; then
   }
   preview_remove
 fi
+
+# Keep historical flat same-version reinstall semantics. A distinct pin starts
+# the versioned layout; subsequent explicit selections never replace the flat tree.
+preview_real_path "$PREVIEW_VERSIONS"
+prior_version=""
+if [ -f "$PREVIEW_RECEIPT" ]; then
+  prior_version="$(sed -n 's/^version=//p' "$PREVIEW_RECEIPT")"
+fi
+if [ -e "$PREVIEW_VERSIONS" ] || { [ -n "$prior_version" ] && [ "$prior_version" != "$VERSION" ]; }; then
+  PREVIEW_SWITCH=1
+  INSTALL_DIR="$PREVIEW_VERSIONS/$VERSION"
+  PREVIEW_RECEIPT="$INSTALL_DIR/.acq-python-preview-receipt"
+  preview_real_path "$INSTALL_DIR"
+  if [ -e "$INSTALL_DIR" ]; then
+    [ -d "$INSTALL_DIR" ] || die "version destination is not a directory"
+    preview_validate_tree "$INSTALL_DIR"
+  fi
+fi
+PREVIEW_OLD_COMMAND=""
+if [ -L "$BIN_DIR/acq-python" ]; then PREVIEW_OLD_COMMAND="$(readlink "$BIN_DIR/acq-python")"; fi
 
 # The home directory also names the shell rc file the PATH step may edit, so it
 # is required even when --install-dir and --bin-dir are given.
@@ -2192,6 +2238,9 @@ if [ "$DRY_RUN" -eq 1 ]; then
   printf '  [dry-run] extract %s into %s\n' "$ARCHIVE" "$INSTALL_DIR"
   printf '  [dry-run] verify the enumerated set (launchers, backend tree, runtime, source, wheelhouse) is present\n'
   printf '  [dry-run] link %s/acq-python -> %s/acq-python\n' "$BIN_DIR" "$INSTALL_DIR"
+  if [ "$PREVIEW_SWITCH" -eq 1 ]; then
+    info "  [dry-run] verify archive/provenance checksums and retained bytes, then activate only the owned command; runtime acceptance is separate"
+  fi
   if path_has_bindir; then
     ok "  $BIN_DIR is already on your PATH."
   else
@@ -2419,6 +2468,8 @@ while IFS= read -r link; do
   if [ -e "$installed_link" ] || [ -L "$installed_link" ]; then
     [ -L "$installed_link" ] && [ "$(readlink "$installed_link")" = "$(readlink "$link")" ] \
       && preview_runtime_link_ok "$INSTALL_DIR/py-acq/runtime" "$installed_link" || links_ok=0
+  elif [ "$PREVIEW_SWITCH" -eq 1 ] && [ -d "$INSTALL_DIR" ]; then
+    links_ok=0
   fi
 done < "$tmpdir/preview-links"
 [ "$links_ok" -eq 1 ] || die "preview archive contains unsupported links"
@@ -2446,6 +2497,8 @@ while IFS= read -r file; do
     [ -f "$INSTALL_DIR/$rel" ] && [ ! -L "$INSTALL_DIR/$rel" ] \
       && [ "$(sha256_of "$INSTALL_DIR/$rel")" = "$(sha256_of "$file")" ] \
       || die "non-identical existing preview file: $rel"
+  elif [ "$PREVIEW_SWITCH" -eq 1 ] && [ -d "$INSTALL_DIR" ]; then
+    die "retained version is missing verified file: $rel"
   fi
   if [ -d "$INSTALL_DIR/$rel" ]; then die "preview archive file collides with a directory: $rel"; fi
 done < "$tmpdir/preview-archive-files"
@@ -2475,6 +2528,87 @@ done < "$tmpdir/preview-links" >> "$tmpdir/preview-files"
   printf 'checksums_sha256=%s\nprovenance_sha256=%s\n' "$(sha256_of "$tmpdir/$SHA256SUMS_NAME")" "$prov_actual"
   printf 'root=%s\ncommand=%s/acq-python\n' "$INSTALL_DIR" "$BIN_DIR"
 } > "$tmpdir/preview-receipt"
+preview_check_executable_files() {
+  [ -f "$1/acq-python" ] && [ ! -L "$1/acq-python" ] && [ -x "$1/acq-python" ] \
+    || die "candidate launcher is not an executable file; previous command unchanged"
+  [ -f "$1/py-acq/runtime/bin/python3" ] && [ -x "$1/py-acq/runtime/bin/python3" ] \
+    || die "candidate managed runtime is not executable; previous command unchanged"
+  # File shape and permissions only: the installer never executes the candidate.
+}
+
+preview_activate_command() {
+  mkdir -p "$BIN_DIR"
+  pac_private="$(mktemp -d "$BIN_DIR/.acq-preview-command.XXXXXXXX")" \
+    || die "could not stage preview command"
+  ln -s "$INSTALL_DIR/acq-python" "$pac_private/acq-python" \
+    || die "could not stage preview command link"
+  if [ -n "$PREVIEW_OLD_COMMAND" ]; then
+    [ -L "$BIN_DIR/acq-python" ] && [ -f "$BIN_DIR/acq-python" ] \
+      && [ "$(readlink "$BIN_DIR/acq-python")" = "$PREVIEW_OLD_COMMAND" ] \
+      || die "preview command changed during installation; candidate retained"
+    # Never follow a destination symlink to a directory. GNU uses -T; macOS
+    # uses -h. Both perform a same-filesystem rename, not unlink-then-link.
+    case "$(uname -s)" in
+      Darwin) pac_flag=-h ;;
+      Linux) pac_flag=-T ;;
+      *) die "unsupported platform for atomic preview command replacement" ;;
+    esac
+    if ! mv -f "$pac_flag" "$pac_private/acq-python" "$BIN_DIR/acq-python"; then
+      rm "$pac_private/acq-python"; rmdir "$pac_private"
+      die "preview activation failed; previous command and candidate retained"
+    fi
+  else
+    # Pass the parent so a raced-in acq-python directory is not followed as
+    # ln's destination directory. The source basename is already acq-python.
+    ln -s "$INSTALL_DIR/acq-python" "$BIN_DIR/" \
+      || die "preview command appeared during installation; candidate retained"
+    rm "$pac_private/acq-python"
+  fi
+  rmdir "$pac_private"
+  [ -L "$BIN_DIR/acq-python" ] && [ -f "$BIN_DIR/acq-python" ] \
+    && [ "$(readlink "$BIN_DIR/acq-python")" = "$INSTALL_DIR/acq-python" ] \
+    || die "preview activation postcondition failed; trees retained"
+}
+
+preview_publish_version() {
+  [ -n "$stage_root" ] || die "version publication requires same-filesystem staging"
+  # The launcher uses this marker to suppress bytecode during later user runs.
+  cp "$tmpdir/preview-receipt" "$staging/.acq-python-preview-receipt"
+  preview_check_executable_files "$staging"
+  if [ -d "$INSTALL_DIR" ]; then
+    # Unknown user files remain, but executable search trees must match the asset.
+    find "$INSTALL_DIR/py-acq" "$INSTALL_DIR/wheelhouse" -type f -print > "$tmpdir/retained-files" \
+      || die "could not enumerate retained executable files"
+    while IFS= read -r retained; do
+      rel="${retained#"$INSTALL_DIR"/}"
+      [ -f "$staging/$rel" ] || die "unverified retained executable file: $rel"
+    done < "$tmpdir/retained-files"
+    find "$INSTALL_DIR/py-acq" "$INSTALL_DIR/wheelhouse" -type l -print > "$tmpdir/retained-links" \
+      || die "could not enumerate retained executable links"
+    while IFS= read -r retained; do
+      rel="${retained#"$INSTALL_DIR"/}"
+      [ -L "$staging/$rel" ] && [ "$(readlink "$retained")" = "$(readlink "$staging/$rel")" ] \
+        || die "unverified retained executable link: $rel"
+    done < "$tmpdir/retained-links"
+  else
+    ppv_name="${INSTALL_DIR##*/}"
+    mkdir "$stage_root/versions" || die "could not stage version publication"
+    ppv_publish="$stage_root/versions/$ppv_name"
+    mkdir "$ppv_publish" || die "could not stage version directory"
+    cp -R "$staging/." "$ppv_publish/" || die "could not stage verified version"
+    cp "$tmpdir/preview-files" "$ppv_publish/.acq-python-preview-files"
+    cp "$tmpdir/preview-receipt" "$ppv_publish/.acq-python-preview-receipt"
+    preview_move_directory "$ppv_publish" "$PREVIEW_VERSIONS" \
+      || die "version publication failed; occupied destination preserved"
+  fi
+  preview_check_executable_files "$INSTALL_DIR"
+  preview_activate_command
+  ok "  activated Python preview $VERSION; previous trees retained"
+  info "  Roll back by rerunning this installer with the recorded version and verified assets."
+  exit 0
+}
+if [ "$PREVIEW_SWITCH" -eq 1 ]; then preview_publish_version; fi
+
 preview_name="${INSTALL_DIR##*/}"
 preview_parent="${INSTALL_DIR%/*}"
 [ -n "$preview_parent" ] || preview_parent=/
