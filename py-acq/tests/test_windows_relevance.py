@@ -79,6 +79,7 @@ REQUIRED = {
 NOT_INPUTS = {
     "scripts/check-sdk-preparation-mutations",  # Developer-only POSIX mutation runner.
     "scripts/release_approve.py",  # Interactive maintainer tool; its stub tests are Linux-neutral.
+    "scripts/release_upgrade_acceptance.py",  # Standalone rehearsal; its fixture tests are Linux-neutral.
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",
