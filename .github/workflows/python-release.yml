@@ -1,5 +1,5 @@
 name: Python release
-run-name: Python ${{ inputs.version }} from ${{ inputs.source_sha }}
+run-name: Python ${{ inputs.version }} from ${{ inputs.source_sha || 'main tip' }}
 on:
   workflow_dispatch:
     inputs:
@@ -8,8 +8,8 @@ on:
         required: true
         type: string
       source_sha:
-        description: Full source SHA; branch runs automatically test without publishing
-        required: true
+        description: Full source SHA; leave empty to release the current tip of main (resolved once when the run starts); any accepted ancestor of main may be given explicitly; branch runs automatically test without publishing
+        required: false
         type: string
 permissions: {}
 concurrency:
@@ -19,6 +19,7 @@ jobs:
   validate:
     outputs:
       mode: ${{ steps.mode.outputs.mode }}
+      source: ${{ steps.source.outputs.source }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -29,10 +30,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Resolve source identity and automatic release/test mode
+      - name: Resolve source once
+        id: source
+        env:
+          REQUESTED_SOURCE: ${{ inputs.source_sha }}
+        run: python3 -m scripts.release_candidate resolve-source --source "$REQUESTED_SOURCE"
+      - name: Validate source identity and automatic release/test mode
         id: mode
         env:
-          SOURCE: ${{ inputs.source_sha }}
+          SOURCE: ${{ steps.source.outputs.source }}
           VERSION: ${{ inputs.version }}
         run: python3 -m scripts.release_candidate guard --source "$SOURCE" --version "$VERSION"
       - name: Require administrator activation and disable competing publisher
@@ -50,11 +56,11 @@ jobs:
       contents: read
     uses: ./.github/workflows/build-assets.yml
     with:
-      ref: ${{ inputs.source_sha }}
+      ref: ${{ needs.validate.outputs.source }}
       version: ${{ inputs.version }}
       sign: false
   candidate:
-    needs: build
+    needs: [validate, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -72,7 +78,7 @@ jobs:
       - name: Bind installers and seal candidate
         id: identity
         env:
-          SOURCE: ${{ inputs.source_sha }}
+          SOURCE: ${{ needs.validate.outputs.source }}
           VERSION: ${{ inputs.version }}
         run: |
           python3 -m scripts.release_installers dist --source "$SOURCE" --version "$VERSION"
@@ -144,7 +150,7 @@ jobs:
           Candidate: $GITHUB_RUN_ID / attempt $GITHUB_RUN_ATTEMPT; manifest $MANIFEST.
           On each relevant VMM-enabled native host, from the reviewed main tooling:
 
-          \`python -m scripts.release_host --run $GITHUB_RUN_ID --output host-acceptance.json --inference\`
+          \`python3 -m scripts.release_host --run $GITHUB_RUN_ID --output host-acceptance.json --inference\`
 
           The inference check requires interactive consent before it spends one real request.
           Optional: append \`--issue 742\` to submit the safe report to the existing tracking issue.

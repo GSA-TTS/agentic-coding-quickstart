@@ -37,6 +37,18 @@ def classify(source: str, workflow_ref: str, ancestor: bool) -> str:
     return 'release' if workflow_ref == 'refs/heads/main' and ancestor else 'test'
 
 
+def resolve_source(requested: str) -> str:
+    """Resolve an omitted source once; never normalize an explicit identity."""
+    source = requested
+    if not source:
+        source = subprocess.check_output(
+            [executable('git'), '--no-replace-objects', 'rev-parse', 'origin/main'],
+            text=True, timeout=60).rstrip('\n')
+    if not re.fullmatch(r'[0-9a-f]{40}', source):
+        raise ValueError('full lowercase source SHA required')
+    return source
+
+
 def guard(source: str, version: str) -> str:
     identity(version, source)
     if os.environ.get('GITHUB_REPOSITORY') != REPOSITORY:
@@ -48,6 +60,9 @@ def guard(source: str, version: str) -> str:
     if result.returncode not in (0, 1):
         raise ValueError('cannot determine source ancestry')
     mode = classify(source, os.environ.get('GITHUB_REF', ''), result.returncode == 0)
+    if os.environ.get('GITHUB_STEP_SUMMARY'):
+        with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as stream:
+            stream.write(f'Source: {source}\nVersion: {version}\nMode: {mode}\n')
     print(f'Mode: {mode}; branch workflows never publish.', flush=True)
     if os.environ.get('GITHUB_OUTPUT'):
         with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
@@ -112,14 +127,18 @@ def verify(dist: Path, expected: str = '') -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['guard', 'seal', 'verify'])
+    parser.add_argument('command', choices=['resolve-source', 'guard', 'seal', 'verify'])
     parser.add_argument('--dist', type=Path, default=Path('dist'))
     parser.add_argument('--version', default='')
     parser.add_argument('--source', default='')
     parser.add_argument('--manifest-sha256', default='')
     args = parser.parse_args()
     try:
-        if args.command == 'guard':
+        if args.command == 'resolve-source':
+            source = resolve_source(args.source)
+            with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+                stream.write(f'source={source}\n')
+        elif args.command == 'guard':
             guard(args.source, args.version)
         elif args.command == 'seal':
             seal(args.dist, args.version, args.source,

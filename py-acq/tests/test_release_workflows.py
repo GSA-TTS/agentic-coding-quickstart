@@ -20,6 +20,33 @@ def _steps(text):
     return re.split(r'^      - ', text, flags=re.M)[1:]
 
 
+def test_python_release_workflow_resolves_optional_source_once():
+    text = (ROOT / '.github/workflows/python-release.yml').read_text()
+    workflow = yaml.safe_load(text)
+    # PyYAML's YAML 1.1 loader treats the unquoted Actions `on` key as True.
+    inputs = workflow[True]['workflow_dispatch']['inputs']
+    assert inputs['source_sha']['required'] is False
+    assert workflow['run-name'] == "Python ${{ inputs.version }} from ${{ inputs.source_sha || 'main tip' }}"
+    jobs = workflow['jobs']
+    for name, job in jobs.items():
+        if name != 'validate':
+            assert 'inputs.source_sha' not in json.dumps(job), name
+    validate = jobs['validate']
+    assert validate['outputs']['source'] == '${{ steps.source.outputs.source }}'
+    checkout, resolve, guard = validate['steps'][:3]
+    assert checkout['with']['fetch-depth'] == 0
+    assert resolve['id'] == 'source'
+    assert resolve['env'] == {'REQUESTED_SOURCE': '${{ inputs.source_sha }}'}
+    assert resolve['run'] == 'python3 -m scripts.release_candidate resolve-source --source "$REQUESTED_SOURCE"'
+    assert guard['env']['SOURCE'] == '${{ steps.source.outputs.source }}'
+    assert 'guard --source "$SOURCE"' in guard['run']
+    assert jobs['build']['with']['ref'] == '${{ needs.validate.outputs.source }}'
+    assert set(jobs['candidate']['needs']) == {'validate', 'build'}
+    seal = next(s for s in jobs['candidate']['steps'] if s.get('id') == 'identity')
+    assert seal['env']['SOURCE'] == '${{ needs.validate.outputs.source }}'
+    assert 'seal --source "$SOURCE"' in seal['run']
+
+
 def test_signing_is_opt_in_and_never_runs_on_pull_requests():
     for step in _steps(BUILD):
         if 'secrets.' not in step:
