@@ -54,6 +54,7 @@ REQUIRED = {
     "scripts/pytest_shard.py",
     "scripts/pytest_platform_selection.py",
     "scripts/release_acceptance.py", "scripts/release_candidate.py", "scripts/release_host.py",
+    "scripts/release_upgrade_acceptance.py",  # Imported during collection before marker deselection.
     "scripts/release_installers.py", "scripts/release_oracle.py", "scripts/release_progress.py",
     "scripts/release_msb_cleanup.py",
     "scripts/release_publish.py", "scripts/release_tools.py",
@@ -79,7 +80,6 @@ REQUIRED = {
 NOT_INPUTS = {
     "scripts/check-sdk-preparation-mutations",  # Developer-only POSIX mutation runner.
     "scripts/release_approve.py",  # Interactive maintainer tool; its stub tests are Linux-neutral.
-    "scripts/release_upgrade_acceptance.py",  # Standalone rehearsal; its fixture tests are Linux-neutral.
     "scripts/coverage_shards.py",  # Linux-neutral quality runner only.
     "scripts/release_sbx_probe.py",  # Manually invoked synthetic host diagnostic.
     "scripts/stage-posix-runtime",
