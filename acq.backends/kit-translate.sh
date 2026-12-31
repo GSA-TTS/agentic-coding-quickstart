@@ -161,6 +161,92 @@ _kit_fetch_bare_layout() {
     { [ -e "$1/refs" ] || [ -L "$1/refs" ]; }
 }
 
+# _kit_fetch_show VALUE — VALUE quoted for a diagnostic when acq's quoting helper
+# is loaded (userdirs.sh), so a path with control characters cannot reshape the
+# terminal; the raw value otherwise (this file is also sourced on its own).
+_kit_fetch_show() {
+  if declare -F acq_quote_value >/dev/null 2>&1; then
+    acq_quote_value "$1"
+  else
+    printf '%s' "$1"
+  fi
+}
+
+# _kit_fetch_refuse_repo HEADLINE BLOCKER KIND [above] — the one refusal for Git
+# metadata. The destination alone misled a user into clearing a cache that was
+# never the problem: what matters is WHICH entry triggered the guard, and that
+# it counts even when git does not recognise it as a repository. "above" says
+# the entry sits over the destination, so emptying the destination cannot help.
+_kit_fetch_refuse_repo() {
+  local headline="$1" blocker="$2" kind="$3" where="${4:-}"
+  echo "$headline" >&2
+  echo "kit-translate:   blocked by: $(_kit_fetch_show "$blocker") ($kind)" >&2
+  echo "kit-translate:   acq refuses Git metadata at or above a kit directory, including an" >&2
+  echo "kit-translate:   entry that git itself would not accept as a repository." >&2
+  if [ "$where" = above ]; then
+    echo "kit-translate:   It is above the destination, so emptying or recreating the destination will not remove it." >&2
+  fi
+  echo "kit-translate:   Inspect that entry first. If it is a leftover, move it aside (do not" >&2
+  echo "kit-translate:   delete it), then retry." >&2
+}
+
+# _kit_fetch_git_entry_kind PATH — describe a .git entry without following it.
+_kit_fetch_git_entry_kind() {
+  if [ -L "$1" ]; then
+    printf '%s\n' 'a .git symlink'
+  elif [ -d "$1" ]; then
+    printf '%s\n' 'a .git directory'
+  else
+    printf '%s\n' 'a .git file'
+  fi
+}
+
+# _kit_fetch_ancestor_blocker DIR — if DIR holds or is Git metadata, set
+# _KIT_FETCH_BLOCKER_PATH and _KIT_FETCH_BLOCKER_KIND for the entry and return 0;
+# return 1 when DIR is clear. The checks are the guard's own, in its order, so the
+# report names what tripped it. Globals, not captured output: a path may hold any
+# byte but NUL, so no delimiter is safe, and a subshell would lose the values.
+_KIT_FETCH_BLOCKER_PATH=""
+_KIT_FETCH_BLOCKER_KIND=""
+_kit_fetch_ancestor_blocker() {
+  local dir="$1" found
+  if [ -e "$dir/.git" ] || [ -L "$dir/.git" ]; then
+    _KIT_FETCH_BLOCKER_PATH="$dir/.git"
+    _KIT_FETCH_BLOCKER_KIND=$(_kit_fetch_git_entry_kind "$dir/.git")
+    return 0
+  fi
+  if [ "${dir##*/}" = .git ]; then
+    _KIT_FETCH_BLOCKER_PATH="$dir"
+    _KIT_FETCH_BLOCKER_KIND='inside a .git directory'
+    return 0
+  fi
+  if _kit_fetch_bare_layout "$dir"; then
+    _KIT_FETCH_BLOCKER_PATH="$dir"
+    _KIT_FETCH_BLOCKER_KIND='a bare repository layout: HEAD, objects and refs'
+    return 0
+  fi
+  found=$(git -C "$dir" rev-parse --absolute-git-dir 2>/dev/null)
+  if [ -n "$found" ]; then
+    _KIT_FETCH_BLOCKER_PATH="$found"
+    _KIT_FETCH_BLOCKER_KIND='the repository git finds from here'
+    return 0
+  fi
+  return 1
+}
+
+# _kit_fetch_refuse_ancestor DEST RESOLVED — report the blocker the last
+# _kit_fetch_ancestor_blocker call found. It is "above" DEST unless it is
+# DEST's own metadata: a .git directly inside the existing destination, or the
+# destination itself (a bare layout).
+_kit_fetch_refuse_ancestor() {
+  local dest="$1" resolved="$2" where=above
+  if [ -d "$dest" ]; then
+    { [ "$_KIT_FETCH_BLOCKER_PATH" = "$resolved" ] || [ "$_KIT_FETCH_BLOCKER_PATH" = "$resolved/.git" ]; } && where=
+  fi
+  _kit_fetch_refuse_repo "kit-translate: refusing to fetch into a git repository: $(_kit_fetch_show "$dest")" \
+    "$_KIT_FETCH_BLOCKER_PATH" "$_KIT_FETCH_BLOCKER_KIND" "$where"
+}
+
 # Replacement discards the whole destination, not just its root. Enumerate
 # without following payload symlinks, using NUL records for arbitrary names.
 # Capture find's status separately: a partial traversal is never permission to
@@ -174,8 +260,14 @@ _kit_fetch_tree_safe() (
     return 1
   fi
   while IFS= read -r -d '' entry; do
-    if [ "${entry##*/}" = .git ] || _kit_fetch_bare_layout "$entry"; then
-      echo 'kit-translate: refusing to fetch into a git repository subtree' >&2
+    if [ "${entry##*/}" = .git ]; then
+      _kit_fetch_refuse_repo 'kit-translate: refusing to fetch into a git repository subtree' \
+        "$entry" "$(_kit_fetch_git_entry_kind "$entry")"
+      return 1
+    fi
+    if _kit_fetch_bare_layout "$entry"; then
+      _kit_fetch_refuse_repo 'kit-translate: refusing to fetch into a git repository subtree' \
+        "$entry" 'a bare repository layout: HEAD, objects and refs'
       return 1
     fi
     if [ ! -r "$entry" ] || [ ! -x "$entry" ]; then
@@ -201,7 +293,9 @@ _kit_fetch_destination() {
     return 1 ;;
   esac
   case "$dest/" in */.git/*)
-    echo "kit-translate: refusing to fetch into a git repository: $dest" >&2
+    probe="$dest/"
+    _kit_fetch_refuse_repo "kit-translate: refusing to fetch into a git repository: $(_kit_fetch_show "$dest")" \
+      "${probe%%/.git/*}/.git" 'a .git directory the destination is inside' above
     return 1 ;;
   esac
   while [ "${dest%/}" != "$dest" ] && [ "$dest" != / ]; do dest="${dest%/}"; done
@@ -227,11 +321,8 @@ _kit_fetch_destination() {
   fi
   probe="$resolved"
   while :; do
-    if [ -e "$probe/.git" ] || [ -L "$probe/.git" ] ||
-        [ "${probe##*/}" = .git ] ||
-        _kit_fetch_bare_layout "$probe" ||
-        [ -n "$(git -C "$probe" rev-parse --absolute-git-dir 2>/dev/null)" ]; then
-      echo "kit-translate: refusing to fetch into a git repository: $dest" >&2
+    if _kit_fetch_ancestor_blocker "$probe"; then
+      _kit_fetch_refuse_ancestor "$dest" "$resolved"
       return 1
     fi
     if [ ! -r "$probe" ] || [ ! -x "$probe" ]; then

@@ -4864,13 +4864,13 @@ EOF
   if [ "$_create_rc" -ne 0 ]; then
     _acq_msb_ssh_agent_link_remove "$name"
     echo "acq(msb): error: 'msb create' failed for '$name'." >&2
-    echo "acq(msb):   flags: ${create_flags[*]}" >&2
-    echo "acq(msb):   image: $_msb_image" >&2
-    # Targeted registry-auth / local-import hint for the SPECIFIC image host
-    # (registry-agnostic — not limited to a few hardcoded hosts). The raw msb
-    # stderr above is printed by msb itself; this adds the acq remediation.
+    echo "acq(msb):   image: $(_acq_image_display "$_msb_image")" >&2
+    # The create flags (net rules, mounts, binding names) are not repeated here:
+    # they buried msb's own error. ACQ_DEBUG=1 prints the whole command. The hint
+    # reads msb's output (printed above) so it advises only what that output
+    # supports, for the SPECIFIC image host (registry-agnostic).
     if command -v acq_registry_auth_hint >/dev/null 2>&1; then
-      acq_registry_auth_hint msb "$_msb_image"
+      acq_registry_auth_hint msb "$_msb_image" "$_create_output"
     fi
     echo "acq(msb):   (re-run with ACQ_DEBUG=1 for the full command trace)" >&2
     if _acq_msb_confirm_absent "$name"; then

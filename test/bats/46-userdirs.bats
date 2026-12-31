@@ -310,7 +310,9 @@ set ACQ_STATE_DIR to an absolute path, or unset it to use \$XDG_STATE_HOME/acq (
   ' _ "$REPO_ROOT"
   assert_success
   refute_output --partial 'fetch base='
-  assert_output 'done'
+  # Refusing silently left the caller saying "the reason is above" with nothing above.
+  assert_line --index 0 'acq: cannot resolve the acq state directory to validate the agent kit in.'
+  assert_line --index 1 'done'
   _assert_work_empty
 }
 

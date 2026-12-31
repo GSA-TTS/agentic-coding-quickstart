@@ -1239,6 +1239,28 @@ def test_selection_unknown_configured_extra_is_latched():
     assert kitspec.select_kits(None, env={"ACQ_EXTRA_KITS": "/e"}, configured_extras=True).extras_error is None
 
 
+def test_agent_kit_problem_tells_a_missing_kit_from_an_invalid_one(tmp_path, monkeypatch):
+    assert kitspec.agent_kit_problem("opencode") is None
+    assert kitspec.agent_kit_problem("claude") == "unknown"
+    copy = tmp_path / "bundle"
+    shutil.copytree(kitspec.BUNDLE_DIR, copy)
+    monkeypatch.setattr(kitspec, "BUNDLE_DIR", copy)
+    spec = copy / "opencode" / "spec.yaml"
+    spec.write_text(spec.read_text(encoding="utf-8").replace("entrypoint: opencode", "entrypoint: other"),
+                    encoding="utf-8")
+    assert kitspec.agent_kit_problem("opencode") == "invalid"
+    with pytest.raises(kitspec.KitSelectionError) as invalid:
+        kitspec.select_kits("opencode", env={}, required_agent_kit="opencode")
+    assert "agent metadata is missing or invalid" in str(invalid.value)
+    assert "missing from this acq installation" not in str(invalid.value)
+    spec.unlink()
+    assert kitspec.agent_kit_problem("opencode") == "missing"
+    with pytest.raises(kitspec.KitSelectionError) as missing:
+        kitspec.select_kits("opencode", env={}, required_agent_kit="opencode")
+    assert "missing from this acq installation" in str(missing.value)
+    assert "metadata is missing or invalid" not in str(missing.value)
+
+
 def test_selection_required_agent_kit():
     with pytest.raises(kitspec.KitSelectionError, match="required built-in opencode kit"):
         kitspec.select_kits("opencode", env={}, required_agent_kit="opencode", ready=lambda agent: False)

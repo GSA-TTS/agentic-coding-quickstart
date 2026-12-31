@@ -98,6 +98,31 @@ def test_a_failed_create_leaves_no_record_to_inherit(monkeypatch, tmp_path, caps
     assert rc == 1 and not msb.held_path("box").exists()
 
 
+def test_a_failed_create_names_the_image_and_never_the_raw_backend_text(monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "create")
+    image = "ghcr.io/example/img:v1"
+    rc, doc, out, err = _acq(capsys, "create", "shell", str(tmp_path / "ws"), "--name", "box", "--image", image,
+                             "--json")
+    assert rc == 1
+    assert f"(image {image})" in doc["error"]["message"]
+    assert "--net-rule" not in out + err
+
+
+@pytest.mark.parametrize("image,shown", [
+    ("https://user:hunter2-token@registry.example/img:v1", "https://***@registry.example/img:v1"),
+    ("user:hunter2-token@registry.example/img:v1", "***@registry.example/img:v1"),
+    ("registry.example/o/img@sha256:" + "a" * 64, "registry.example/o/img@sha256:" + "a" * 64),
+])
+def test_a_failed_create_redacts_credentials_in_the_image_reference(image, shown, monkeypatch, tmp_path, capsys):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("ACQ_MSB_STUB_FAIL", "create")
+    rc, doc, out, err = _acq(capsys, "create", "shell", str(tmp_path / "ws"), "--name", "box", "--image", image, "--json")
+    assert rc == 1
+    assert f"(image {shown})" in doc["error"]["message"]
+    assert "hunter2-token" not in out + err + json.dumps(doc)
+
+
 def test_recreating_a_name_starts_from_a_new_instance(monkeypatch, tmp_path, capsys):
     _env(monkeypatch, tmp_path)
     _create(capsys, tmp_path)
