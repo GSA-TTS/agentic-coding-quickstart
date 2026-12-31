@@ -530,13 +530,17 @@ def _import_kit_sources() -> tuple[int, bool]:
     whose ref is not a full commit SHA, including an unpinned one, is skipped
     with a warning: this acq only trusts immutable refs, and a registered source
     without a ref would trust the whole repository. A list that cannot be parsed
-    is not complete: it is retried, with a warning, until it is fixed.
+    is not complete: it is retried, with a warning, until it is fixed. Discovery
+    opt-out is imported separately from immutable built-in trust (ADR-0074),
+    without deleting registrations or re-enabling an existing Python opt-out.
     """
     try:
-        entries = legacy_bash.kit_sources(strict=True)
+        entries, opt_out = legacy_bash.kit_source_selection()
     except legacy_bash.LegacyParseError as exc:
         legacy_bash.warn(f"config.yaml kit_sources was not imported: {exc}; fix it to import it")
         return 0, False
+    if opt_out:
+        kits.import_default_discovery_optout()
     created = 0
     for repo, ref, directory in entries:
         if kits.is_control_plane(repo):

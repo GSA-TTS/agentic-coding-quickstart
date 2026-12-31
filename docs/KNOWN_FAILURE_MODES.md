@@ -12,18 +12,44 @@ keywords: ["debugging", "troubleshooting", "sbx", "usai", "failures"]
 
 This document captures real-world failure patterns when using Docker SBX + USAi + agent frameworks. If you're hitting something weird, it's probably in here.
 
-## Tracked compatibility follow-up: discovery opt-out during forward migration
+## Discovery opt-out during forward migration
 
-The Bash-to-Python forward importer skips the control-plane source and interprets
-`kit_sources: none` as an empty registry. It does not currently carry the Bash
-default-discovery opt-out into Python's `kit-sources/default-discovery-disabled`
-marker. Therefore Python can list default discovery again after migration.
-Immutable built-in trust and pinning are unaffected. Until the importer preserves
-that discovery intent, run `acq kit-source rm
-github.com/GSA-TTS/agentic-coding-patterns` after migration to opt out again.
-The concrete follow-up is to preserve explicit omission/`none` during forward
-import without re-enabling an existing Python opt-out. Pickup trigger: the next
-forward-migration compatibility increment. See [ADR-0074](adr/0074-separate-source-registration-from-builtin-trust.md).
+Earlier Bash-to-Python importers treated `kit_sources: none` as an empty registry
+without preserving its discovery opt-out, so Python could list the default again.
+The forward importer in `py-acq/src/acq_py/legacy_bash.py` and `migration.py` now
+distinguishes absent, blank and comment-only values (keep the default) from
+`none`, `None`, `NONE`, or a valid nonempty list omitting the control plane
+(opt out). A list containing the control plane in any letter case keeps default
+discovery unless Python already has an opt-out. Only full-SHA team sources are
+imported; malformed or unreadable source input leaves that import pending and
+does not create a partial opt-out.
+
+`kits.import_default_discovery_optout()` atomically creates the existing
+`kit-sources/default-discovery-disabled` marker without deleting registered
+source records. A pre-existing regular marker is preserved; symlinks and other
+objects, including directories, are preserved but refused until repaired.
+Built-in pins, provider selection and required owner grants remain unchanged.
+Regressions are in `py-acq/tests/test_discovery_migration.py`.
+
+Completed source imports are never replayed, including trees already at
+generation 2. If an earlier importer already lost the opt-out, use the explicit
+Python preview command to opt out again, not the ordinary Bash-default `acq`:
+
+```sh
+acq-python kit-source rm github.com/GSA-TTS/agentic-coding-patterns
+```
+
+On Windows, invoke the preview command directly (adjust the path for a custom
+installation; the preview installer does not edit `PATH`):
+
+```powershell
+$preview = Join-Path $env:LOCALAPPDATA 'Programs\acq-python-preview\bin\acq-python.cmd'
+& $preview kit-source rm github.com/GSA-TTS/agentic-coding-patterns
+```
+
+Do not reset or delete migration history. See
+[ADR-0059](adr/0059-configuration-and-state-migration-behavior.md) and
+[ADR-0074](adr/0074-separate-source-registration-from-builtin-trust.md).
 
 ---
 
