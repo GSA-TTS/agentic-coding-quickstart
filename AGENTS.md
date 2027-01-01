@@ -24,6 +24,34 @@ review_cycle: "quarterly"
 
 ---
 
+## Quick Reference
+
+Working **on this repository**? These are the commands you need most. Every rule
+below still applies.
+
+| To | Run from the repository root |
+|----|------------------------------|
+| Find what else to read | [`CONTEXT-GUIDE.md`](CONTEXT-GUIDE.md) maps each task to the documents it needs |
+| Get the offline test runner, once | `git submodule update --init test/vendor/bats-core test/vendor/bats-support test/vendor/bats-assert` |
+| Test one topic | `scripts/test-acq-bats test/bats/<NN-topic>.bats` |
+| Test everything offline | `scripts/test-acq-bats` |
+| Get the markdown linter, once | `npm ci --prefix .github/linters` |
+| Check markdown | `npm run lint:md` |
+| Run every pre-commit check | `npm run check` (needs `pre-commit`; it fixes some files, so review the result) |
+
+The offline tests stub `msb` and `sbx`. They need no sandbox, key or network, and
+passing them says nothing about a live sandbox, so say which one you ran.
+
+| To change | Look in |
+|-----------|---------|
+| What `acq` does | `acq`, `acq.backends/`, and `py-acq/` for the Python preview |
+| Which agents `acq` accepts | `acq.backends/agents.sh` |
+| The USAi, playbook, signing and certificate kits | [agentic-coding-patterns](https://github.com/GSA-TTS/agentic-coding-patterns), not here |
+| Setup and how-to docs | `README.md`, `docs/howto/` |
+| A fix for a known error | `docs/KNOWN_FAILURE_MODES.md` (never for security findings) |
+
+---
+
 ## Workspace Structure
 
 This repository is a thin **wrapper** (`acq`) that stands up a working,
@@ -678,7 +706,7 @@ to it without a new ADR. Diagnosis: `docs/KNOWN_FAILURE_MODES.md` section 52.
 
 ### Execution
 
-- `acq run opencode .` is the sanctioned bootstrap — it auto-creates a sandbox (mounting this clone as global config) and is pre-approved
+- `acq run opencode .` is the sanctioned bootstrap — it auto-creates a sandbox, applies the pinned kits, and is pre-approved
 - Prefer `acq` for running agents and managing sandboxes; it auto-creates the sandbox on the selected backend (SBX or MSB)
 - Backend CLIs (`sbx run`, `sbx create`/`sbx exec`; `msb run`, `msb exec`) are available for manual management, but `acq` is preferred
 - Avoid long-lived sandboxes unless required for testing
@@ -748,7 +776,7 @@ A task is complete when:
 
 ## Agent Setup
 
-This file follows the [AGENTS.md standard](https://agents.md) and is read natively by 25+ tools including Codex, Copilot, Cursor, Windsurf, Amp, and Devin.
+This file follows the [AGENTS.md standard](https://agents.md) and is read natively by 25+ tools including Claude Code, Codex, Copilot, Cursor, Windsurf, Amp, and Devin.
 
 **Most tools need no additional configuration.** If your tool doesn't auto-detect AGENTS.md, add one of these:
 
