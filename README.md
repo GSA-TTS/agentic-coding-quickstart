@@ -238,6 +238,26 @@ both PowerShell and the macOS/Linux terminal.)
 That's it — you're now running an AI coding agent with USAi access and
 restricted filesystem and network access. Repeat Step 3 for each project.
 
+#### Recommended if you have Claude access: Claude Code
+
+If your team has an Anthropic API key approved for your work, we suggest
+[Claude Code](https://code.claude.com/docs/en/overview). Store the key once, then
+run `claude` instead of `opencode`:
+
+```bash
+acq secret set -g anthropic --host api.anthropic.com --env ANTHROPIC_API_KEY
+acq run claude .
+```
+
+The first command asks for the key (or uses `ANTHROPIC_API_KEY` if you've already
+set it), so you never type it into a command.
+
+**Using USAi? Stay with OpenCode.** `acq` sets it up for USAi, and nothing about it
+changes. Claude Code can't use USAi today, because it needs an Anthropic-format
+API and USAi offers an OpenAI-format one. With Claude Code, your prompts and code
+go to Anthropic, not to USAi, so check that your data is allowed there. `acq` still
+asks for a USAi key at first run, whichever agent you pick.
+
 > [!NOTE]
 > **The first run takes a minute or two.** `acq` boots a microVM, installs the
 > coding agent, and fetches its configuration kits, showing progress as it goes.
