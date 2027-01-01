@@ -145,12 +145,12 @@ kits, validates your USAi key, and attaches the agent.
 |---------|-------------|
 | `./acq run opencode /proj` | Create+attach (or re-attach) a sandbox |
 | `./acq create opencode /proj` | Create detached (no attach) |
-| `./acq ls` | List your sandboxes |
+| `./acq list` (or `ls`) | List your sandboxes |
 | `./acq stop NAME` | Stop a sandbox |
-| `./acq rm NAME` | Remove a sandbox |
+| `./acq remove NAME` (or `rm`) | Remove a sandbox |
 | `./acq shell NAME` | Open an interactive shell in a sandbox |
 | `./acq exec NAME -- CMD` | Run a command inside a sandbox |
-| `./acq cp SRC DST` | Copy files in/out (NAME:path syntax) |
+| `./acq copy SRC DST` (or `cp`) | Copy files in/out (NAME:path syntax) |
 | `./acq ports NAME` | Show the sandbox's published port mappings |
 | `./acq ports NAME --publish HOST:GUEST` | Reach the running sandbox's GUEST port on host port HOST |
 | `./acq run opencode /proj --publish HOST:GUEST` | Pin a kit's published port to a host port at create (msb only) |

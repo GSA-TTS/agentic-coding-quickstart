@@ -155,6 +155,10 @@
       "vectors": ["cli/historical-attach-missing-sandbox"]
     },
     {
+      "contract": "the plain names list, remove and copy run acq's own ls, rm and cp, including record cleanup, and are never forwarded to the backend",
+      "vectors": ["cli/plain-list", "cli/plain-remove-clears-kit-record", "cli/plain-copy"]
+    },
+    {
       "contract": "ADR-0056 §4 cp host/guest path types are distinct (direction in/out, never implicit)",
       "vectors": ["cli/cp-in", "cli/cp-out"]
     },
