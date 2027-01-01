@@ -3,15 +3,21 @@
 > **Audience:** Federal teams using AI coding agents \
 > **Purpose:** Get AI coding agents running safely inside isolated sandboxes, connected to USAi (the GSA-hosted LLM gateway at `api.gsa.usai.gov`)
 
-**In one sentence:** this quickstart gets you running an AI coding agent connected to USAi in under 5 minutes, using `acq`, a CLI tool provided here.
+**In one sentence:** this quickstart gets you running an AI coding agent connected to USAi in under 5 minutes, using **USAi Code**, a command-line tool you run as `usai`.
 
-**`acq`** is the entry point. It runs your agent inside an isolated sandbox and
+**USAi Code** (`usai`) is the entry point. It runs your agent inside an isolated sandbox and
 configures the environment for federal usage. To provide that isolation, it uses **`msb`**
 (microsandbox), a lightweight, open-source microVM runtime.
 
-> acq is designed to support multiple isolation backends. A Docker Sandboxes (**`sbx`**) backend
+> USAi Code is designed to support multiple isolation backends. A Docker Sandboxes (**`sbx`**) backend
 > is also supported. See [docs/howto/sbx.md](docs/howto/sbx.md) for sbx setup and
 > [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md) for how the two backends compare.
+
+> [!NOTE]
+> **USAi Code used to be called `acq`.** `usai` and `acq` are the same command, and
+> `acq` keeps working, so nothing you have set up needs to change. Settings, files
+> and `ACQ_*` variables keep their names. If `usai` isn't found, your install is
+> from before the new name, or came from Homebrew: type `acq` instead.
 
 ## Agentic Coding Ecosystem
 
@@ -42,7 +48,7 @@ For the full comparison of the two backends and their tradeoffs, see [docs/BACKE
 
 ## 5-Minute Quickstart
 
-You'll do three things: **open a terminal**, **install `acq`**, and **run it**.
+You'll do three things: **open a terminal**, **install USAi Code**, and **run it**.
 You do **not** need to be a developer. Windows support is currently a preview
 path for Windows 11 machines with virtualization enabled (see Step 1).
 
@@ -78,7 +84,7 @@ The acq v1 installer reports missing WHP with repair guidance after installing a
 
 </details>
 
-### Step 2: Install acq
+### Step 2: Install USAi Code
 
 Run the one-line installer for your shell.
 
@@ -139,17 +145,17 @@ That's it — you don't have to choose *how* to install. The installer:
   macOS/Linux, or the GitHub release zip on Windows — so you get automatic
   upgrades/uninstall if you already use a package manager, and a working setup
   either way,
-- puts the `acq` command on your computer so you can run it from **any folder**,
-- installs anything `acq` needs to run — the sandbox runtime, and on Windows a
+- puts the `usai` command on your computer so you can run it from **any folder**,
+- installs anything `usai` needs to run — the sandbox runtime, and on Windows a
   small Linux-style shell — **asking before each change**, and never needing
   administrator rights.
 
 **Answer "yes" to each prompt** — it may take a few minutes. When it finishes,
-**close and reopen your terminal** so the new `acq` command is available, then
+**close and reopen your terminal** so the new `usai` command is available, then
 continue to Step 3. (On Windows, the acq v1 installer reports missing
-virtualization with repair guidance — see the box in Step 1. And if a later `acq`
+virtualization with repair guidance — see the box in Step 1. And if a later `usai`
 command reports that *running scripts is disabled*, that's PowerShell's
-execution policy, not `acq` — see the `PSSecurityException` box in
+execution policy, not `usai` — see the `PSSecurityException` box in
 [First-Run Snags](#first-run-snags).)
 
 <details>
@@ -208,7 +214,7 @@ Get-Content .\install.ps1
 `SHA256SUMS` also lists `install.ps1` and the Windows zip, so the macOS/Linux
 check above uses `--ignore-missing` to skip entries you didn't download.
 
-Running `.\install.ps1` (and the installed `acq` command, via `acq.cmd`) needs a
+Running `.\install.ps1` (and the installed `usai` command, via `usai.cmd`) needs a
 PowerShell execution policy that permits local scripts; on a default Windows 11
 client that is `Restricted`, and the commands fail with `PSSecurityException`
 until you allow scripts — see the execution-policy note in
@@ -224,36 +230,36 @@ until you allow scripts — see the execution-policy note in
 
 ### Step 3: Run it
 
-Point `acq` at the folder you want the agent to work in. The easiest is the
+Point `usai` at the folder you want the agent to work in. The easiest is the
 folder you're already in:
 
 ```bash
-acq run opencode .
+usai run opencode .
 ```
 
 To use a new folder, create it with `mkdir my-project`, move into it with
-`cd my-project`, then run `acq run opencode .` there. (These commands work in
+`cd my-project`, then run `usai run opencode .` there. (These commands work in
 both PowerShell and the macOS/Linux terminal.)
 
 That's it — you're now running an AI coding agent with USAi access and
 restricted filesystem and network access. Repeat Step 3 for each project.
 
 > [!NOTE]
-> **The first run takes a minute or two.** `acq` boots a microVM, installs the
+> **The first run takes a minute or two.** `usai` boots a microVM, installs the
 > coding agent, and fetches its configuration kits, showing progress as it goes.
 > Later runs against the same project are much faster.
 
-On first run, `acq` sets you up interactively — nothing to configure beforehand:
+On first run, `usai` sets you up interactively — nothing to configure beforehand:
 
-- **USAi key** — `acq` prompts you to paste a key and validates it. Create one at
+- **USAi key** — `usai` prompts you to paste a key and validates it. Create one at
   the [USAi key console](https://gsa.usai.gov/console/key-management) (keys expire
   every 7 days).
-- **GitHub token** — when your project contains GitHub repos, `acq` offers to walk
+- **GitHub token** — when your project contains GitHub repos, `usai` offers to walk
   you through creating a repo-scoped token. You can decline and add one later.
-- **Git signing** — `acq` warns if your commits won't sign/verify correctly, and
+- **Git signing** — `usai` warns if your commits won't sign/verify correctly, and
   tells you how to fix it.
 
-`acq` injects secrets into the sandbox at runtime — the real values **never enter
+`usai` injects secrets into the sandbox at runtime — the real values **never enter
 the guest**.
 
 ---
@@ -270,8 +276,8 @@ providers, auth/TLS failures, and more), see
 
 This means `acq` isn't where you're typing the command. Two fixes:
 
-- **Recommended:** install `acq` with the one-line installer in
-  [Step 2](#step-2-install-acq). Then run `acq` (no `./`) from **any** folder.
+- **Recommended:** install USAi Code with the one-line installer in
+  [Step 2](#step-2-install-usai-code). Then run `usai` (no `./`) from **any** folder.
 - **If you cloned manually:** `./acq` only works from **inside** the
   `agentic-coding-quickstart` folder — that's where the `acq` file lives. `cd`
   back into it first (`cd ~/agentic-coding-quickstart`, or wherever you cloned
@@ -298,9 +304,9 @@ finishes, re-run your command. (No administrator rights are required.)
 </details>
 
 <details>
-<summary><strong>"acq is not recognized as the name of a cmdlet"</strong> (Windows)</summary>
+<summary><strong>"usai is not recognized as the name of a cmdlet"</strong> (Windows)</summary>
 
-This means the new `acq` command isn't on your PATH in this window. **Close and
+This means the new `usai` command isn't on your PATH in this window. **Close and
 reopen PowerShell**, then try again. If it still isn't found, re-run the Step 2
 installer and answer **yes** when it asks to add `acq` to your PATH.
 
@@ -383,7 +389,7 @@ symlinks these into `~/.agents/skills` so your agent discovers them automaticall
 ## Removing ACQ
 
 To remove ACQ, Microsandbox, sandboxes, and saved credentials, use
-`acq uninstall`. If ACQ is broken, the standalone Mac uninstaller works without
+`usai uninstall`. If ACQ is broken, the standalone Mac uninstaller works without
 it. See [the removal guide](docs/howto/uninstall.md) before deleting sandbox work.
 
 ## Getting Help

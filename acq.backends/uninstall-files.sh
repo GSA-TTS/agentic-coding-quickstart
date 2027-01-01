@@ -265,6 +265,12 @@ uninstall_linux_secret_record() {
 # Only unlink launchers whose target is one of the inventoried installations.
 uninstall_links() {
   local link target name
+  # `usai` is a second link to acq (ADR-0084). The installer leaves another
+  # program's `usai` alone, so removal does too instead of refusing.
+  link="$uninstall_bin/usai"
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$uninstall_install/acq" ]; then
+    [ "${1:-remove}" = check ] || rm -f -- "$link" || return 1
+  fi
   for name in acq acq-python msb microsandbox; do
     link="$uninstall_bin/$name"
     if [ ! -L "$link" ]; then

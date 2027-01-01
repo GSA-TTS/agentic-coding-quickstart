@@ -60,6 +60,18 @@ export ACQ_SCRIPT_DIR
 # The resolved path of this acq script (for version output).
 ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
 
+# The name this command was run as: `usai` (USAi Code, the name people are taught) or
+# `acq`. `usai` is only ever a link to this file, so the resolved path keeps the
+# file's own name. The Windows `usai.cmd` launcher and a re-run of this script say
+# which name was typed through ACQ_PROG; any other value means `acq`. It changes
+# wording only, never behavior. See ADR-0084.
+if [ "${ACQ_RESOLVED_PATH##*/}" = usai ]; then
+  ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/acq"
+  ACQ_PROG=usai
+fi
+[ "${ACQ_PROG:-}" = usai ] || ACQ_PROG=acq
+export ACQ_PROG
+
 # Uninstall must work before normal backend/config discovery, even with a broken
 # installation. Load all cleanup functions before removing their source files.
 _acq_uninstall_args=("$@")
@@ -133,9 +145,23 @@ _acq_version_git_line() {
   fi
 }
 
+# _acq_as_invoked — copy acq's own help from stdin, naming the command as it was
+# typed. Only the bare word `acq` changes: paths (~/.config/acq, docs/howto/acq.md),
+# ACQ_* variables and compound names such as acq-python keep theirs.
+_acq_as_invoked() {
+  if [ "$ACQ_PROG" = acq ]; then
+    cat
+    return
+  fi
+  LC_ALL=C sed -E \
+    -e '1s/^acq — agentic coding quickstart wrapper$/USAi Code — run AI coding agents and build things, safely/' \
+    -e "s/acq-managed/${ACQ_PROG}-managed/g" \
+    -e "s/(^|[^A-Za-z0-9_./-])acq([^A-Za-z0-9_./-]|\\.?\$|\\. )/\\1${ACQ_PROG}\\2/g"
+}
+
 print_version() {
   local resolved_backend="${ACQ_RESOLVED_BACKEND:-unknown}"
-  echo "acq"
+  echo "$ACQ_PROG"
   echo "  script:      ${ACQ_RESOLVED_PATH}"
   echo "  clone dir:   ${ACQ_SCRIPT_DIR}"
   _acq_version_git_line
@@ -152,7 +178,7 @@ print_version() {
 # backend's own help below this (so `acq --help` shows acq + backend usage).
 # ---------------------------------------------------------------------------
 print_help() {
-  cat <<'HELP'
+  _acq_as_invoked <<'HELP'
 acq — agentic coding quickstart wrapper
 
 acq wraps a sandbox backend (sbx or msb) and applies the shared federal
@@ -284,7 +310,7 @@ HELP
 # acq usage rather than the top-level banner. Kept as functions (single source)
 # so the two call sites can never drift.
 _acq_secret_usage() {
-  cat >&2 <<'SECRETUSAGE'
+  _acq_as_invoked >&2 <<'SECRETUSAGE'
 acq secret — manage sandbox secrets (via acq's own backend-neutral store)
 
 Usage:
@@ -321,7 +347,7 @@ SECRETUSAGE
 }
 
 _acq_kit_usage() {
-  cat >&2 <<'KITUSAGE'
+  _acq_as_invoked >&2 <<'KITUSAGE'
 acq kit — manage neutral hybrid/v1 kits
 
 Usage:
@@ -336,7 +362,7 @@ KITUSAGE
 }
 
 _acq_provider_credential_usage() {
-  cat >&2 <<'PROVIDERCREDUSAGE'
+  _acq_as_invoked >&2 <<'PROVIDERCREDUSAGE'
 acq provider-credential — pin a provider kit's credential env var AND host
 
 Usage:
@@ -374,7 +400,7 @@ PROVIDERCREDUSAGE
 }
 
 _acq_kit_source_usage() {
-  cat >&2 <<'KITSOURCEUSAGE'
+  _acq_as_invoked >&2 <<'KITSOURCEUSAGE'
 acq kit-source — trusted repositories acq will fetch kits from
 
 Usage:
@@ -414,7 +440,7 @@ KITSOURCEUSAGE
 }
 
 _acq_backend_subcmd_usage() {
-  cat >&2 <<'BACKENDUSAGE'
+  _acq_as_invoked >&2 <<'BACKENDUSAGE'
 acq backend — select the sandbox backend
 
 Usage:
@@ -425,7 +451,7 @@ BACKENDUSAGE
 }
 
 _acq_configure_usage() {
-  cat >&2 <<'CONFIGUSAGE'
+  _acq_as_invoked >&2 <<'CONFIGUSAGE'
 acq configure — interactive setup for extra kits and token scoping (ADR-0031)
 
 Usage:
@@ -460,7 +486,7 @@ CONFIGUSAGE
 _acq_simple_verb_usage() {
   case "$1" in
     run)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq run — create+attach a sandbox, or re-attach an existing one
 
 Usage:
@@ -480,7 +506,7 @@ flag is read as an unknown subcommand and forwarded to the backend CLI (only
 U
       ;;
     create)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq create — create a sandbox (detached; does not attach)
 
 Usage:
@@ -493,7 +519,7 @@ Every flag above is recognized only AFTER the subcommand (see `acq run --help`).
 U
       ;;
     ls)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq ls — list sandboxes
 
 Usage:
@@ -501,7 +527,7 @@ Usage:
 U
       ;;
     stop)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq stop — stop a sandbox without removing it
 
 Usage:
@@ -511,7 +537,7 @@ State is preserved; resume with `acq run NAME` (or `acq start NAME` on msb).
 U
       ;;
     start)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq start — resume a stopped sandbox and re-run its kit startup (msb only)
 
 Usage:
@@ -528,7 +554,7 @@ it). On sbx there is no `start` verb; a stopped sandbox resumes automatically on
 U
       ;;
     restart)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq restart — stop then start a sandbox, re-running kit startup (msb only)
 
 Usage:
@@ -541,7 +567,7 @@ NAME` to attach. On sbx there is no `restart` verb; use `acq stop` then `acq run
 U
       ;;
     rm)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq rm — remove a sandbox
 
 Usage:
@@ -551,7 +577,7 @@ Destroys the sandbox and all of its state (including uncommitted work in it).
 U
       ;;
     exec)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq exec — run a command inside a sandbox
 
 Usage:
@@ -564,7 +590,7 @@ host ssh-agent is forwarded, SSH_AUTH_SOCK is injected so git/ssh reach the agen
 U
       ;;
     shell)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq shell — open an interactive shell in a sandbox
 
 Usage:
@@ -579,7 +605,7 @@ forwarded, SSH_AUTH_SOCK is injected so git/ssh reach the agent.
 U
       ;;
     cp)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq cp — copy files in or out of a sandbox
 
 Usage:
@@ -587,7 +613,7 @@ Usage:
 U
       ;;
     ports)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq ports — list or publish a sandbox's ports
 
 Usage:
@@ -595,7 +621,7 @@ Usage:
 U
       ;;
     github-scope)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq github-scope — scope a GitHub token to a workspace's repos (least-privilege)
 
 Usage:
@@ -607,7 +633,7 @@ workspace for SANDBOX. Fine-grained PAT setup supports one GitHub owner per run.
 U
       ;;
     usai-rotate-api-key)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq usai-rotate-api-key — rotate the stored USAi API key
 
 Usage:
@@ -615,7 +641,7 @@ Usage:
 U
       ;;
     version)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq version — show acq version + backend info
 
 Usage:
@@ -623,7 +649,7 @@ Usage:
 U
       ;;
     doctor)
-      cat >&2 <<'U'
+      _acq_as_invoked >&2 <<'U'
 acq doctor — backend health check, or sandbox image diagnostics
 
 Usage:

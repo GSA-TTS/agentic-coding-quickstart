@@ -87,3 +87,4 @@ establish upstream adoption. Corrections and amendments are part of the record.
 | [0081](0081-github-release-pipeline.md) | Use one automated pipeline for ACQ releases and installation | approved |
 | [0078](0078-fresh-only-terminal-preparation.md) | Fresh-only terminal preparation and MSB session admission | proposed |
 | [0082](0082-bundle-private-sdk-preparation-payload.md) | Bundle the private SDK preparation payload | proposed |
+| [0084](0084-usai-command-name.md) | Name the command `usai` (USAi Code) and keep `acq` as an alias | proposed |

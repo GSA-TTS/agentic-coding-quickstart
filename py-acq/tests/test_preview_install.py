@@ -529,7 +529,7 @@ def test_stable_default_and_explicit_bash_match_main(tmp_path, args):
         embedded,
         flags=re.MULTILINE,
     )
-    assert hashlib.sha256(normalized).hexdigest() == "afe2245ff5c79d73749099afd900fca3eaaa43a7f0d24074bcec3cc024f75741"
+    assert hashlib.sha256(normalized).hexdigest() == "577526f066988d162747e838851f47cae83b4f24245921dfd654212dd6e87f84"
     stable.write_bytes(embedded)
     home = tmp_path / "home"
     home.mkdir()

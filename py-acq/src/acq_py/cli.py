@@ -247,7 +247,8 @@ def _scan_globals(args: list[str]) -> tuple[_Globals, list[str]]:
 
 def build_parser() -> _Parser:
     parser = _Parser(
-        prog="acq",
+        # The launchers say which name was typed (ADR-0084); only these two exist.
+        prog="usai" if os.environ.get("ACQ_PROG") == "usai" else "acq",
         description="acq v1 - run AI coding agents inside a federally-configured sandbox",
         add_help=True,
         epilog=(
