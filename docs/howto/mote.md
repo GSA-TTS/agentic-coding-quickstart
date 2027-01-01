@@ -5,9 +5,11 @@ lines of Python with no dependencies, and four tools. It suits people who want a
 lighter option than OpenCode, or an agent small enough to read in full.
 
 > [!WARNING]
-> **Experimental.** The kit below is tested offline, but hasn't been run in a live
-> `acq` sandbox yet. mote isn't among the authorized agents in
-> [AGENTS.md](../../AGENTS.md), so check with your team before using it for work.
+> **Experimental.** The steps below were run once in a live `acq` 4.3.0 sandbox on an
+> Apple Silicon Mac. Everything worked up to the model's reply, which USAi refused
+> because that key's budget was spent, so a full answer hasn't been seen yet. mote
+> isn't among the authorized agents in [AGENTS.md](../../AGENTS.md), so check with
+> your team before using it for work.
 
 **mote never asks for permission.** Every command the model asks for runs, so the
 sandbox is the only boundary. Use it only inside an `acq` sandbox, and start with a
@@ -28,6 +30,9 @@ You need `acq` and a USAi key, as in the
 
    `opencode` stays in the command because mote is added beside it, not as an
    `acq` agent of its own.
+
+   The first sandbox on a computer downloads about 3 GB, so give it several
+   minutes. Later ones take about a minute.
 
 2. Open a shell in the sandbox:
 
@@ -53,6 +58,9 @@ mote 'what files are in this folder?'
 ```
 
 The reply should name your real files.
+
+If mote says it was `rate limited` and waiting doesn't help, your USAi key may have
+used its budget for the billing cycle. Ask the USAi team for more.
 
 ## Remove it
 
