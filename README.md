@@ -351,6 +351,8 @@ Step 1. On a managed device, ask your IT administrator to enable it.
   [docs/howto/acq.md](docs/howto/acq.md)
 - **Choosing between the msb and sbx backends:**
   [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md)
+- **Trying a lighter agent than OpenCode (experimental):**
+  [docs/howto/mote.md](docs/howto/mote.md)
 - **Working across multiple repos:**
   [Multiple Workspaces](docs/CONCEPTS.md#multiple-workspaces)
 
