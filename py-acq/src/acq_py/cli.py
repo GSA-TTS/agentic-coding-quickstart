@@ -76,6 +76,10 @@ KNOWN_COMMANDS = frozenset(
     "secret kit kit-source provider-credential github-scope usai-rotate-api-key uninstall".split()
 )
 
+# Plain-word names for the short verbs. Without this they would be forwarded to
+# the backend, so ``acq remove`` would skip acq's own removal steps.
+_PLAIN_VERBS = {"list": "ls", "remove": "rm", "copy": "cp"}
+
 
 # The command handlers live in ``acq_py.commands`` (see that package); this module
 # owns the argparse surface and the dispatch below. These re-exports keep the
@@ -226,7 +230,7 @@ def _scan_globals(args: list[str]) -> tuple[_Globals, list[str]]:
             break
     if i >= len(args):
         return flags, []
-    verb = args[i]
+    verb = _PLAIN_VERBS.get(args[i], args[i])
     if not verb.startswith("-") and verb not in KNOWN_COMMANDS:
         return flags, args[i:]
     rest = [verb]
@@ -322,7 +326,7 @@ def build_parser() -> _Parser:
     run_parser.add_argument("--publish", action="append", nargs="?", metavar="HOST:GUEST", help=_PUBLISH_HELP)
     run_parser.add_argument("--no-update-check", action="store_true", help=_NO_UPDATE_CHECK_HELP)
 
-    sub.add_parser("ls", help="list sandboxes")
+    sub.add_parser("ls", help="list sandboxes (also: list)")
 
     stop_parser = sub.add_parser("stop", help="stop a sandbox without removing it")
     stop_parser.add_argument("name", help="sandbox name")
@@ -335,7 +339,7 @@ def build_parser() -> _Parser:
     restart_parser = sub.add_parser("restart", help="stop then start a sandbox, as 'start' does (msb only)")
     restart_parser.add_argument("name", help="sandbox name")
 
-    rm_parser = sub.add_parser("rm", help="remove a sandbox")
+    rm_parser = sub.add_parser("rm", help="remove a sandbox (also: remove)")
     rm_parser.add_argument("name", help="sandbox name")
 
     exec_parser = sub.add_parser("exec", help="run a command (MSB: bounded noninteractive SDK exec; SBX unchanged)",
@@ -356,7 +360,7 @@ def build_parser() -> _Parser:
         "bounded noninteractive acq exec has closed stdin and no TTY, and does not enable an interactive shell.")
     shell_parser.add_argument("name", help="sandbox name")
 
-    cp_parser = sub.add_parser("cp", help="copy files in or out of a sandbox (NAME:path syntax)")
+    cp_parser = sub.add_parser("cp", help="copy files in or out of a sandbox (NAME:path syntax; also: copy)")
     cp_parser.add_argument("src", help="source (host path or NAME:/guest/path)")
     cp_parser.add_argument("dst", help="destination (host path or NAME:/guest/path)")
 
