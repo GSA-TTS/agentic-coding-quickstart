@@ -30,7 +30,7 @@ _seed_usai() {
 @test "dispatch: list, remove and copy are acq's ls, rm and cp, not forwarded" {
   local plain short
   for plain in 'list' 'remove mybox' 'copy a mybox:/b'; do
-    case "$plain" in list) short=ls ;; remove*) short='rm mybox' ;; *) short='cp a mybox:/b' ;; esac
+    case "$plain" in list) short='ls' ;; remove*) short='rm mybox' ;; *) short='cp a mybox:/b' ;; esac
     : > "$CALLS"
     # shellcheck disable=SC2086
     run env ACQ_BACKEND=sbx "$ACQ" $short
