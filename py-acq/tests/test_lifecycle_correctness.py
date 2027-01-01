@@ -200,7 +200,7 @@ def test_recreate_kit_failure_keeps_the_host_record_for_a_retry(monkeypatch, tmp
     _write_catalog(tmp_path, {"sec": "running"})
     path = state.record_path("msb", "sec")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**_SEC_RECORD, "agent": "opencode", "image": common.OPENCODE_DEVENV_IMAGE}), encoding="utf-8")
+    path.write_text(json.dumps({**_SEC_RECORD, "agent": "opencode", "image": common.DEFAULT_BASE_IMAGE}), encoding="utf-8")
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "missing"}))
 
     real_apply = kit_msb.apply_kit

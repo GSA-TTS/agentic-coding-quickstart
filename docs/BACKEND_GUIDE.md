@@ -201,7 +201,7 @@ Tunables:
 
 | Env var | Default | Meaning |
 |---------|---------|---------|
-| `ACQ_MSB_IMAGE` | (unset) | Backend-specific base OCI image override. A custom override must be pullable and ship the base-image prerequisites. **Precedence (ADR-0022):** an explicitly set `ACQ_MSB_IMAGE` wins over the backend-neutral `--image`/`ACQ_IMAGE` (a one-time notice is printed). With no override, OpenCode uses the ADR-0030 pinned generic devenv base; other agents keep their existing derived-template defaults. |
+| `ACQ_MSB_IMAGE` | (unset) | Backend-specific base OCI image override. A custom override must be pullable and ship the base-image prerequisites. **Precedence (ADR-0022):** an explicitly set `ACQ_MSB_IMAGE` wins over the backend-neutral `--image`/`ACQ_IMAGE` (a one-time notice is printed). With no override, OpenCode and shell use acq's pinned small base; other agents keep their existing derived-template defaults. |
 | `ACQ_IMAGE` | (unset) | Backend-**neutral** base image (ADR-0022). On msb it feeds `ACQ_MSB_IMAGE` (above); on sbx it maps to `sbx create --template <ref>`. Equivalent to the `acq run/create --image <ref>` flag (the flag wins over the env var). See [Custom base image](#custom-base-image---image--acq_image). |
 | `ACQ_MSB_PULL` | (unset → msb default `if-missing`) | Image pull policy forwarded to `msb create --pull` (`always` \| `if-missing` \| `never`). `msb create` treats the image as a **registry** reference; a locally-built/registry-less image must first be imported with `msb image load -i <tar> -t <ref>`, then created with `ACQ_MSB_PULL=never` so msb uses the cache instead of trying to pull it. |
 | `ACQ_MSB_SKIP_PREREQ_CHECK` | (unset) | Skip the base-image prerequisite presence check |
@@ -612,21 +612,52 @@ Verify the whole path live on a sandbox-capable host with
 `./scripts/verify-image-override` (builds a tiny marked image, creates a sandbox
 on each installed backend with `--image`, and confirms the custom image booted).
 
-### Default OpenCode generic base
+### Default base image
 
-`acq run opencode .` uses the same immutable generic base on both backends:
+`acq run opencode .` uses the same small, immutable image on both backends:
+
+```text
+ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b
+```
+
+It holds what the built-in kits and everyday work need: git, GitHub CLI, curl, jq,
+ripgrep, Node and npm, Python with `venv` and pip, and an SSH client. It covers
+Linux amd64 and arm64.
+
+`acq` applies the pinned OpenCode agent kit with the support kits and fails before
+provisioning if that kit cannot be fetched, is malformed, or does not declare the
+expected OpenCode metadata and entrypoint. Passing `--kit` adds a kit; it cannot
+remove the required OpenCode kit. SBX injects this base with `--template` and
+explicitly launches the kit-declared entrypoint, rather than using an OpenCode
+template.
+
+### The devenv image: Nix, Docker, Go, Java, compilers
+
+The default image does not have these. If your project needs one of them, ask for
+the larger image when you create the sandbox:
+
+```bash
+./acq run opencode /path/to/your/project --image devenv
+```
+
+Use `export ACQ_IMAGE=devenv` to choose it every time. `devenv` is short for this
+pinned image, which was the default before:
 
 ```text
 ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c
 ```
 
-The digest was derived from `ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell:2.1.0`
-on 2026-10-30 and covers published Linux amd64 and arm64 manifests. `acq` applies
-the pinned OpenCode agent kit with the support kits and fails before provisioning
-if that kit cannot be fetched, is malformed, or does not declare the expected
-OpenCode metadata and entrypoint. Passing `--kit` adds a kit; it cannot remove the
-required OpenCode kit. SBX injects this base with `--template` and explicitly
-launches the kit-declared entrypoint, rather than using an OpenCode template.
+It was derived from `ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell:2.1.0` on
+2026-10-30. The OpenCode kit applies to it exactly as it does to the default.
+
+| You see | What to do |
+|---------|------------|
+| `devenv`, `nix` or `direnv`: command not found | Recreate with `--image devenv` |
+| `docker`: command not found | Recreate with `--image devenv`, or add the `oci-engine` kit |
+| `gcc` or `make`: command not found, or `npm install` fails while compiling a package | In the sandbox, run `sudo apt-get update && sudo apt-get install -y make gcc g++ libc6-dev` |
+| `go` or `java`: command not found | Recreate with `--image devenv`, or install it with `apt-get` as above |
+
+### Custom images and existing sandboxes
 
 An explicit MSB image override or explicit SBX `--template` retains its existing
 custom-image behavior. The obsolete `opencode-ai` postinstall recovery is not used
@@ -916,7 +947,7 @@ route as a unix socket at `/home/agent/.acq/ssh-agent.sock` and exports it as
   recreate; acq's warning says which case applies.
 
 - **Needs msb >= 0.6.9** (the release that adds `--vsock`) **and `socat` in the
-  base image** (acq's default devenv base ships it, as does
+  base image** (acq's default base and `devenv` ship it, as does
   `docker/sandbox-templates:shell-docker`). On
   a guest without `socat`, acq **warns and skips** the forward (fail-soft); the
   runtime floor already excludes older msb versions.

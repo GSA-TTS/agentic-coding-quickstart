@@ -51,7 +51,7 @@ WINDOWS = os.name == "nt"
 # output). ``ACQ_SUBSTRATE_STATE`` is a JSON object mapping an image to its
 # substrate state: ``"ok"`` or a list of gap tokens. A ``"*"`` key applies to any
 # overridden image not otherwise named. Absent means unknown -> a kit cannot be
-# applied to an unverified image (fail closed). The default devenv base is ``"ok"``
+# applied to an unverified image (fail closed). acq's own base images are ``"ok"``
 # by construction and never consults the seam.
 SUBSTRATE_STATE_ENV = "ACQ_SUBSTRATE_STATE"
 
@@ -69,9 +69,10 @@ def _resolve_image(flag_image: str | None, agent: str, backend: str = "msb", *, 
 
     On msb, ``ACQ_MSB_IMAGE`` wins over the neutral image with a notice.
     Otherwise a local flag wins over the global flag, then ``ACQ_IMAGE``,
-    then the devenv-shell default for every agent (ADR-0030).
+    then the slim default for every agent (ADR-0083). The short name ``devenv``
+    stands for acq's pinned devenv image.
     """
-    neutral = flag_image or os.environ.get("ACQ_IMAGE")
+    neutral = common.expand_image_name(flag_image or os.environ.get("ACQ_IMAGE") or "") or None
     specific = os.environ.get("ACQ_MSB_IMAGE") if backend == "msb" else None
     if specific:
         if notice and neutral and specific != neutral:
@@ -80,22 +81,19 @@ def _resolve_image(flag_image: str | None, agent: str, backend: str = "msb", *, 
                   "acq(msb):   (most-specific wins; see ADR-0022). Unset ACQ_MSB_IMAGE to use the\n"
                   f"acq(msb):   neutral image '{neutral}'.", file=sys.stderr)
         return specific
-    if flag_image:
-        return flag_image
-    acq_image = os.environ.get("ACQ_IMAGE")
-    if acq_image:
-        return acq_image
+    if neutral:
+        return neutral
     return common._default_image_for_agent(agent)
 
 
 def _substrate_gaps(image: str) -> list[str] | None:
     """The substrate gap list for an image (empty == satisfied), or ``None`` (unknown).
 
-    The default devenv base satisfies the contract by construction. An overridden
+    acq's own pinned base images carry what the built-in kits need. An overridden
     image is verified against the deterministic seam; without the seam its state is
     unknown and a kit cannot be applied (fail closed, ADR-0059).
     """
-    if image == common.OPENCODE_DEVENV_IMAGE:
+    if image in common.BASE_IMAGES:
         return []
     raw = os.environ.get(SUBSTRATE_STATE_ENV)
     if raw is None:
@@ -153,7 +151,7 @@ def _substrate_plan(
 
     A ``None`` kit needs no substrate. Otherwise the image's gaps are classified:
     unknown or unaddressable gaps fail closed; addressable gaps yield bootstrap
-    steps to run in-guest (the default devenv base has none).
+    steps to run in-guest (acq's own base images have none).
     """
     if kit_name is None:
         return [], None
@@ -163,7 +161,7 @@ def _substrate_plan(
             command,
             errors.VALIDATION_FAILED,
             f"cannot verify the substrate contract for image {image!r}; kit '{kit_name}' needs single-user Nix + devenv + direnv",
-            "use the default devenv base, or verify the image satisfies the substrate contract (ADR-0030)",
+            "use acq's default image or '--image devenv', or verify the image satisfies the substrate contract (ADR-0030)",
             emit_json,
         )
     unaddressable = [g for g in gaps if g in _UNADDRESSABLE_SUBSTRATE_GAPS]
@@ -172,7 +170,7 @@ def _substrate_plan(
             command,
             errors.VALIDATION_FAILED,
             f"image {image!r} does not satisfy the substrate contract (unaddressable: {', '.join(unaddressable)})",
-            "use a Linux image that permits in-guest provisioning, or the default devenv base",
+            "use a Linux image that permits in-guest provisioning, or acq's default image",
             emit_json,
         )
     addressable = [g for g in gaps if g in _ADDRESSABLE_SUBSTRATE_GAPS]
@@ -251,7 +249,7 @@ def _plan_msb_kits(
     agent: an extra kit is never inferred as one (ADR-0030).
     """
     try:
-        resolved = kit_msb.select(agent, cli_kits, image_is_default=image == common.OPENCODE_DEVENV_IMAGE,
+        resolved = kit_msb.select(agent, cli_kits, image_is_default=image in common.BASE_IMAGES,
                                   extras=extras)
     except kitspec.KitSelectionError as exc:
         return None, common._operational_failure(
@@ -375,7 +373,7 @@ def _plan_sbx_kits(
             emit_json,
         )
     try:
-        resolved, selection = kit_sbx.select(agent, cli_kits, image_is_default=image == common.OPENCODE_DEVENV_IMAGE,
+        resolved, selection = kit_sbx.select(agent, cli_kits, image_is_default=image in common.BASE_IMAGES,
                                              extras=extras)
     except kitspec.KitSelectionError as exc:
         return None, common._operational_failure(
@@ -2248,7 +2246,7 @@ def _heal_on_reattach(backend: str, name: str, record: dict | None, cli_kits: li
 
 
 def _image_is_default(record: dict | None) -> bool:
-    return ((record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE) == common.OPENCODE_DEVENV_IMAGE
+    return ((record or {}).get("image") or common.DEFAULT_BASE_IMAGE) in common.BASE_IMAGES
 
 
 def _heal_msb_reattach(name: str, record: dict | None, refs: tuple[list[str], list[str]]) -> None:
@@ -2797,7 +2795,7 @@ def _heal_after_start(command: str, name: str, record: dict | None, emit_json: b
     (ADR-0017). Provenance is recorded only when every kit applied, as Bash does.
     """
     agent = (record or {}).get("agent") or "shell"
-    image = (record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE
+    image = (record or {}).get("image") or common.DEFAULT_BASE_IMAGE
     # Re-drive the host ssh-agent forward before the kits, as Bash's heal does (ADR-0021).
     sock = ssh_agent.ensure_forward(name)
     cli_kits, extras = kit_msb.cli_kits_read(name, warn_drift=True)

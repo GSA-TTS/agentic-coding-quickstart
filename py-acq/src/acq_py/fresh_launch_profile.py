@@ -39,16 +39,16 @@ def _refuse(message: str) -> msb.MsbError:
 
 def existing_profile(name: str, record: dict) -> None:
     """Check recorded selection before any resume, heal, or guest command."""
-    from .commands.common import OPENCODE_DEVENV_IMAGE
+    from .commands.common import BASE_IMAGES
 
     try:
         with kits.recorded_provider_selection("msb", name):
             refs, extras = kit_msb.cli_kits_read(name)
             selection = kit_msb.selection_for("opencode", refs,
-                                             image_is_default=record.get("image") == OPENCODE_DEVENV_IMAGE,
+                                             image_is_default=record.get("image") in BASE_IMAGES,
                                              extras=extras)
             kit_msb.require_fresh_profile(selection,
-                                         image_is_default=record.get("image") == OPENCODE_DEVENV_IMAGE)
+                                         image_is_default=record.get("image") in BASE_IMAGES)
     except (kits.ProviderSelectionError, kitspec.KitSelectionError):
         raise fresh_launch._refuse("recorded fresh profile selection is unavailable") from None
 
@@ -134,10 +134,10 @@ def _inspect(name: str) -> dict:
 
 
 def _mounted_inputs(name: str, document: dict) -> fresh_inputs.PreparedInputs:
-    from .commands.common import OPENCODE_DEVENV_IMAGE
+    from .commands.common import BASE_IMAGES
 
     active = document["active_config"]
-    if (active.get("image", {}).get("Oci", {}).get("reference") != OPENCODE_DEVENV_IMAGE
+    if (active.get("image", {}).get("Oci", {}).get("reference") not in BASE_IMAGES
             or active.get("deployment_profile") != "single_tenant"):
         raise fresh_launch._refuse("backend image or deployment profile differs from the plain packaged profile")
     env = active.get("env")

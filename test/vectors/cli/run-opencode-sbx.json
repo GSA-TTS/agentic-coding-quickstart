@@ -65,7 +65,7 @@
           "backend": "sbx",
           "agent": "opencode",
           "action": "created",
-          "image": "ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c",
+          "image": "ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b",
           "kit": "opencode",
           "entrypoint": "opencode",
           "kits": [

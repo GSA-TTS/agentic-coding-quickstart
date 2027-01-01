@@ -100,7 +100,7 @@ def selection(monkeypatch):
 def test_real_plan_suppresses_only_legacy_renderer_without_mutating_bundle(selection):
     original = kitspec.load_bundled_kit("opencode")
     plan, code = lifecycle._plan_msb_kits(
-        "opencode", [], common.OPENCODE_DEVENV_IMAGE, "create", True,
+        "opencode", [], common.DEFAULT_BASE_IMAGE, "create", True,
     )
     assert code is None and plan is not None
     prepared = plan.kits
@@ -131,7 +131,7 @@ def test_negative_profile_refuses_before_resolution_or_fetch(selection, monkeypa
 
     monkeypatch.setattr(kit_msb, "resolve", forbidden)
     plan, code = lifecycle._plan_msb_kits(
-        "opencode", [], "custom-image" if kind == "image" else common.OPENCODE_DEVENV_IMAGE,
+        "opencode", [], "custom-image" if kind == "image" else common.DEFAULT_BASE_IMAGE,
         "create", True,
     )
     assert plan is None and code != 0
@@ -191,7 +191,7 @@ def operational(tmp_path, monkeypatch, selection):
     monkeypatch.setattr(msb, "store_shared", store)
     doc = {"name": "box", "status": "Running", "pending_changes": [], "created_at": "instance-1",
            "storage": {"path": "/trusted/msb/sandboxes/box"}, "active_config": {
-               "deployment_profile": "single_tenant", "image": {"Oci": {"reference": common.OPENCODE_DEVENV_IMAGE}},
+               "deployment_profile": "single_tenant", "image": {"Oci": {"reference": common.DEFAULT_BASE_IMAGE}},
                "env": [{"key": provider_input.ROOT_ENV, "value": inputs.guest_root}],
                "mounts": [{"guest": guest, "host": str(source), "type": "Bind", "options": {"readonly": True}}
                           for guest, source in [(inputs.guest_root, inputs.generation), (security.HOST_CONFIG_GUEST_DIR, host)]],
@@ -283,7 +283,7 @@ def test_lifecycle_failure_with_old_config_emits_no_success(operational, monkeyp
     monkeypatch.setattr(kit_msb, "check_prereqs", lambda name: None)
     monkeypatch.setattr(kit_msb, "ensure_kits_applied", lambda *args, **kwargs: kit_msb.ApplyResult(applied=["opencode"]))
     monkeypatch.setattr(lifecycle.ssh_agent, "forwarding_sock", lambda name: None)
-    plan, code = lifecycle._plan_msb_kits("opencode", [], common.OPENCODE_DEVENV_IMAGE, "create", True)
+    plan, code = lifecycle._plan_msb_kits("opencode", [], common.DEFAULT_BASE_IMAGE, "create", True)
     assert code is None
     result, code = lifecycle._apply_msb_kits("box", plan, [], "create", True, ro_required=True)
     assert result is None and code != 0
@@ -338,7 +338,7 @@ def test_all_session_routes_select_and_acknowledge_under_one_lock(
     instance = operational.snapshot.instance
 
     def replace_instance():
-        current.update(agent="opencode", image=common.OPENCODE_DEVENV_IMAGE)
+        current.update(agent="opencode", image=common.DEFAULT_BASE_IMAGE)
         operational.snapshot.instance = "i:" + "2" * 32
         if replacement == "quarantined":
             kit_msb.hc_write("box", "fresh-quarantine", "1")
@@ -485,7 +485,7 @@ def test_attach_dispatch_prepares_acknowledges_under_locks_then_waits(operationa
         request.addfinalizer(lambda: signal.signal(signal.SIGHUP, previous_hup))
 
     events = operational.events
-    record = {"agent": "opencode", "image": common.OPENCODE_DEVENV_IMAGE}
+    record = {"agent": "opencode", "image": common.DEFAULT_BASE_IMAGE}
     monkeypatch.setattr(msb, "exists", lambda name: True)
     monkeypatch.setattr(session.state, "record_read", lambda *args: record)
     monkeypatch.setattr(kit_msb, "cli_kits_read", lambda name: ([], []))
@@ -701,7 +701,7 @@ def test_mount_source_not_current_pointer_is_authoritative(operational):
 def test_create_provider_stage_uses_real_fresh_generation(operational, monkeypatch, selection):
     monkeypatch.setattr(lifecycle, "_provider_gate", lambda *args, **kwargs: [])
     monkeypatch.setattr(provider_input, "record_write", lambda *args: None)
-    plan, code = lifecycle._plan_msb_kits("opencode", [], common.OPENCODE_DEVENV_IMAGE, "create", True)
+    plan, code = lifecycle._plan_msb_kits("opencode", [], common.DEFAULT_BASE_IMAGE, "create", True)
     assert code is None
     generation = lifecycle._provider_prepare("box", plan.kits, ro_mount=True)
     receipt = fresh_inputs.read_existing("box", generation)
@@ -717,7 +717,7 @@ def test_start_negative_profile_precedes_resume_or_stop(selection, monkeypatch, 
     bad = replace(selection, kits=selection.kits[:-1])
     monkeypatch.setattr(kit_msb, "selection_for", lambda *args, **kwargs: bad)
     monkeypatch.setattr(kit_msb, "cli_kits_read", lambda name: ([], []))
-    monkeypatch.setattr(lifecycle, "_start_record", lambda *args: ({"agent": "opencode", "image": common.OPENCODE_DEVENV_IMAGE}, None))
+    monkeypatch.setattr(lifecycle, "_start_record", lambda *args: ({"agent": "opencode", "image": common.DEFAULT_BASE_IMAGE}, None))
 
     @contextmanager
     def selected(*args):
@@ -834,7 +834,7 @@ def test_other_agent_token_cannot_reattach_recorded_opencode(monkeypatch, tmp_pa
 def test_real_kit_update_caller_refuses_before_kit_application(selection, monkeypatch, capsys):
     from acq_py.commands import kit as kit_command
 
-    record = {"agent": "opencode", "image": common.OPENCODE_DEVENV_IMAGE, "ro_host_config": True}
+    record = {"agent": "opencode", "image": common.DEFAULT_BASE_IMAGE, "ro_host_config": True}
     monkeypatch.setattr(kit_command, "_trusted_record", lambda *args: (record, None))
     monkeypatch.setattr(msb, "running_names", lambda: ["box"])
     monkeypatch.setattr(kit_command.ssh_agent, "ensure_forward", lambda name: None)
@@ -912,7 +912,7 @@ def test_recreate_workspace_overlap_precedes_profile_and_credential_effects(monk
 def test_none_profile_runs_real_runner_and_empty_inventory_not_usai(operational, selection, monkeypatch):
     selected = replace(selection, kits=tuple(entry for entry in selection.kits if entry.role != "provider"))
     monkeypatch.setattr(kit_msb, "selection_for", lambda *args, **kwargs: selected)
-    plan, code = lifecycle._plan_msb_kits("opencode", [], common.OPENCODE_DEVENV_IMAGE, "create", True)
+    plan, code = lifecycle._plan_msb_kits("opencode", [], common.DEFAULT_BASE_IMAGE, "create", True)
     assert code is None and kit_msb.is_fresh_profile(plan.kits)
     inputs = fresh_inputs.prepare("box", usai=False)
     operational.doc["active_config"]["env"][0]["value"] = inputs.guest_root
@@ -971,7 +971,7 @@ def test_unrelated_support_failure_still_prepares_but_does_not_claim_full_proven
     monkeypatch.setattr(kits, "kit_applied_write", lambda *args: None)
     applied = []
     monkeypatch.setattr(kits, "provenance_write", lambda *args, **kwargs: applied.append(kwargs["applied"]))
-    plan, code = lifecycle._plan_msb_kits("opencode", [], common.OPENCODE_DEVENV_IMAGE, "create", True)
+    plan, code = lifecycle._plan_msb_kits("opencode", [], common.DEFAULT_BASE_IMAGE, "create", True)
     assert code is None
     result, code = lifecycle._apply_msb_kits("box", plan, [], "create", True, ro_required=True)
     assert code is None and result.incomplete == ["git-ssh-sign"]

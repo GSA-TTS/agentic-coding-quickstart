@@ -233,18 +233,23 @@ _acq_msb_resolve_image() {
   if [ -n "$neutral" ]; then
     _ACQ_MSB_RESOLVED_IMAGE="$neutral"
     _ACQ_MSB_RESOLVED_IMAGE_SOURCE="neutral"
+    # Choosing acq's devenv image is not a custom image: OpenCode still comes
+    # from the pinned kit, and its absence is still an error.
+    if [ "$agent" = "opencode" ] && acq_is_base_image "$neutral"; then
+      _ACQ_MSB_RESOLVED_IMAGE_SOURCE="generic-opencode-default"
+    fi
     return 0
   fi
   if [ "$agent" = "opencode" ]; then
-    _ACQ_MSB_RESOLVED_IMAGE="$ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE"
+    _ACQ_MSB_RESOLVED_IMAGE="$ACQ_DEFAULT_BASE_IMAGE"
     _ACQ_MSB_RESOLVED_IMAGE_SOURCE="generic-opencode-default"
     return 0
   fi
   if [ "$agent" = "shell" ]; then
     # The `shell` positional uses acq's own base image, like the Python backend and the
-    # sbx base kit: a plain bash workload on the pinned devenv image, never Docker's
+    # sbx base kit: a plain bash workload on the pinned default image, never Docker's
     # sandbox-templates template (ADR-0069).
-    _ACQ_MSB_RESOLVED_IMAGE="$ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE"
+    _ACQ_MSB_RESOLVED_IMAGE="$ACQ_DEFAULT_BASE_IMAGE"
     _ACQ_MSB_RESOLVED_IMAGE_SOURCE="acq-base-default"
     return 0
   fi

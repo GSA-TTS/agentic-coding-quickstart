@@ -458,7 +458,7 @@ def test_capability_record_declares_kit_apply():
 
 
 def test_base_sandbox_spec_is_a_v2_sandbox_kit():
-    image = common.OPENCODE_DEVENV_IMAGE
+    image = common.DEFAULT_BASE_IMAGE
     text = kit_sbx.base_sandbox_spec(image)
     assert text.startswith('schemaVersion: "2"\n')
     assert "kind: sandbox\n" in text
@@ -491,7 +491,7 @@ def test_run_opencode_creates_with_every_kit(monkeypatch, tmp_path, capsys):
     base_spec = (base / "spec.yaml").read_text(encoding="utf-8")
     assert 'schemaVersion: "2"\n' in base_spec
     assert "kind: sandbox\n" in base_spec
-    assert common.OPENCODE_DEVENV_IMAGE in base_spec
+    assert common.DEFAULT_BASE_IMAGE in base_spec
     assert _kit_names(argv) == [*BUILTINS, "opencode", "acq-startup-barrier"]
     for path in _kit_flags(argv):
         assert path.is_relative_to(tmp_path / "state" / kit_sbx.KIT_DIR_NAME)
@@ -548,10 +548,10 @@ def test_owned_agents_keep_v2_base_on_every_image(monkeypatch, tmp_path, capsys,
     base = Path(argv[1])
     assert base.name.startswith("acq-base.")
     assert argv[2] == str(ws.resolve())
-    assert argv[argv.index("-t") + 1] == (image or common.OPENCODE_DEVENV_IMAGE)
+    assert argv[argv.index("-t") + 1] == (image or common.DEFAULT_BASE_IMAGE)
     spec = (base / "spec.yaml").read_text(encoding="utf-8")
     assert 'schemaVersion: "2"\nkind: sandbox\n' in spec
-    assert (image or common.OPENCODE_DEVENV_IMAGE) in spec
+    assert (image or common.DEFAULT_BASE_IMAGE) in spec
     assert _kit_names(argv) == [*BUILTINS, *(["opencode"] if agent == "opencode" else []), "acq-startup-barrier"]
 
 
@@ -569,7 +569,7 @@ def test_unknown_sbx_version_still_refuses_before_create(monkeypatch, tmp_path, 
 @pytest.mark.parametrize("agent", ["claude", "codex"])
 def test_existing_unowned_agent_reattaches_without_create(monkeypatch, tmp_path, capsys, typed_path, agent):
     ws = _env(monkeypatch, tmp_path, catalog={"existing": "running"})
-    state.record_write("sbx", "existing", agent=agent, workspace=str(ws), image=common.OPENCODE_DEVENV_IMAGE)
+    state.record_write("sbx", "existing", agent=agent, workspace=str(ws), image=common.DEFAULT_BASE_IMAGE)
     _, selection = kit_sbx.select(agent, [], image_is_default=True)
     kit_sbx.seed_records("existing", selection)
     before = state.record_path("sbx", "existing").read_bytes()

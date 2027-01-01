@@ -351,7 +351,7 @@ python -m qualification run \
   --backend sbx --backend-version "$V" \
   --os "$(uname -s)" --os-build "$(uname -r)" --arch "$(uname -m)" \
   --hypervisor "$HYPERVISOR" \
-  --image ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c \
+  --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b \
   --rev "$(git rev-parse HEAD)" \
   --artifact-sha256 "$ARTIFACT_SHA256" \
   --transcript-dir "$TRANSCRIPT_DIR" \
@@ -389,7 +389,7 @@ for B in msb sbx; do
     --backend "$B" --backend-version "$V" \
     --os "$(uname -s)" --os-build "$(uname -r)" --arch "$(uname -m)" \
     --hypervisor "$HYPERVISOR" \
-    --image ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c \
+    --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b \
     --rev "$(git rev-parse HEAD)" \
     --artifact-sha256 "$ARTIFACT_SHA256" \
     --transcript-dir "$TRANSCRIPT_DIR" \
@@ -400,7 +400,7 @@ done
 
 > `--image` in these snippets is only the transcript's `image=` label; the cell
 > creates from acq's default base image. Keep the label equal to
-> `common.OPENCODE_DEVENV_IMAGE` (`qualification.host` does this automatically;
+> `common.DEFAULT_BASE_IMAGE` (`qualification.host` does this automatically;
 > ADR-0069).
 
 > **Note on the oracle invocation.** The committed oracle is a shebang-executable
