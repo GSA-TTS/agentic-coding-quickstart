@@ -31,8 +31,8 @@ You need `acq` and a USAi key, as in the
    `opencode` stays in the command because mote is added beside it, not as an
    `acq` agent of its own.
 
-   The first sandbox on a computer downloads about 3 GB, so give it several
-   minutes. Later ones take about a minute.
+   The first sandbox on a computer downloads about 1.2 GB and uses about 4 GB of
+   disk, so give it several minutes. Later ones take about a minute.
 
 2. Open a shell in the sandbox:
 
