@@ -292,6 +292,18 @@ EVIL
   assert_output --partial "unknown backend 'bogus'"
 }
 
+# Asking without a terminal left `acq doctor` waiting forever when its input
+# stayed open. Piped input is not an answer either, as in Python.
+@test "doctor: without a terminal it reports and ends, asking and writing nothing" {
+  unset ACQ_BACKEND
+  export XDG_CONFIG_HOME="$STUBDIR/config"
+  run bash -c 'printf "y\n" | "$1" --backend msb doctor' _ "$ACQ"
+  assert_success
+  assert_output --partial 'active backend: msb'
+  refute_output --partial 'as the default backend to'
+  [ ! -e "$XDG_CONFIG_HOME/acq/config.yaml" ]
+}
+
 # With --backend or ACQ_BACKEND set, resolution never reads config.yaml, but the
 # broken pin still breaks every invocation without the override, so doctor
 # reports it as Python's does (its check always reads config.yaml). It still
