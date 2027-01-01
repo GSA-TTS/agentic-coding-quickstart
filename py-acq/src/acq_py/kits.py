@@ -84,7 +84,7 @@ BUILTIN_NEUTRAL_NAMES = tuple(n for n in BUILTIN_KIT_NAMES if n not in PROVIDER_
 # name (``kitspec.AGENT_BUNDLE_KITS``), applied in-guest like every other kit:
 # the opencode kit installs a pinned, SHA-256-verified binary, as Bash does.
 # Only ``opencode`` is a built-in agent kit today; the other known agents
-# select no agent kit but still land on the devenv base (ADR-0030; see
+# select no agent kit but still land on the default base (ADR-0030; see
 # ``commands.common._default_image_for_agent``).
 # ---------------------------------------------------------------------------
 

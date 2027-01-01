@@ -700,7 +700,7 @@ class Cell:
         """oracle 3: create/ls/exec. Returns False (and stops the run) on any failure."""
         n = self.names
         # No ``--image``: the cell creates from acq's own default base image
-        # (``common.OPENCODE_DEVENV_IMAGE``), not a template this oracle pins, so it
+        # (``common.DEFAULT_BASE_IMAGE``), not a template this oracle pins, so it
         # qualifies what acq actually ships (ADR-0069).
         created = self.call(self._b("create", "shell", self.workspace, "--name", n.sandbox, "--json"),
                             timeout=CREATE_TIMEOUT)

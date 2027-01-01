@@ -1691,6 +1691,9 @@ advise_project_env_activation() {
   echo "     acq will not run project activation, 'direnv allow', or 'devenv shell' automatically." >&2
   echo "     If you trust this repo and have approved its .envrc yourself, re-run" >&2
   echo "     this acq command with ACQ_ACTIVATE_PROJECT_ENV=1 to use direnv export." >&2
+  [ -n "$(acq_resolve_neutral_image)" ] && return 0
+  echo "     The default image has no devenv or direnv. To get them, create the sandbox" >&2
+  echo "     with '--image devenv'." >&2
 }
 
 acq_session_is_user() {
@@ -2141,11 +2144,11 @@ note_publish_ignored_on_reattach() {
 # image (or nothing if none was requested).
 acq_resolve_neutral_image() {
   if [ -n "${ACQ_IMAGE_FLAG:-}" ]; then
-    printf '%s\n' "$ACQ_IMAGE_FLAG"
+    acq_expand_image_name "$ACQ_IMAGE_FLAG"
     return 0
   fi
   if [ -n "${ACQ_IMAGE:-}" ]; then
-    printf '%s\n' "$ACQ_IMAGE"
+    acq_expand_image_name "$ACQ_IMAGE"
     return 0
   fi
   return 0
@@ -7576,29 +7579,37 @@ else
   warn "diagnostic is not running as the agent user" "run sandbox diagnostics as the unprivileged agent user"
 fi
 
-if [ -d /nix ]; then
-  ok "/nix exists"
-  if [ -w /nix 2>/dev/null ]; then
-    ok "/nix is writable"
-  else
-    warn "/nix is not writable" "mount or bake a writable Nix store at /nix for devenv/cache reuse"
-  fi
+# The default image leaves out Nix, devenv and direnv on purpose, so having none
+# of them is a fact to report, not a fault. Having only some of them is a fault.
+if [ ! -d /nix ] && ! command -v nix >/dev/null 2>&1 \
+    && ! command -v devenv >/dev/null 2>&1 && ! command -v direnv >/dev/null 2>&1; then
+  printf '  info: no Nix, devenv or direnv in this image (most projects do not need them)\n'
+  printf '        for a devenv project, recreate the sandbox with: --image devenv\n'
 else
-  warn "/nix is missing" "use a devenv-capable image with its Nix store at /nix"
-fi
-
-for tool in nix devenv direnv; do
-  if command -v "$tool" >/dev/null 2>&1; then
-    ver=$($tool --version 2>/dev/null | head -n1 || true)
-    if [ -n "$ver" ]; then
-      ok "$tool is on PATH ($ver)"
+  if [ -d /nix ]; then
+    ok "/nix exists"
+    if [ -w /nix 2>/dev/null ]; then
+      ok "/nix is writable"
     else
-      ok "$tool is on PATH"
+      warn "/nix is not writable" "mount or bake a writable Nix store at /nix for devenv/cache reuse"
     fi
   else
-    warn "$tool is not on PATH" "install $tool in the base image or a create-time kit"
+    warn "/nix is missing" "use a devenv-capable image with its Nix store at /nix"
   fi
-done
+
+  for tool in nix devenv direnv; do
+    if command -v "$tool" >/dev/null 2>&1; then
+      ver=$($tool --version 2>/dev/null | head -n1 || true)
+      if [ -n "$ver" ]; then
+        ok "$tool is on PATH ($ver)"
+      else
+        ok "$tool is on PATH"
+      fi
+    else
+      warn "$tool is not on PATH" "install $tool in the base image or a create-time kit"
+    fi
+  done
+fi
 
 if [ -w /home/agent ]; then
   ok "/home/agent is writable"

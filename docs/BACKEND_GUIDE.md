@@ -612,21 +612,52 @@ Verify the whole path live on a sandbox-capable host with
 `./scripts/verify-image-override` (builds a tiny marked image, creates a sandbox
 on each installed backend with `--image`, and confirms the custom image booted).
 
-### Default OpenCode generic base
+### Default base image
 
-`acq run opencode .` uses the same immutable generic base on both backends:
+`acq run opencode .` uses the same small, immutable image on both backends:
+
+```text
+ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000
+```
+
+It holds what the built-in kits and everyday work need: git, GitHub CLI, curl, jq,
+ripgrep, Node and npm, Python with `venv` and pip, and an SSH client. It covers
+Linux amd64 and arm64.
+
+`acq` applies the pinned OpenCode agent kit with the support kits and fails before
+provisioning if that kit cannot be fetched, is malformed, or does not declare the
+expected OpenCode metadata and entrypoint. Passing `--kit` adds a kit; it cannot
+remove the required OpenCode kit. SBX injects this base with `--template` and
+explicitly launches the kit-declared entrypoint, rather than using an OpenCode
+template.
+
+### The devenv image: Nix, Docker, Go, Java, compilers
+
+The default image does not have these. If your project needs one of them, ask for
+the larger image when you create the sandbox:
+
+```bash
+./acq run opencode /path/to/your/project --image devenv
+```
+
+Use `export ACQ_IMAGE=devenv` to choose it every time. `devenv` is short for this
+pinned image, which was the default before:
 
 ```text
 ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c
 ```
 
-The digest was derived from `ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell:2.1.0`
-on 2026-10-30 and covers published Linux amd64 and arm64 manifests. `acq` applies
-the pinned OpenCode agent kit with the support kits and fails before provisioning
-if that kit cannot be fetched, is malformed, or does not declare the expected
-OpenCode metadata and entrypoint. Passing `--kit` adds a kit; it cannot remove the
-required OpenCode kit. SBX injects this base with `--template` and explicitly
-launches the kit-declared entrypoint, rather than using an OpenCode template.
+It was derived from `ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell:2.1.0` on
+2026-10-30. The OpenCode kit applies to it exactly as it does to the default.
+
+| You see | What to do |
+|---------|------------|
+| `devenv`, `nix` or `direnv`: command not found | Recreate with `--image devenv` |
+| `docker`: command not found | Recreate with `--image devenv`, or add the `oci-engine` kit |
+| `gcc` or `make`: command not found, or `npm install` fails while compiling a package | In the sandbox, run `sudo apt-get update && sudo apt-get install -y make gcc g++ libc6-dev` |
+| `go` or `java`: command not found | Recreate with `--image devenv`, or install it with `apt-get` as above |
+
+### Custom images and existing sandboxes
 
 An explicit MSB image override or explicit SBX `--template` retains its existing
 custom-image behavior. The obsolete `opencode-ai` postinstall recovery is not used

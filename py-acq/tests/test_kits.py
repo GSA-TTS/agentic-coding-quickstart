@@ -773,7 +773,7 @@ def test_run_opencode_selects_devenv_and_applies_kit(monkeypatch, tmp_path, caps
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "opencode", str(ws), "--name", "oc-box", "--json")
     assert rc == 0
     data = doc["data"]
-    assert data["image"] == cli.OPENCODE_DEVENV_IMAGE
+    assert data["image"] == cli.DEFAULT_BASE_IMAGE
     assert data["kit"] == "opencode"
     assert data["entrypoint"] == "opencode"
     assert kits.kit_applied_read("msb", "oc-box")["kit"] == "opencode"
@@ -792,7 +792,7 @@ def test_run_shell_keeps_no_kit(monkeypatch, tmp_path, capsys):
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "sh-box", "--json")
     assert rc == 0
     data = doc["data"]
-    assert data["image"] == cli.OPENCODE_DEVENV_IMAGE
+    assert data["image"] == cli.DEFAULT_BASE_IMAGE
     assert data["kit"] is None
     assert data["entrypoint"] is None
     assert kits.kit_applied_read("msb", "sh-box") is None
@@ -816,7 +816,7 @@ def test_run_claude_ignores_team_kits(monkeypatch, tmp_path, capsys):
     data = doc["data"]
     assert data["kit"] is None  # claude is not a built-in agent kit
     assert data["kits"][-1] == "opencode"  # ...but the extra kit was applied
-    assert data["image"] == cli.OPENCODE_DEVENV_IMAGE
+    assert data["image"] == cli.DEFAULT_BASE_IMAGE
     assert kits.kit_applied_read("msb", "cl-box") is None
 
 
@@ -854,7 +854,7 @@ def test_run_kit_explicit_override_wins(monkeypatch, tmp_path, capsys):
     rc, doc = _invoke(capsys, "--backend", "msb", "run", "shell", str(ws), "--name", "sh-box", "--kit", "opencode", "--json")
     assert rc == 0
     data = doc["data"]
-    assert data["image"] == cli.OPENCODE_DEVENV_IMAGE
+    assert data["image"] == cli.DEFAULT_BASE_IMAGE
     assert data["kit"] == "opencode"
     assert data["entrypoint"] == "opencode"
     assert kits.kit_applied_read("msb", "sh-box")["kit"] == "opencode"
@@ -1038,7 +1038,7 @@ def test_launch_uses_recorded_entrypoint(monkeypatch, tmp_path, capsys):
 # stack pins the patterns repo/ref/dir in ``acq.backends/common.sh`` and the
 # default devenv base in ``acq.backends/agents.sh``; the Python package carries
 # the same values independently (``kits.CONTROL_PLANE_REPO``/``_REF``/``_DIR``
-# and ``commands.common.OPENCODE_DEVENV_IMAGE``). Neither side derives one from
+# and ``commands.common.DEFAULT_BASE_IMAGE``). Neither side derives one from
 # the other, so a bump applied to one side only is silent drift: an agent could
 # be launched on one base image while the bundle is fetched at another ref, or a
 # wrong dir could resolve to a kit path that does not exist.
@@ -1148,11 +1148,22 @@ def test_patterns_kit_dir_matches_python_control_plane_dir():
         )
 
 
-def test_default_devenv_image_matches_python_default_image():
-    bash_image = _bash_pin("acq.backends/agents.sh", "ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE")
-    if bash_image != commands_common.OPENCODE_DEVENV_IMAGE:
+def test_devenv_image_matches_bash():
+    assert _bash_pin("acq.backends/agents.sh", "ACQ_DEVENV_IMAGE") == commands_common.DEVENV_IMAGE
+
+
+def test_default_base_image_digest_is_real():
+    """Blocks a merge until the slim image is published and its digest is pinned."""
+    assert not commands_common.DEFAULT_BASE_IMAGE.endswith("0" * 64), (
+        "pin the published slim-shell digest (see the PENDING note in acq.backends/agents.sh)"
+    )
+
+
+def test_default_base_image_matches_python_default_image():
+    bash_image = _bash_pin("acq.backends/agents.sh", "ACQ_DEFAULT_BASE_IMAGE")
+    if bash_image != commands_common.DEFAULT_BASE_IMAGE:
         pytest.fail(
-            f"acq.backends/agents.sh ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE={bash_image!r}, "
-            f"but commands.common.OPENCODE_DEVENV_IMAGE is "
-            f"{commands_common.OPENCODE_DEVENV_IMAGE!r}"
+            f"acq.backends/agents.sh ACQ_DEFAULT_BASE_IMAGE={bash_image!r}, "
+            f"but commands.common.DEFAULT_BASE_IMAGE is "
+            f"{commands_common.DEFAULT_BASE_IMAGE!r}"
         )

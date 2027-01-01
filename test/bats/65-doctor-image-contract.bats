@@ -122,3 +122,18 @@ load 'helper'
   assert_output --partial 'fix: install the neutral shell hook directory at /home/agent/.rc.d'
   assert_output --partial 'warning: no shell startup hook for ~/.rc.d found'
 }
+
+@test "doctor script: an image with no Nix tooling is information, not a warning" {
+  [ ! -d /nix ] || skip "host has /nix"
+  local home="$STUBDIR/agent-home-slim" script="$STUBDIR/image-doctor.sh"
+  mkdir -p "$home"
+  bash -c '. "'"$REPO_ROOT"'/acq.backends/common.sh"; acq_image_contract_doctor_script' > "$script"
+
+  run env HOME="$home" PATH=/usr/bin:/bin sh "$script"
+
+  assert_success
+  assert_output --partial 'info: no Nix, devenv or direnv in this image'
+  assert_output --partial 'recreate the sandbox with: --image devenv'
+  refute_output --partial 'warning: /nix is missing'
+  refute_output --partial 'is not on PATH'
+}

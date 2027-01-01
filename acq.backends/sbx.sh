@@ -678,8 +678,9 @@ _acq_backend_provision_unlocked() {
   if command -v acq_resolve_neutral_image >/dev/null 2>&1; then
     _neutral_image=$(acq_resolve_neutral_image)
   fi
-  if [ "$agent" = "opencode" ] && [ "$_user_template" -eq 0 ] && [ -z "$_neutral_image" ]; then
-    _tf=(--template "$ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE")
+  if [ "$agent" = "opencode" ] && [ "$_user_template" -eq 0 ] \
+     && { [ -z "$_neutral_image" ] || acq_is_base_image "$_neutral_image"; }; then
+    _tf=(--template "${_neutral_image:-$ACQ_DEFAULT_BASE_IMAGE}")
     ACQ_REQUIRED_AGENT_KIT="opencode"
     ACQ_DEFAULT_OPENCODE_GENERIC=1
   else
@@ -692,7 +693,7 @@ _acq_backend_provision_unlocked() {
       echo "acq(sbx):   honoring your --template and ignoring --image (ADR-0022)." >&2
     else
       _tf=(--template "$_neutral_image")
-      if [ "${_ACQ_SBX_IMAGE_NOTICE_SHOWN:-0}" != "1" ]; then
+      if ! acq_is_base_image "$_neutral_image" && [ "${_ACQ_SBX_IMAGE_NOTICE_SHOWN:-0}" != "1" ]; then
         _ACQ_SBX_IMAGE_NOTICE_SHOWN=1
         echo "acq(sbx): using custom base image via 'sbx create --template $_neutral_image' (ADR-0022)." >&2
         echo "acq(sbx):   Ensure the AGENT matches the image's agent variant, the image meets the" >&2

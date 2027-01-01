@@ -236,7 +236,8 @@ Global flags (before the subcommand):
                        ACQ_IMAGE. Precedence: --image > ACQ_IMAGE > backend
                        var/default (a set ACQ_MSB_IMAGE wins, with a notice). The
                        image must satisfy the base-image contract in
-                       docs/BACKEND_GUIDE.md.
+                       docs/BACKEND_GUIDE.md. `--image devenv` picks acq's larger
+                       image with Nix, devenv, a Docker engine and compilers.
   ACQ_ACTIVATE_PROJECT_ENV=1
                        Opt in to using already-approved `direnv export` for
                        workspaces with .envrc. Devenv-only files are detected and

@@ -37,7 +37,7 @@ def test_host_image_label_is_acq_default_base_image():
     """The transcript's ``image=`` label is the image the cell creates from (ADR-0069)."""
     from acq_py.commands import common
 
-    assert host.IMAGE == common.OPENCODE_DEVENV_IMAGE
+    assert host.IMAGE == common.DEFAULT_BASE_IMAGE
 
 
 def test_canary_default_image_is_acq_default_base_image():
@@ -46,7 +46,7 @@ def test_canary_default_image_is_acq_default_base_image():
 
     canary = (REPO_ROOT / "scripts" / "qualify-msb-ro-mount").read_text(encoding="utf-8")
     match = re.search(r'IMAGE="\$\{QUALIFY_IMAGE:-([^}]+)\}"', canary)
-    assert match and match.group(1) == common.OPENCODE_DEVENV_IMAGE
+    assert match and match.group(1) == common.DEFAULT_BASE_IMAGE
 
 
 def run(cwd, *args):

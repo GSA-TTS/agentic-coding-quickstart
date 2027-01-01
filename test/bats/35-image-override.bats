@@ -94,17 +94,29 @@ _create_line() { printf '%s\n' "$(cat "$CALLS")" | grep "^$1 create"; }
   assert_output --partial 'most-specific wins'
 }
 
-@test "image(msb): shell agent uses acq's pinned devenv base, not Docker's template" {
+@test "image(msb): shell agent uses acq's pinned default base, not Docker's template" {
   _msb_create -- create shell "$IMGPROJ"
-  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
+  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
   refute_regex "$(_create_line msb)" 'docker\.io/docker/sandbox-templates:shell-docker'
 }
 
-@test "image(msb): default opencode uses the pinned generic devenv base" {
+@test "image(msb): default opencode uses the pinned default base" {
   _msb_create -- create opencode --name imgopencode "$IMGPROJ"
   local line; line=$(_create_line msb)
-  assert_regex "$line" 'ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
+  assert_regex "$line" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
   refute_regex "$line" 'devenv-opencode|sandbox-templates:opencode-docker'
+}
+
+@test "image(msb): --image devenv picks the pinned devenv image and keeps the OpenCode kit" {
+  _msb_create -- create opencode --name imgdevenv --image devenv "$IMGPROJ"
+  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
+  # The unpinned npm fallback is for custom images only.
+  refute_regex "$(cat "$CALLS")" 'npm install -g opencode-ai'
+}
+
+@test "image(msb): ACQ_IMAGE=devenv picks the pinned devenv image" {
+  _msb_create ACQ_IMAGE=devenv -- create shell "$IMGPROJ"
+  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
 }
 
 @test "image(msb): claude/cursor derive their real product template tags" {
@@ -187,9 +199,17 @@ _sbx_create() { # CREATE_ARGS... (with optional leading ENV via `env`)
 @test "image(sbx): default opencode injects the pinned generic template" {
   _sbx_create ACQ_BACKEND=sbx "$ACQ" create opencode "$IMGPROJ"
   local line; line=$(_create_line sbx)
-  assert_regex "$line" '--template ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
+  assert_regex "$line" '--template ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
   assert_regex "$line" " shell ${IMGPROJ} .+:ro$"
   refute_regex "$line" 'devenv-opencode|sandbox-templates:opencode-docker'
+}
+
+@test "image(sbx): --image devenv is acq's own image, not a custom one" {
+  _sbx_create ACQ_BACKEND=sbx "$ACQ" create opencode --image devenv "$IMGPROJ"
+  local line; line=$(_create_line sbx)
+  assert_regex "$line" '--template ghcr\.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c'
+  assert_regex "$line" " shell ${IMGPROJ} .+:ro$"
+  refute_output --partial 'using custom base image'
 }
 
 @test "image(reattach): --image on an existing sandbox warns and does not re-provision" {

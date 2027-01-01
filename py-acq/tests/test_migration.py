@@ -370,7 +370,7 @@ def test_recreate_preserves_host_record(monkeypatch, tmp_path, capsys):
     (tmp_path / "w").mkdir()
     workspace = os.path.realpath(tmp_path / "w")
     _write_record("msb", "sec", {**_SEC_RECORD, "workspace": workspace,
-                                "image": cli.OPENCODE_DEVENV_IMAGE})
+                                "image": cli.DEFAULT_BASE_IMAGE})
     monkeypatch.setenv("ACQ_SECURITY_MOUNT_STATE", json.dumps({"sec": "missing"}))
 
     rc, doc = _invoke(capsys, "--backend", "msb", "create", "--recreate", "sec", "--yes", "--json")

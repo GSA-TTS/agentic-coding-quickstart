@@ -111,7 +111,7 @@ _CLONE_HELP = (
 )
 KNOWN_AGENTS = common.KNOWN_AGENTS
 DEFAULT_GUEST_WORKSPACE = common.DEFAULT_GUEST_WORKSPACE
-OPENCODE_DEVENV_IMAGE = common.OPENCODE_DEVENV_IMAGE
+DEFAULT_BASE_IMAGE = common.DEFAULT_BASE_IMAGE
 SUBSTRATE_STATE_ENV = lifecycle.SUBSTRATE_STATE_ENV
 _adapter = common._adapter
 _supports = common._supports
@@ -294,7 +294,7 @@ def build_parser() -> _Parser:
     create_parser.add_argument("path", nargs="?", help="workspace directory to mount")
     create_parser.add_argument("extra_paths", nargs="*", help="additional PATH[:ro] mounts")
     create_parser.add_argument("--name", help="explicit sandbox name (default: derived from agent+path)")
-    create_parser.add_argument("--image", help="base image override (default: the devenv shell image)")
+    create_parser.add_argument("--image", help="base image override; 'devenv' picks acq's larger image with Nix, devenv and a Docker engine")
     create_parser.add_argument("--kit", action="append", help=_KIT_HELP)
     create_parser.add_argument("--no-provider-kits", action="store_true", help=_NO_PROVIDER_KITS_HELP)
     create_parser.add_argument("--clone", action="store_true", help=_CLONE_HELP)

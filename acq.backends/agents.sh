@@ -11,9 +11,33 @@
 # shellcheck disable=SC2034
 ACQ_KNOWN_AGENTS=" claude codex copilot cursor docker-agent droid gemini kiro opencode shell "
 
-# Derived from ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell:2.1.0 on
-# 2026-10-30; covers published Linux amd64 and arm64 manifests.
-ACQ_DEFAULT_OPENCODE_DEVENV_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c"
+# acq's two base images. Both are agent-less and cover Linux amd64 and arm64.
+# Keep them equal to py-acq's commands/common.py; tests compare the pairs.
+#
+# The default: small, with what the built-in kits need.
+# PENDING: the all-zero digest stands in until slim-shell:1.0.0 is published.
+ACQ_DEFAULT_BASE_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+# Opt in with `--image devenv`: adds Nix, devenv, direnv, a Docker engine, Go,
+# Java and compilers. Derived from devenv-shell:2.1.0 on 2026-10-30.
+ACQ_DEVENV_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c"
+
+# acq_expand_image_name REF — the short name `devenv` becomes its pinned image;
+# any other reference is returned unchanged.
+acq_expand_image_name() {
+  case "$1" in
+    devenv) printf '%s\n' "$ACQ_DEVENV_IMAGE" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+
+# acq_is_base_image REF — 0 when REF is one of acq's own pinned base images, so
+# the pinned agent kit applies to it the same way as to the default.
+acq_is_base_image() {
+  case "$1" in
+    "$ACQ_DEFAULT_BASE_IMAGE"|"$ACQ_DEVENV_IMAGE") return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 acq_known_agents() {
   printf '%s\n' claude codex copilot cursor docker-agent droid gemini kiro opencode shell

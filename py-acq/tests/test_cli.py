@@ -251,7 +251,7 @@ def test_cli_reexports_everything_the_command_modules_own_that_callers_address()
         "_workspace_from_record", "_slugify", "_derive_name",
         "_parse_secret_scope_service", "_parse_secret_ls_scope",
         "_ADAPTER_ERRORS", "KNOWN_AGENTS", "DEFAULT_GUEST_WORKSPACE",
-        "OPENCODE_DEVENV_IMAGE",
+        "DEFAULT_BASE_IMAGE",
     ):
         assert getattr(cli, name) is getattr(common, name), name
     assert cli._resolve_image is lifecycle._resolve_image

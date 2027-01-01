@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from acq_py import cli, migration, state
+from acq_py.commands import common, lifecycle
 from fresh_fixture import fresh_fixture as _fresh_fixture
 from fresh_fixture import qualified_session_fixture
 
@@ -237,18 +238,31 @@ def test_create_unknown_agent_fails_closed(monkeypatch, tmp_path, capsys):
 
 
 def test_default_image_resolution():
-    # ADR-0030: the default base image is the pinned devenv shell image for EVERY
+    # ADR-0083: the default base image is the pinned slim image for EVERY
     # agent (harness installation is deferred to kits). The per-agent
     # sandbox-templates mapping is collapsed to a single default.
     for agent in ("shell", "opencode", "claude", "cursor", "codex", "droid", "gemini"):
-        assert cli._default_image_for_agent(agent) == cli.OPENCODE_DEVENV_IMAGE
+        assert cli._default_image_for_agent(agent) == cli.DEFAULT_BASE_IMAGE
+
+
+def test_devenv_short_name_selects_the_pinned_devenv_image(monkeypatch):
+    monkeypatch.delenv("ACQ_MSB_IMAGE", raising=False)
+    monkeypatch.delenv("ACQ_IMAGE", raising=False)
+    devenv = common.DEVENV_IMAGE
+    assert cli._resolve_image("devenv", "opencode") == devenv
+    monkeypatch.setenv("ACQ_IMAGE", "devenv")
+    assert cli._resolve_image(None, "opencode") == devenv
+    # It is acq's own image, so a kit needs no substrate check before it applies.
+    assert lifecycle._substrate_gaps(devenv) == []
+    assert lifecycle._image_is_default({"image": devenv})
+    assert not lifecycle._image_is_default({"image": "docker.io/library/debian"})
 
 
 def test_image_override_precedence(monkeypatch):
     for name in ("ACQ_IMAGE", "ACQ_MSB_IMAGE"):
         monkeypatch.delenv(name, raising=False)
 
-    assert cli._resolve_image(None, "opencode") == cli.OPENCODE_DEVENV_IMAGE
+    assert cli._resolve_image(None, "opencode") == cli.DEFAULT_BASE_IMAGE
 
     monkeypatch.setenv("ACQ_MSB_IMAGE", "msb-image")
     assert cli._resolve_image(None, "opencode") == "msb-image"

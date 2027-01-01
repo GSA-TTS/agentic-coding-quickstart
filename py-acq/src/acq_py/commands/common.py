@@ -49,21 +49,40 @@ KNOWN_AGENTS = frozenset(
 # (mirrors the legacy ``_acq_msb_workspace_for`` default, ADR-0011).
 DEFAULT_GUEST_WORKSPACE = "/home/agent"
 
-# The default base image (ADR-0030): a generic, agent-less devenv-enabled base for
-# EVERY agent. Agent harness installation is deferred to kits (starting with
+# acq's two base images, generic and agent-less (ADR-0030, ADR-0083). The default is
+# the small one, for EVERY agent. Agent harness installation is deferred to kits (starting with
 # opencode), so the base image no longer differs per agent; an explicit
 # ``--image``/``ACQ_IMAGE``/``ACQ_MSB_IMAGE`` override is the only way to change it
-# (ADR-0022 precedence). The devenv base is agent-less: the agent binary is
+# (ADR-0022 precedence). Both are agent-less: the agent binary is
 # installed by the pinned opencode kit at create time (see ``commands.lifecycle._apply_agent_kit``).
 #
-# TODO(quarterly): the digest below is a real, reproducible pin — re-reviewed on
-# the quarterly cadence (ADR-0030). It is sourced from the devenv image VERSION /
-# Dockerfile pins in ``integrations/isolation/images/devenv/`` (devenv-shell:2.1.0)
-# and the upstream ``acq.backends/agents.sh`` default.
-OPENCODE_DEVENV_IMAGE = (
+# TODO(quarterly): the digests below are re-reviewed on the quarterly cadence
+# (ADR-0030). They come from ``integrations/isolation/images/slim/`` and
+# ``integrations/isolation/images/devenv/`` (devenv-shell:2.1.0) in the patterns
+# repository, and must equal the pins in ``acq.backends/agents.sh``.
+# PENDING: the all-zero digest stands in until slim-shell:1.0.0 is published.
+DEFAULT_BASE_IMAGE = (
+    "ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@"
+    "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+)
+
+# Opt in with ``--image devenv``: adds Nix, devenv, direnv, a Docker engine, Go,
+# Java and compilers.
+DEVENV_IMAGE = (
     "ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@"
     "sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c"
 )
+
+# Images acq pins itself. A kit applies to either as it does to the default; any
+# other reference is a custom image.
+BASE_IMAGES = frozenset({DEFAULT_BASE_IMAGE, DEVENV_IMAGE})
+
+_IMAGE_NAMES = {"devenv": DEVENV_IMAGE}
+
+
+def expand_image_name(image: str) -> str:
+    """Turn the short name ``devenv`` into its pinned image; return any other reference unchanged."""
+    return _IMAGE_NAMES.get(image, image)
 
 
 def _adapter(backend: str):
@@ -87,12 +106,12 @@ def _supports(backend: str, capability: str) -> bool:
 
 
 def _default_image_for_agent(agent: str) -> str:
-    """The default base image: the pinned devenv shell image for every agent.
+    """The default base image: the pinned slim image for every agent.
 
     The ``agent`` argument is retained for signature compatibility with the
     per-agent mapping it replaced, but it no longer selects a different image.
     """
-    return OPENCODE_DEVENV_IMAGE
+    return DEFAULT_BASE_IMAGE
 
 
 def _usage_failure(

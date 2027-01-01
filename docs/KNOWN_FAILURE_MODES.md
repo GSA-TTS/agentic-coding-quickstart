@@ -4482,7 +4482,7 @@ set they were created with.
 ./acq run opencode /path/to/your/project
 ```
 
-The new default uses the pinned generic `devenv-shell` image and validates the
+The new default uses acq's pinned base image and validates the
 pinned OpenCode kit before provisioning. If that validation fails, correct the
 pinned kit availability or metadata rather than falling back to an unpinned npm
 installation.

@@ -369,8 +369,8 @@ def _kit_update_locked(name: str, emit_json: bool, backend: str) -> int:
     sock = ssh_agent.ensure_forward(name)
     try:
         cli_kits, extras = kit_msb.cli_kits_read(name)
-        image = (record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE
-        kit_set = kit_msb.select(agent, cli_kits, image_is_default=image == common.OPENCODE_DEVENV_IMAGE,
+        image = (record or {}).get("image") or common.DEFAULT_BASE_IMAGE
+        kit_set = kit_msb.select(agent, cli_kits, image_is_default=image in common.BASE_IMAGES,
                                  extras=extras)
     except kitspec.KitSelectionError as exc:
         return common._operational_failure("kit update", errors.VALIDATION_FAILED, str(exc),
@@ -413,10 +413,10 @@ def _kit_update_sbx(name: str, record: dict | None, emit_json: bool) -> int:
     the refresh then reports that the sandbox must be recreated.
     """
     agent = (record or {}).get("agent") or "shell"
-    image = (record or {}).get("image") or common.OPENCODE_DEVENV_IMAGE
+    image = (record or {}).get("image") or common.DEFAULT_BASE_IMAGE
     try:
         cli_kits, extras = kit_msb.cli_kits_read(name, backend="sbx")
-        kit_set, selection = kit_sbx.select(agent, cli_kits, image_is_default=image == common.OPENCODE_DEVENV_IMAGE,
+        kit_set, selection = kit_sbx.select(agent, cli_kits, image_is_default=image in common.BASE_IMAGES,
                                             extras=extras)
     except kitspec.KitSelectionError as exc:
         return common._operational_failure("kit update", errors.VALIDATION_FAILED, str(exc),

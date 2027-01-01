@@ -20,7 +20,7 @@ selection = fresh_fixtures.selection
 def sdk_route(fresh_operational, monkeypatch):
     operational = fresh_operational
     events = operational.events
-    record = {"agent": "opencode", "image": common.OPENCODE_DEVENV_IMAGE,
+    record = {"agent": "opencode", "image": common.DEFAULT_BASE_IMAGE,
               "workspace": "/work"}
     held = []
 
