@@ -656,6 +656,9 @@ The release-please version-management contract is:
 
 **No manual version bumping is required** — just use correct commit types!
 
+[ADR-0083](docs/adr/0083-calendar-versioning.md) proposes date-based versions for
+stable releases after 5.0.0. Until that switch is made, the rules above apply.
+
 ---
 
 ## Questions or Issues?
