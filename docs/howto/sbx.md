@@ -86,8 +86,8 @@ sbx login
 ```bash
 sbx version
 
-# Expected output (single line):
-# sbx version: v0.32.0 <commit-sha>
+# Expected output (single line). acq needs 0.39.0 or newer:
+# sbx version: v0.39.0 <commit-sha>
 ```
 
 ---

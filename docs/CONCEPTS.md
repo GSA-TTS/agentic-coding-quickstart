@@ -155,7 +155,7 @@ has a few mechanics worth knowing. Rather than duplicate them here, see the
   [sbx how-to guide](howto/sbx.md) for the sbx-specific clone story.
 - **msb** — `--clone` is emulated with a managed host-side scratch clone
   mounted in place of the primary; see the
-  [Backend Guide](BACKEND_GUIDE.md#disposable-primary-clone) for mechanics and
+  [Backend Guide](BACKEND_GUIDE.md#disposable-primary---clone) for mechanics and
   the divergences from sbx (a git clone carries committed state only).
 
 ---
