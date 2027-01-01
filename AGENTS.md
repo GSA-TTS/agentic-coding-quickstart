@@ -26,7 +26,7 @@ review_cycle: "quarterly"
 
 ## Quick Reference
 
-Working **on this repository**? These are the commands you need most. Every rule
+These are the commands you need most. Every rule
 below still applies.
 
 | To | Run from the repository root |
