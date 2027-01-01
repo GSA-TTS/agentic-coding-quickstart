@@ -1,42 +1,24 @@
 # Agentic Coding Quickstart
 
-> **Audience:** Federal teams using AI coding agents \
-> **Purpose:** Get AI coding agents running safely inside isolated sandboxes, connected to USAi (the GSA-hosted LLM gateway at `api.gsa.usai.gov`)
+Run an AI coding agent on your own computer, inside a sandbox: it works in the
+folder you give it, and its network access is limited. It's set up for federal
+teams and connects to USAi, the GSA-hosted LLM gateway at `api.gsa.usai.gov`, so a
+USAi key is enough to start.
 
-**In one sentence:** this quickstart gets you running an AI coding agent connected to USAi in under 5 minutes, using `acq`, a CLI tool provided here.
+One command, `acq`, does the setup.
 
-**`acq`** is the entry point. It runs your agent inside an isolated sandbox and
-configures the environment for federal usage. To provide that isolation, it uses **`msb`**
-(microsandbox), a lightweight, open-source microVM runtime.
+| You want to | Go to |
+| --- | --- |
+| Get started | [5-Minute Quickstart](#5-minute-quickstart) |
+| Fix an error | [First-Run Snags](#first-run-snags), then [Known Failure Modes](docs/KNOWN_FAILURE_MODES.md) |
+| Look up a command | [Everyday commands](#everyday-commands) |
+| Know why it runs in a sandbox | [Why Sandboxes?](#why-sandboxes) |
+| Set up your project to federal standards | [Playbook](https://github.com/GSA-TTS/agentic-coding-playbook) |
+| Work on this repository | [CONTRIBUTING.md](CONTRIBUTING.md), and [AGENTS.md](AGENTS.md) for AI agents |
 
-> acq is designed to support multiple isolation backends. A Docker Sandboxes (**`sbx`**) backend
-> is also supported. See [docs/howto/sbx.md](docs/howto/sbx.md) for sbx setup and
-> [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md) for how the two backends compare.
-
-## Agentic Coding Ecosystem
-
-**Your journey:** This repository is part of a three-repo ecosystem.
-
-| Repo                                                                                  | Purpose       | When to Use                           |
-| ------------------------------------------------------------------------------------- | ------------- | ------------------------------------- |
-| **[Quickstart](https://github.com/GSA-TTS/agentic-coding-quickstart)** (you are here) | Get running   | First day setup, sandboxing + USAi config    |
-| **[Playbook](https://github.com/GSA-TTS/agentic-coding-playbook)**                    | Do it right   | Repo setup, standards, best practices |
-| **[Patterns](https://github.com/GSA-TTS/agentic-coding-patterns)**                    | Share & learn | Community patterns, lessons learned   |
-
-Once you complete this Quickstart to get your environment working, use the Playbook to set up your projects properly, and visit Patterns to share what you learn.
-
----
-
-## Why Sandboxes?
-
-AI coding agents can read files, write code, and execute commands. That makes them potent agents of chaos if they're compromised. Running them in sandboxes provides:
-
-- **Isolation** — Agent shouldn't be able to access the full host system; they should be limited both the filesystem and network access
-- **Secret protection** — Secrets are injected into outgoing requests, so the actual secret is never available to the agent for exfiltration
-- **Reproducibility** — Agents should have a consistent configuration tailored to their operating context every time they run
-- **Audit trail** — Hard boundaries for what the agent can do, potentially logging violations
-
-For the full comparison of the two backends and their tradeoffs, see [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md).
+> [!IMPORTANT]
+> This is for local development of Low and Moderate impact code. It isn't an
+> authorized production environment. Don't put PII or CUI in it.
 
 ---
 
@@ -102,36 +84,41 @@ irm https://github.com/GSA-TTS/agentic-coding-quickstart/releases/download/v4.3.
 
 <!-- x-release-please-end -->
 
-> **Installer versions:** these one-liners fetch the installers published with
-> the pinned GSA-TTS release, and the rest of this step describes them. The
-> `install.sh` and `install.ps1` in this repository are dual-channel installers:
-> the default Bash route retains stable installation behavior. Their explicit
-> pinned Python preview route installs a checksum-verified release archive, with an independent
-> `SHA256SUMS` pin and opportunistic GitHub attestation verification. The preview does not probe or install a backend, choose
-> a package manager, install Git Bash, or edit PATH.
-> See [acq v1 installers](docs/howto/acq.md#acq-v1-installers).
->
-> **Windows Python M1 preview:** a stable release installer defaults to the
-> ordinary Bash channel. To install a published Python preview, download the
-> preview installer and invoke it with its explicit published RC pin:
->
-> ```powershell
-> .\install.ps1 -Channel python -Version 5.0.0-rc.N
-> ```
->
-> Replace `5.0.0-rc.N` only with the preview release pin supplied in that
-> release's notes; this repository does not claim that a preview is published.
->
-> **Windows with the M1 preview installer:** ordinary `acq` remains the Bash
-> default and needs Git for Windows. Use `acq-python` or `ACQ_IMPL=python` to
-> select the managed Python preview runtime (`py-acq\runtime\python.exe`);
-> `ACQ_RUNTIME` (an absolute path to `python.exe`) selects an IT-approved
-> interpreter instead. If no Python interpreter qualifies, the explicit preview
-> command stops with the remedies rather than falling back to Bash. The launcher runs
-> under your PowerShell execution policy, so a default Windows 11 client needs
-> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (see
-> [First-Run Snags](#first-run-snags)). Details:
-> [Which implementation runs on Windows](docs/howto/acq.md#which-implementation-runs-on-windows).
+<details>
+<summary>Installer versions and the Python preview (most people can skip this)</summary>
+
+**Installer versions:** these one-liners fetch the installers published with
+the pinned GSA-TTS release, and the rest of this step describes them. The
+`install.sh` and `install.ps1` in this repository are dual-channel installers:
+the default Bash route retains stable installation behavior. Their explicit
+pinned Python preview route installs a checksum-verified release archive, with an independent
+`SHA256SUMS` pin and opportunistic GitHub attestation verification. The preview does not probe or install a backend, choose
+a package manager, install Git Bash, or edit PATH.
+See [acq v1 installers](docs/howto/acq.md#acq-v1-installers).
+
+**Windows Python M1 preview:** a stable release installer defaults to the
+ordinary Bash channel. To install a published Python preview, download the
+preview installer and invoke it with its explicit published RC pin:
+
+```powershell
+.\install.ps1 -Channel python -Version 5.0.0-rc.N
+```
+
+Replace `5.0.0-rc.N` only with the preview release pin supplied in that
+release's notes; this repository does not claim that a preview is published.
+
+**Windows with the M1 preview installer:** ordinary `acq` remains the Bash
+default and needs Git for Windows. Use `acq-python` or `ACQ_IMPL=python` to
+select the managed Python preview runtime (`py-acq\runtime\python.exe`);
+`ACQ_RUNTIME` (an absolute path to `python.exe`) selects an IT-approved
+interpreter instead. If no Python interpreter qualifies, the explicit preview
+command stops with the remedies rather than falling back to Bash. The launcher runs
+under your PowerShell execution policy, so a default Windows 11 client needs
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once (see
+[First-Run Snags](#first-run-snags)). Details:
+[Which implementation runs on Windows](docs/howto/acq.md#which-implementation-runs-on-windows).
+
+</details>
 
 That's it — you don't have to choose *how* to install. The installer:
 
@@ -258,6 +245,23 @@ the guest**.
 
 ---
 
+## Everyday commands
+
+| To | Run |
+| --- | --- |
+| Start or reopen the agent for this folder | `acq run opencode .` |
+| See your sandboxes | `acq ls` |
+| Stop one and keep its state | `acq stop NAME` |
+| Delete one for good | `acq rm NAME` |
+| Replace an expired USAi key (every 7 days) | `acq usai-rotate-api-key` |
+| Check that your computer is ready | `acq doctor` |
+| See everything else | `acq help` |
+
+Your project files stay in your own folder when you delete a sandbox, unless you
+started it with [`--clone`](docs/CONCEPTS.md#disposable-primary---clone).
+
+---
+
 ## First-Run Snags
 
 The things a first-timer most often hits are below. For everything else
@@ -343,6 +347,21 @@ Step 1. On a managed device, ask your IT administrator to enable it.
 
 ---
 
+## Why Sandboxes?
+
+AI coding agents can read files, write code, and execute commands. That makes them potent agents of chaos if they're compromised. Running them in sandboxes provides:
+
+- **Isolation** — Agent shouldn't be able to access the full host system; its filesystem and network access should both be limited
+- **Secret protection** — Secrets are injected into outgoing requests, so the actual secret is never available to the agent for exfiltration
+- **Reproducibility** — Agents should have a consistent configuration tailored to their operating context every time they run
+- **Audit trail** — Hard boundaries for what the agent can do, potentially logging violations
+
+`acq` uses **`msb`** (microsandbox), a lightweight, open-source microVM runtime.
+Docker Sandboxes (**`sbx`**) is also supported: see
+[docs/howto/sbx.md](docs/howto/sbx.md) to set it up. For the full comparison of the two backends and their tradeoffs, see [docs/BACKEND_GUIDE.md](docs/BACKEND_GUIDE.md).
+
+---
+
 ## Learn More
 
 - **How it works, customizing, extra kits, optional integrations (web UI, editors):**
@@ -357,6 +376,14 @@ Step 1. On a managed device, ask your IT administrator to enable it.
 ---
 
 ## What's Next?
+
+This repository is one of three that work together:
+
+| Repo                                                                                  | Purpose       | When to Use                           |
+| ------------------------------------------------------------------------------------- | ------------- | ------------------------------------- |
+| **[Quickstart](https://github.com/GSA-TTS/agentic-coding-quickstart)** (you are here) | Get running   | First day setup, sandboxing + USAi config    |
+| **[Playbook](https://github.com/GSA-TTS/agentic-coding-playbook)**                    | Do it right   | Repo setup, standards, best practices |
+| **[Patterns](https://github.com/GSA-TTS/agentic-coding-patterns)**                    | Share & learn | Community patterns, lessons learned   |
 
 1. **Set up your project properly** — Use the [Playbook](https://github.com/GSA-TTS/agentic-coding-playbook)
 2. **Share what you learn** — Contribute to the [Patterns repo](https://github.com/GSA-TTS/agentic-coding-patterns)
@@ -393,7 +420,3 @@ it. See [the removal guide](docs/howto/uninstall.md) before deleting sandbox wor
 3. **Contributing:** [CONTRIBUTING.md](CONTRIBUTING.md)
 4. **Questions:** Open a [GitHub issue](https://github.com/GSA-TTS/agentic-coding-quickstart/issues)
 5. **Platform issues:** support@usai.gov
-
----
-
-**Data Classification:** Internal/Non-sensitive — the Quickstart is a **local development environment** for building Low/Moderate-impact code and projects, not an authorized production/hosted environment (no PII, no CUI).
