@@ -27,6 +27,32 @@ _seed_usai() {
   assert_regex "$(cat "$CALLS")" 'sbx ls'
 }
 
+@test "dispatch: list, remove and copy are acq's ls, rm and cp, not forwarded" {
+  local plain short
+  for plain in 'list' 'remove mybox' 'copy a mybox:/b'; do
+    case "$plain" in list) short='ls' ;; remove*) short='rm mybox' ;; *) short='cp a mybox:/b' ;; esac
+    : > "$CALLS"
+    # shellcheck disable=SC2086
+    run env ACQ_BACKEND=sbx "$ACQ" $short
+    local want_status=$status want; want=$(cat "$CALLS")
+    : > "$CALLS"
+    # shellcheck disable=SC2086
+    run env ACQ_BACKEND=sbx "$ACQ" $plain
+    assert_equal "$status" "$want_status"
+    assert_equal "$(cat "$CALLS")" "$want"
+    refute_output --partial 'not an acq subcommand'
+  done
+}
+
+@test "help: remove --help documents acq's own rm" {
+  run env ACQ_BACKEND=msb "$ACQ" remove --help
+  assert_success
+  assert_output --partial 'acq rm'
+  run env ACQ_BACKEND=msb "$ACQ" help remove
+  assert_success
+  assert_output --partial 'acq rm'
+}
+
 @test "dispatch: ls does not fetch provider facts" {
   run env ACQ_BACKEND=msb ACQ_DEBUG=1 GIT_ALLOW_PROTOCOL=none "$ACQ" ls
   assert_success

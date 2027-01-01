@@ -16,7 +16,7 @@ This repo is one of three in the agentic coding ecosystem:
 
 | Repo | Focus | Typical Contributions |
 |------|-------|----------------------|
-| **[Quickstart](https://github.com/GSA-TTS/agentic-coding-quickstart)** (you are here) | Environment setup | SBX fixes, troubleshooting docs, config improvements |
+| **[Quickstart](https://github.com/GSA-TTS/agentic-coding-quickstart)** (you are here) | Environment setup | `acq` and backend fixes, troubleshooting docs, config improvements |
 | **[Playbook](https://github.com/GSA-TTS/agentic-coding-playbook)** | Standards & practices | Coding standards, skills, templates |
 | **[Patterns](https://github.com/GSA-TTS/agentic-coding-patterns)** | Community sharing | Workflows, lessons learned, tool examples |
 
@@ -53,9 +53,11 @@ This project operates under professional standards of conduct. All contributors:
 
 ### Prerequisites
 
-- Docker (for SBX containers)
 - Git
-- Basic understanding of the SBX tooling and USAi API endpoints
+- Node.js, for the markdown linter
+- To run sandboxes: `msb` (the default backend) or the `sbx` CLI. Neither needs
+  Docker Desktop. The offline tests stub both, so you can work on `acq` and the
+  docs without either one.
 
 ### Setup
 
@@ -68,7 +70,7 @@ This project operates under professional standards of conduct. All contributors:
 2. Read the core documentation:
    - `AGENTS.md` — Behavioral rules for AI agents
    - `CODING_PRACTICES.md` (GSA agentic-coding-playbook) — Secure coding standards
-   - `docs/howto/sbx.md` — sbx CLI setup guide
+   - `docs/howto/acq.md` — how `acq` works, with links to the msb and sbx guides
 
 3. Follow the quickstart to set up your environment
 

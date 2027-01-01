@@ -64,8 +64,8 @@ from Docker Inc. It provides:
 
 ### Installation
 
-See [README.md](../README.md#step-2-install-sbx-cli) for step-by-step
-install instructions for macOS, Windows, and Linux.
+See [Install sbx CLI](howto/sbx.md#step-1-install-sbx-cli) for step-by-step
+install instructions.
 
 ### Configuration
 

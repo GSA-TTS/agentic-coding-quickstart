@@ -173,17 +173,17 @@ Subcommands:
                                            agent on a disposable clone of the
                                            primary, see run/create flags below.)
   create AGENT PATH [...]                  Create a sandbox (detached).
-  ls                                       List sandboxes.
+  list (or ls)                             List sandboxes.
   stop NAME                                Stop a sandbox (without removing).
   start NAME                               Start a stopped sandbox and re-run its
                                            kit startup services (msb only; on sbx
                                            a sandbox resumes automatically on 'acq run').
   restart NAME                             Stop then start a sandbox, re-running
                                            kit startup services (msb only; see 'start').
-  rm NAME                                  Remove a sandbox.
+  remove NAME (or rm)                      Remove a sandbox.
   shell NAME                               Open an interactive shell in a sandbox.
   exec NAME -- CMD...                      Run a command inside a sandbox.
-  cp SRC DST                               Copy files in/out (NAME:path syntax).
+  copy SRC DST (or cp)                     Copy files in/out (NAME:path syntax).
   ports NAME [--publish ...]               List or publish ports.
   secret set [-g|SANDBOX] SERVICE [...]    Store a secret (--host/--env for a
                                            custom endpoint).
@@ -499,6 +499,7 @@ acq ls — list sandboxes
 
 Usage:
   acq ls
+  acq list
 U
       ;;
     stop)
@@ -1193,7 +1194,17 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-subcommand="${1:-}"
+# Plain-word names for the short verbs. Without this they would be forwarded to
+# the backend, so `acq remove` would skip acq's own removal steps.
+_acq_plain_verb() {
+  case "$1" in
+    list)   printf 'ls' ;;
+    remove) printf 'rm' ;;
+    copy)   printf 'cp' ;;
+    *)      printf '%s' "$1" ;;
+  esac
+}
+subcommand=$(_acq_plain_verb "${1:-}")
 
 # ---------------------------------------------------------------------------
 # Help: `acq help`, `acq --help`, `acq -h`, or a bare `acq` (no args) print
@@ -1206,7 +1217,7 @@ _acq_wants_help=""
 _acq_help_topic=""
 case "$subcommand" in
   help|--help|-h|"")
-    _acq_help_topic="${2:-}"   # `acq help run` -> backend `run --help`
+    _acq_help_topic=$(_acq_plain_verb "${2:-}")   # `acq help run` -> backend `run --help`
     _acq_wants_help=1
     ;;
   *)
