@@ -53,6 +53,7 @@ REQUIRED = {
     "scripts/test-acq-lib.sh", "scripts/refresh-kitbundle",
     "scripts/pytest_shard.py",
     "scripts/pytest_platform_selection.py",
+    "scripts/calendar_version.py",
     "scripts/release_acceptance.py", "scripts/release_candidate.py", "scripts/release_host.py",
     "scripts/release_installers.py", "scripts/release_oracle.py", "scripts/release_progress.py",
     "scripts/release_msb_cleanup.py",

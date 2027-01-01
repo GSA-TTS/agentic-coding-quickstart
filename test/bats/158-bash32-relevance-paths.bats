@@ -152,6 +152,7 @@ py-acq/tests/
 scripts/qualify-backend-cell
 scripts/refresh-kitbundle
 scripts/pytest_shard.py
+scripts/calendar_version.py
 scripts/coverage_shards.py
 scripts/pytest_platform_selection.py
 scripts/release_acceptance.py
