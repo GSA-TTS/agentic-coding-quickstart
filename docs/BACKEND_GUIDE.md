@@ -201,7 +201,7 @@ Tunables:
 
 | Env var | Default | Meaning |
 |---------|---------|---------|
-| `ACQ_MSB_IMAGE` | (unset) | Backend-specific base OCI image override. A custom override must be pullable and ship the base-image prerequisites. **Precedence (ADR-0022):** an explicitly set `ACQ_MSB_IMAGE` wins over the backend-neutral `--image`/`ACQ_IMAGE` (a one-time notice is printed). With no override, OpenCode uses the ADR-0030 pinned generic devenv base; other agents keep their existing derived-template defaults. |
+| `ACQ_MSB_IMAGE` | (unset) | Backend-specific base OCI image override. A custom override must be pullable and ship the base-image prerequisites. **Precedence (ADR-0022):** an explicitly set `ACQ_MSB_IMAGE` wins over the backend-neutral `--image`/`ACQ_IMAGE` (a one-time notice is printed). With no override, OpenCode and shell use acq's pinned small base; other agents keep their existing derived-template defaults. |
 | `ACQ_IMAGE` | (unset) | Backend-**neutral** base image (ADR-0022). On msb it feeds `ACQ_MSB_IMAGE` (above); on sbx it maps to `sbx create --template <ref>`. Equivalent to the `acq run/create --image <ref>` flag (the flag wins over the env var). See [Custom base image](#custom-base-image---image--acq_image). |
 | `ACQ_MSB_PULL` | (unset → msb default `if-missing`) | Image pull policy forwarded to `msb create --pull` (`always` \| `if-missing` \| `never`). `msb create` treats the image as a **registry** reference; a locally-built/registry-less image must first be imported with `msb image load -i <tar> -t <ref>`, then created with `ACQ_MSB_PULL=never` so msb uses the cache instead of trying to pull it. |
 | `ACQ_MSB_SKIP_PREREQ_CHECK` | (unset) | Skip the base-image prerequisite presence check |
@@ -617,7 +617,7 @@ on each installed backend with `--image`, and confirms the custom image booted).
 `acq run opencode .` uses the same small, immutable image on both backends:
 
 ```text
-ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000
+ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b
 ```
 
 It holds what the built-in kits and everyday work need: git, GitHub CLI, curl, jq,
@@ -947,7 +947,7 @@ route as a unix socket at `/home/agent/.acq/ssh-agent.sock` and exports it as
   recreate; acq's warning says which case applies.
 
 - **Needs msb >= 0.6.9** (the release that adds `--vsock`) **and `socat` in the
-  base image** (acq's default devenv base ships it, as does
+  base image** (acq's default base and `devenv` ship it, as does
   `docker/sandbox-templates:shell-docker`). On
   a guest without `socat`, acq **warns and skips** the forward (fail-soft); the
   runtime floor already excludes older msb versions.

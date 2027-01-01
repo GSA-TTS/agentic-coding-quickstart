@@ -96,14 +96,14 @@ _create_line() { printf '%s\n' "$(cat "$CALLS")" | grep "^$1 create"; }
 
 @test "image(msb): shell agent uses acq's pinned default base, not Docker's template" {
   _msb_create -- create shell "$IMGPROJ"
-  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  assert_regex "$(_create_line msb)" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b'
   refute_regex "$(_create_line msb)" 'docker\.io/docker/sandbox-templates:shell-docker'
 }
 
 @test "image(msb): default opencode uses the pinned default base" {
   _msb_create -- create opencode --name imgopencode "$IMGPROJ"
   local line; line=$(_create_line msb)
-  assert_regex "$line" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  assert_regex "$line" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b'
   refute_regex "$line" 'devenv-opencode|sandbox-templates:opencode-docker'
 }
 
@@ -199,7 +199,7 @@ _sbx_create() { # CREATE_ARGS... (with optional leading ENV via `env`)
 @test "image(sbx): default opencode injects the pinned generic template" {
   _sbx_create ACQ_BACKEND=sbx "$ACQ" create opencode "$IMGPROJ"
   local line; line=$(_create_line sbx)
-  assert_regex "$line" '--template ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  assert_regex "$line" '--template ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b'
   assert_regex "$line" " shell ${IMGPROJ} .+:ro$"
   refute_regex "$line" 'devenv-opencode|sandbox-templates:opencode-docker'
 }

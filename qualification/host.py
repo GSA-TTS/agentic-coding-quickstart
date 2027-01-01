@@ -42,7 +42,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # (ADR-0069).
 IMAGE = (
     "ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@"
-    "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b"
 )
 # ASCII digits only: ``\d`` also matches other scripts' digits, which int() accepts.
 _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")

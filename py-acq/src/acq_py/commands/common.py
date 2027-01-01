@@ -60,10 +60,10 @@ DEFAULT_GUEST_WORKSPACE = "/home/agent"
 # (ADR-0030). They come from ``integrations/isolation/images/slim/`` and
 # ``integrations/isolation/images/devenv/`` (devenv-shell:2.1.0) in the patterns
 # repository, and must equal the pins in ``acq.backends/agents.sh``.
-# PENDING: the all-zero digest stands in until slim-shell:1.0.0 is published.
+# Derived from slim-shell:1.0.0 on 2027-01-01.
 DEFAULT_BASE_IMAGE = (
     "ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@"
-    "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+    "sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b"
 )
 
 # Opt in with ``--image devenv``: adds Nix, devenv, direnv, a Docker engine, Go,

@@ -351,7 +351,7 @@ python -m qualification run \
   --backend sbx --backend-version "$V" \
   --os "$(uname -s)" --os-build "$(uname -r)" --arch "$(uname -m)" \
   --hypervisor "$HYPERVISOR" \
-  --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+  --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b \
   --rev "$(git rev-parse HEAD)" \
   --artifact-sha256 "$ARTIFACT_SHA256" \
   --transcript-dir "$TRANSCRIPT_DIR" \
@@ -389,7 +389,7 @@ for B in msb sbx; do
     --backend "$B" --backend-version "$V" \
     --os "$(uname -s)" --os-build "$(uname -r)" --arch "$(uname -m)" \
     --hypervisor "$HYPERVISOR" \
-    --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000 \
+    --image ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b \
     --rev "$(git rev-parse HEAD)" \
     --artifact-sha256 "$ARTIFACT_SHA256" \
     --transcript-dir "$TRANSCRIPT_DIR" \

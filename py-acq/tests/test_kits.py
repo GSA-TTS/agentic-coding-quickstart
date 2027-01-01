@@ -1155,7 +1155,7 @@ def test_devenv_image_matches_bash():
 def test_default_base_image_digest_is_real():
     """Blocks a merge until the slim image is published and its digest is pinned."""
     assert not commands_common.DEFAULT_BASE_IMAGE.endswith("0" * 64), (
-        "pin the published slim-shell digest (see the PENDING note in acq.backends/agents.sh)"
+        "pin the published slim-shell digest in acq.backends/agents.sh"
     )
 
 

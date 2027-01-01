@@ -15,8 +15,8 @@ ACQ_KNOWN_AGENTS=" claude codex copilot cursor docker-agent droid gemini kiro op
 # Keep them equal to py-acq's commands/common.py; tests compare the pairs.
 #
 # The default: small, with what the built-in kits need.
-# PENDING: the all-zero digest stands in until slim-shell:1.0.0 is published.
-ACQ_DEFAULT_BASE_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000"
+# Derived from slim-shell:1.0.0 on 2027-01-01.
+ACQ_DEFAULT_BASE_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b"
 # Opt in with `--image devenv`: adds Nix, devenv, direnv, a Docker engine, Go,
 # Java and compilers. Derived from devenv-shell:2.1.0 on 2026-10-30.
 ACQ_DEVENV_IMAGE="ghcr.io/gsa-tts/agentic-coding-patterns/devenv-shell@sha256:0b5f4cc95c8fa7dd7f3ffd02b56e63d0caf9b151421ff6ea3cb34b2139e3966c"

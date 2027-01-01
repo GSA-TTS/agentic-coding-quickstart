@@ -55,7 +55,7 @@ _provision() { # NAME PRE_SNIPPET
   assert_regex "$log" "--volume ${wshost}:${ws}"
   refute_regex "$log" "--volume ${ws}:/home/agent/workspace"
   assert_regex "$log" 'msb create --name provbox'
-  assert_regex "$log" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  assert_regex "$log" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b'
   refute_regex "$log" 'docker\.io/docker/sandbox-templates:shell-docker'
   refute_regex "$log" 'docker\.io/library/node:22-bookworm'
 }
@@ -101,7 +101,7 @@ _provision() { # NAME PRE_SNIPPET
   '
   local log; log=$(cat "$CALLS")
   assert_regex "$log" 'docker\.io/library/node:22-bookworm'
-  refute_regex "$log" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:0000000000000000000000000000000000000000000000000000000000000000'
+  refute_regex "$log" 'ghcr\.io/gsa-tts/agentic-coding-patterns/slim-shell@sha256:e17c3856a2b50d683c31c3e30a0c293f7244423056606b91287041af194f0f3b'
   refute_regex "$log" 'docker\.io/docker/sandbox-templates:shell-docker'
 }
 
