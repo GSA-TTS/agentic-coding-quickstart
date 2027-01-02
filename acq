@@ -822,6 +822,7 @@ _acq_propagate_secret_to_present_backends() {
   [ -n "$service" ] || return 0
   for be in msb sbx; do
     [ "$be" != "$current" ] || continue
+    case " ${_ACQ_UNLISTED_BACKENDS:-} " in *" $be "*) continue ;; esac
     _backend_installed "$be" || continue
     if [ "$origin" = "rotate" ] && [ "$current" = "sbx" ] && [ "$be" = "msb" ]; then
       echo "acq: not propagating sbx USAi rotation to msb; sbx does not expose the" >&2
@@ -1076,6 +1077,9 @@ _acq_kit_fetch_start() {
 }
 # Explicit affected targets are checked before even starting the temporary
 # fetch lifecycle. Paths and inner-command arguments are not sandbox names.
+# A backend whose sandboxes cannot be listed is recorded here: the active backend
+# is not known yet, so _acq_unlisted_backends_check decides once it is.
+_ACQ_UNLISTED_BACKENDS=""
 _acq_early_legacy_target_check() {
   local verb="" prev="" arg parsed scope fanout=0 listed tool
   for arg in "$@"; do
@@ -1128,8 +1132,8 @@ _acq_early_legacy_target_check() {
     for tool in msb sbx; do
       command -v "$tool" >/dev/null 2>&1 || continue
       case "$tool" in
-        msb) listed=$(msb list -q) || return 1 ;;
-        sbx) listed=$(sbx ls -q) || return 1 ;;
+        msb) listed=$(msb list -q) || { _ACQ_UNLISTED_BACKENDS="$_ACQ_UNLISTED_BACKENDS msb"; continue; } ;;
+        sbx) listed=$(sbx ls -q) || { _ACQ_UNLISTED_BACKENDS="$_ACQ_UNLISTED_BACKENDS sbx"; continue; } ;;
       esac
       while IFS= read -r scope; do
         [ -z "$scope" ] || acq_legacy_mutation_name_check "$scope" || return 1
@@ -1145,6 +1149,22 @@ _acq_early_legacy_target_check() {
         prev="$arg"
       done ;;
   esac
+}
+# Refuse, before any write, when the ACTIVE backend could not be listed. Another
+# installed backend that could not be listed (sbx signed out of Docker, say) must
+# not block a command that does not need it: name it, and leave it alone.
+_acq_unlisted_backends_check() {
+  local be
+  for be in $_ACQ_UNLISTED_BACKENDS; do
+    if [ "$be" = "$ACQ_RESOLVED_BACKEND" ]; then
+      echo "acq: could not list the ${be} sandboxes this command would update (see the ${be} error above)." >&2
+      echo "     Nothing was changed. Fix that error, then run the command again." >&2
+      return 1
+    fi
+    echo "acq: skipping ${be}: its sandboxes could not be listed (see the ${be} error above)." >&2
+    echo "     Continuing with ${ACQ_RESOLVED_BACKEND}. If you use ${be} sandboxes, fix that error and run" >&2
+    echo "     this command again, or they keep their current credentials." >&2
+  done
 }
 _acq_early_legacy_target_check "$@" || exit 1
 _acq_kit_fetch_start
@@ -1572,6 +1592,7 @@ esac
 # Resolve and load the backend adapter (required for all other subcommands).
 # ---------------------------------------------------------------------------
 acq_resolve_backend "${explicit_backend}"
+_acq_unlisted_backends_check || exit 1
 
 # ---------------------------------------------------------------------------
 # acq_backend_guard_version — cheap version floor for state-touching verbs

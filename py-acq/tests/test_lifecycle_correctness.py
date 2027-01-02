@@ -715,6 +715,33 @@ def test_global_mixed_targets_refused_before_first_write(monkeypatch, tmp_path, 
     assert list(tmp_path.rglob("*")) == before
 
 
+def _unlistable_sbx(monkeypatch, tmp_path):
+    _env(monkeypatch, tmp_path)
+    monkeypatch.setenv("ACQ_SBX_BIN", "__stub__")
+    monkeypatch.setenv("ACQ_SBX_VERSION", "0.39.0")
+    monkeypatch.setenv("ACQ_SBX_INSTALLED", "1")
+    monkeypatch.setattr(common.sbx, "list_names", lambda: None)
+    monkeypatch.setattr(common, "_read_secret_value", lambda *a: "fixture-value-not-a-secret")
+
+
+def test_global_secret_set_skips_an_unused_backend_it_cannot_list(monkeypatch, tmp_path, capsys):
+    _unlistable_sbx(monkeypatch, tmp_path)
+    rc = cli.main(["--backend", "msb", "secret", "set", "-g", "github", "--json"])
+    out, err = capsys.readouterr()
+    assert rc == 0, out
+    assert "acq: skipping sbx: its sandboxes could not be listed; continuing with msb" in err
+    assert "fixture-value-not-a-secret" not in out + err
+
+
+def test_global_secret_set_refuses_an_active_backend_it_cannot_list(monkeypatch, tmp_path, capsys):
+    _unlistable_sbx(monkeypatch, tmp_path)
+    monkeypatch.setattr(cli.secret.secretstore, "store", lambda *a: pytest.fail("credential wrote"))
+    rc, doc = _invoke(capsys, "--backend", "sbx", "secret", "set", "-g", "github", "--json")
+    assert rc == 1
+    assert "could not list sbx sandboxes" in doc["error"]["message"]
+    assert "nothing was changed" in doc["error"]["remediation"]
+
+
 @_POSIX_ONLY
 @pytest.mark.parametrize("argv", [["rm", "café"], ["run", "café"], ["attach", "café"],
                                   ["secret", "set", "café", "github"], ["cp", "café:/guest", "local"]])
