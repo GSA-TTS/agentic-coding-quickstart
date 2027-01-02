@@ -252,7 +252,8 @@ def _scan_globals(args: list[str]) -> tuple[_Globals, list[str]]:
 def build_parser() -> _Parser:
     parser = _Parser(
         prog="acq",
-        description="acq v1 - run AI coding agents inside a federally-configured sandbox",
+        description="acq v1 - run AI coding agents inside a federally-configured sandbox. "
+        "acq is short for agentic-coding-quickstart; both names run this command.",
         add_help=True,
         epilog=(
             "Any subcommand acq does not own is forwarded verbatim to the active "

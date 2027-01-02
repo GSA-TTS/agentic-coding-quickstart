@@ -5,7 +5,8 @@
   "description": "acq — run AI coding agents inside a federally-configured sandbox (SBX or MSB) with USAi endpoints",
   "type": "module",
   "bin": {
-    "acq": "acq"
+    "acq": "acq",
+    "agentic-coding-quickstart": "acq"
   },
   "files": [
     "acq",

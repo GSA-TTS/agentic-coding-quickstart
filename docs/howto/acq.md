@@ -21,6 +21,10 @@ review_cycle: "quarterly"
 
 # acq How-To Guide
 
+> `acq` is short for `agentic-coding-quickstart`, and both names run the same command.
+> The full name is new: it needs a release after 4.3.0, and Homebrew installs have only
+> `acq` for now.
+
 > The [README](../../README.md) is the quickstart — the fast path to a running
 > sandbox. This guide is the deeper how-to for `acq`, the entry point. It
 > provides a pluggable-backend architecture supporting two backends — **msb**

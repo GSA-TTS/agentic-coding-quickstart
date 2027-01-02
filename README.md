@@ -231,6 +231,10 @@ folder you're already in:
 acq run opencode .
 ```
 
+`acq` is short for `agentic-coding-quickstart`, and both names run the same command.
+The full name is new: it needs a release after 4.3.0, and Homebrew installs have only
+`acq` for now.
+
 To use a new folder, create it with `mkdir my-project`, move into it with
 `cd my-project`, then run `acq run opencode .` there. (These commands work in
 both PowerShell and the macOS/Linux terminal.)
