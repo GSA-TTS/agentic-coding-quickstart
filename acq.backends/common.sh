@@ -7770,6 +7770,9 @@ acq_print_doctor() {
   if [ -z "$dirs_ok" ] || [ -z "$config_file" ] || [ -n "$broken_pin" ]; then
     return 0
   fi
+  # Only a person at a terminal can answer. Elsewhere (a script, CI, an agent)
+  # the read below could wait forever, so the report ends here, as in Python.
+  [ -t 0 ] || return 0
   # ACQ_RESOLVED_BACKEND is always set by acq_resolve_backend before doctor runs,
   # so the ':-msb' here is only a defensive fallback — it mirrors auto-detect's
   # default and does NOT let doctor independently pick a backend.
