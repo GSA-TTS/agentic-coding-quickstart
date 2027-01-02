@@ -691,6 +691,8 @@ function Install-AcqZip {
                     Copy-Item -LiteralPath $src -Destination $dst -Recurse
                 }
             }
+            # The full name is a second copy of the same launcher.
+            Copy-Item -LiteralPath (Join-Path $InstallDir "acq.cmd") -Destination (Join-Path $InstallDir "agentic-coding-quickstart.cmd") -Force
         }
     }
     finally {
@@ -803,8 +805,9 @@ Install-ProviderValidatorRuntime
 Ensure-Path
 
 Write-Step "Done"
-Write-Host "Try it now: acq version"
-Write-Host "Next, start a sandbox: acq run opencode C:\path\to\your\project"
+Write-Host "Try it now: agentic-coding-quickstart version"
+Write-Host "Next, start a sandbox: agentic-coding-quickstart run opencode C:\path\to\your\project"
+Write-Host "'acq' is short for the same command."
 
 }
 $ErrorActionPreference = "Stop"

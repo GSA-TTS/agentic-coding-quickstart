@@ -57,8 +57,10 @@ _acq_script_dir() {
 ACQ_SCRIPT_DIR=$(_acq_script_dir) || { echo "acq: could not resolve script directory" >&2; exit 1; }
 export ACQ_SCRIPT_DIR
 
-# The resolved path of this acq script (for version output).
+# The resolved path of this acq script (for version output and re-running it).
+# `agentic-coding-quickstart`, the full name, is only ever a link to this file.
 ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/$(basename "${BASH_SOURCE[0]}")"
+case "$ACQ_RESOLVED_PATH" in */agentic-coding-quickstart) ACQ_RESOLVED_PATH="${ACQ_SCRIPT_DIR}/acq" ;; esac
 
 # Uninstall must work before normal backend/config discovery, even with a broken
 # installation. Load all cleanup functions before removing their source files.
@@ -159,7 +161,8 @@ acq wraps a sandbox backend (sbx or msb) and applies the shared federal
 "kits" (USAi provider, playbook, git-ssh-sign, zscaler CA) to each sandbox.
 
 Usage:
-  acq [--backend sbx|msb] <subcommand> [args...]
+  agentic-coding-quickstart [--backend sbx|msb] <subcommand> [args...]
+  acq [--backend sbx|msb] <subcommand> [args...]      (the same command, shorter)
 
 Subcommands:
   uninstall [--dry-run] [--yes]             Remove ACQ and all MSB data (not SBX).

@@ -160,6 +160,27 @@ warn()  { printf '%s%s%s\n' "$YEL" "$*" "$R" >&2; }
 ok()    { printf '%s%s%s\n' "$GRN" "$*" "$R"; }
 die()   { printf '%serror:%s %s\n' "$RED" "$R" "$*" >&2; exit 1; }
 
+# link_full_name TARGET — also link the launcher under its full name. `acq` works
+# either way, so this never stops an install: a file of that name that belongs to
+# something else is left alone, and so is a release too old to know the name.
+# CMD is the name the closing messages print.
+CMD=acq
+link_full_name() {
+  full="$BIN_DIR/agentic-coding-quickstart"
+  if [ "$DRY_RUN" -eq 0 ] && ! grep -q '^case "$ACQ_RESOLVED_PATH" in \*/agentic-coding-quickstart)' "$1" 2>/dev/null; then
+    return 0
+  fi
+  if [ -e "$full" ] || [ -L "$full" ]; then
+    if [ "$(readlink "$full" 2>/dev/null)" != "$1" ]; then
+      warn "  $full belongs to something else, so it was left alone. Use 'acq' instead."
+      return 0
+    fi
+  fi
+  run ln -sf "$1" "$full"
+  ok "  linked $full -> $1"
+  CMD=agentic-coding-quickstart
+}
+
 # In dry-run, show what would run; otherwise run it. Child stdin is detached so
 # a child never consumes the `curl | sh` script pipe (fd 0).
 run() {
@@ -456,6 +477,7 @@ install_via_npm() {
   run npm install -g "$spec"
   if [ "$DRY_RUN" -eq 0 ] && command -v acq >/dev/null 2>&1; then
     ok "  acq is installed via npm ($(command -v acq))."
+    [ ! -L "$(npm prefix -g 2>/dev/null)/bin/agentic-coding-quickstart" ] || CMD=agentic-coding-quickstart
   elif [ "$DRY_RUN" -eq 0 ]; then
     NEED_PATH_HELP=1
     npm_bin="$(npm prefix -g 2>/dev/null)"
@@ -654,6 +676,7 @@ install_via_clone() {
   fi
   run ln -sf "$acq_target" "$BIN_DIR/acq"
   ok "  linked $BIN_DIR/acq -> $acq_target"
+  link_full_name "$acq_target"
 
   # --- PATH handling — never modified without consent ---
   path_line="export PATH=\"$BIN_DIR:\$PATH\""
@@ -1422,17 +1445,18 @@ fi
 step "Done"
 if [ "$NEED_PATH_HELP" -eq 1 ]; then
   if [ "$METHOD" = "clone" ]; then
-    info "Once $BIN_DIR is on your PATH, try:  ${B}acq version${R}"
-    info "Or run it directly right now:        ${B}$BIN_DIR/acq version${R}"
+    info "Once $BIN_DIR is on your PATH, try:  ${B}$CMD version${R}"
+    info "Or run it directly right now:        ${B}$BIN_DIR/$CMD version${R}"
   elif [ "$METHOD" = "npm" ]; then
-    info "Once npm's global bin dir is on your PATH, try:  ${B}acq version${R}"
+    info "Once npm's global bin dir is on your PATH, try:  ${B}$CMD version${R}"
   else
-    info "Once Homebrew's bin dir is on your PATH, try:  ${B}acq version${R}"
+    info "Once Homebrew's bin dir is on your PATH, try:  ${B}$CMD version${R}"
   fi
 else
-  info "Try it now:  ${B}acq version${R}"
+  info "Try it now:  ${B}$CMD version${R}"
 fi
-info "Next, start a sandbox:  ${B}acq run opencode /path/to/your/project${R}"
+info "Next, start a sandbox:  ${B}$CMD run opencode /path/to/your/project${R}"
+[ "$CMD" = acq ] || info "'acq' is short for the same command."
 
 )
 acq_channel="${ACQ_INSTALL_CHANNEL-bash}"
