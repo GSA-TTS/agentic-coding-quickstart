@@ -189,8 +189,10 @@ the guest.
 > fine-grained token scoped to just the mounted repos:
 >
 > ```bash
-> ./acq github-scope <sandbox-name> /path/to/your/project
+> ./acq github-limit-access <sandbox-name> /path/to/your/project
 > ```
+>
+> `acq github-scope` is the same command.
 >
 > This is also what `acq run` offers interactively. If you omit the path later,
 > `acq github-scope <sandbox-name>` uses the workspace recorded when the sandbox
@@ -220,7 +222,7 @@ for the next request:
 4. With the key in your paste buffer, run:
 
    ```bash
-   ./acq usai-rotate-api-key
+   ./acq usai-replace-key    # the same command as usai-rotate-api-key
    ```
 
    It prompts for the new key, then validates it in a temporary sandbox.

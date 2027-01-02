@@ -44,6 +44,34 @@ _seed_usai() {
   done
 }
 
+@test "dispatch: usai-replace-key and github-limit-access are acq's own verbs" {
+  printf 'runningbox\n' > "$STUBDIR/.msb_sandbox_list"
+  run env ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-replace-key
+  assert_success
+  refute_output --partial 'not an acq subcommand'
+  assert_regex "$(cat "$CALLS")" 'msb modify runningbox --secret USAI_API_KEY@api\.gsa\.usai\.gov'
+  run env ACQ_BACKEND=msb "$ACQ" github-limit-access
+  assert_failure
+  assert_output --partial 'acq: github-scope: missing sandbox name'
+  local verb
+  for verb in usai-replace-key github-limit-access; do
+    run env ACQ_BACKEND=msb "$ACQ" "$verb" --help
+    assert_success
+    assert_output --partial "acq $verb"
+  done
+}
+
+@test "dispatch: plain names get the same early sandbox-name check as the short ones" {
+  local verb
+  for verb in rm remove github-scope github-limit-access; do
+    : > "$CALLS"
+    run env ACQ_BACKEND=msb "$ACQ" "$verb" 'café'
+    assert_failure
+    assert_output --partial 'non-ASCII sandbox mutations are unsupported'
+    assert_equal "$(cat "$CALLS")" ''
+  done
+}
+
 @test "help: remove --help documents acq's own rm" {
   run env ACQ_BACKEND=msb "$ACQ" remove --help
   assert_success
