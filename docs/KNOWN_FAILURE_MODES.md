@@ -5648,6 +5648,56 @@ could not be identified and must be inspected separately.
 
 ---
 
+## 102. msb: "No space left on device" Inside a Sandbox
+
+### Symptoms
+
+Writes inside the sandbox fail, or the agent or a kit service stops starting:
+
+```text
+failed: init failed: io error: No space left on device (os error 28)
+```
+
+`acq list` can still show the sandbox as running, so a full disk is easy to miss.
+
+### Root Cause
+
+Each msb sandbox has its own disk, 4 GB unless it was made larger. The agent's
+history, installed tools and package caches are all kept on it. Your project
+folder is not: it is on your computer's disk.
+
+### Fix
+
+See how full the disk is. Look at the `Use%` column:
+
+```bash
+acq exec NAME -- df -h /
+```
+
+If it is full, make it larger. This keeps everything in the sandbox:
+
+```bash
+msb modify NAME --root-disk 20G --next-start
+acq restart NAME
+```
+
+The restart stops anything running in the sandbox. Use `acq restart` rather than
+letting `msb` restart it, because `acq` supplies your keys when a sandbox starts.
+On newer msb versions, `msb modify NAME --root-disk 20G` alone can enlarge the
+disk of a running sandbox with no restart.
+
+A disk can be made larger but not smaller, so check that your computer has the
+space. If `df` shows free space in the sandbox, check your computer's own disk.
+
+### Prevention / Status
+
+The size belongs to the sandbox. If you remove and recreate it, it is back to 4 GB
+and needs the same step. These commands follow the
+[msb guide to growing a disk](https://docs.microsandbox.dev/sandboxes/tuning) and
+a live resize reported on msb 0.8.5.
+
+---
+
 ## Contributing
 
 When you discover a new failure mode:
