@@ -17,7 +17,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$Version = "4.3.0", # x-release-please-version
+    [string]$Version = "4.4.0", # x-release-please-version
     [string]$InstallDir = "",
     [string]$Source = "",
     [string]$Channel = $(if ($null -ne $env:ACQ_INSTALL_CHANNEL) { $env:ACQ_INSTALL_CHANNEL } else { 'bash' }),
@@ -44,7 +44,7 @@ function Invoke-StableBashInstall {
 
 [CmdletBinding()]
 param(
-    [string]$Version = "4.3.0", # x-release-please-version
+    [string]$Version = "4.4.0", # x-release-please-version
     [string]$InstallDir = "",
     [string]$PackageUrl = "",
     [string]$Sha256 = "",

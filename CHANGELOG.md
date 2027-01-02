@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.4.0](https://github.com/GSA-TTS/agentic-coding-quickstart/compare/v4.3.0...v4.4.0) (2027-01-02)
+
+
+### Features
+
+* **acq:** accept list, remove and copy as plain names ([#885](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/885)) ([50a0e66](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/50a0e667f2acb1573edaee1b4479373536f5166e))
+* **models:** add supervised sdk preparation transport for guest refresh ([#775](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/775)) ([f02cdbb](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/f02cdbbc0c7dab29f39c46abc065036146800d6d))
+* **models:** gate guest sessions on fresh model preparation (WIP handoff) ([#731](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/731)) ([28db88b](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/28db88b157c5582fa515b15e9b658b38d94bc535))
+* **qualify:** run the read-only-mount canary in the Windows cell ([#808](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/808)) ([5dce4e5](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/5dce4e5c22594fe325a686fc156dcf74bbadf1f3))
+* **release:** add the manual python preview publisher ([#780](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/780)) ([602456a](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/602456ae6f0b4d07834d4d067a7611fe1c4145b5))
+* **release:** confirm host reports and add a scripted Stage C approval ([#832](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/832)) ([e036341](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/e036341174bc42879d18fc556645656da6dac67f))
+* **sdk:** bundle and select verified preparation runtime ([#850](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/850)) ([37cabd8](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/37cabd8603e5c1ae4d785642de4bfc5c810c091b))
+* **uninstall:** preserve removal across the python migration ([#713](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/713)) ([901025c](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/901025c01b1a76d1056aa0527abaebf32999edbb))
+
+
+### Bug Fixes
+
+* **doctor:** do not wait for an answer without a terminal ([#886](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/886)) ([982d648](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/982d648099349fb6c75e5328e9cdcfe90d09fd07))
+* **hooks:** run the full suite when a commit deletes or renames a relevant file ([#818](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/818)) ([132e895](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/132e89524873e3e8c7d12b5e01ee76891f627c06))
+* **installer:** activate verified preview versions without overwriting ([#875](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/875)) ([db6dd51](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/db6dd51bb69fd6ea6415bf738a88d47c65c5979e))
+* **installer:** validate machine-readable attestation results ([#859](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/859)) ([4f41738](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/4f41738b6e496fcb42d94ff8f8698c673a1e484a))
+* **installer:** validate structured windows attestation results ([#872](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/872)) ([9106dcf](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/9106dcffdd918f659395c25a097dc55601e57260))
+* **lifecycle:** preserve metadata when inventory fails ([#873](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/873)) ([2b61a55](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/2b61a5595e9d0363f1f44688f7d1d11fabebfa0e))
+* **migration:** retain pending imports and bind authority admission ([#874](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/874)) ([b50af30](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/b50af30189d340800460d5e83a4301e325f94055))
+* **qualify:** let the read-only-mount canary reach msb from Git Bash on Windows ([#805](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/805)) ([ad8a9d7](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/ad8a9d73ddb5791aaa846a829029662bfd85c2d8))
+* **release:** preserve truthful host cleanup and inference reports ([#837](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/837)) ([e386b57](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/e386b575f2a1637155da5637f122d5b35ffff13c))
+* **session:** refuse unsupported interactive requests before effects ([#877](https://github.com/GSA-TTS/agentic-coding-quickstart/issues/877)) ([3ad6f0c](https://github.com/GSA-TTS/agentic-coding-quickstart/commit/3ad6f0cc94070f59f7e21a56588e727822139e48))
+
 ## [4.3.0](https://github.com/GSA-TTS/agentic-coding-quickstart/compare/v4.2.1...v4.3.0) (2026-12-10)
 
 
