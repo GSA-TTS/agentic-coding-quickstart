@@ -76,9 +76,13 @@ KNOWN_COMMANDS = frozenset(
     "secret kit kit-source provider-credential github-scope usai-rotate-api-key uninstall".split()
 )
 
-# Plain-word names for the short verbs. Without this they would be forwarded to
-# the backend, so ``acq remove`` would skip acq's own removal steps.
-_PLAIN_VERBS = {"list": "ls", "remove": "rm", "copy": "cp"}
+# Plain names for acq's verbs. Without this they would be forwarded to the
+# backend, so ``acq remove`` would skip acq's own removal steps. A name that
+# belongs to one provider starts with that provider (usai-, github-).
+_PLAIN_VERBS = {
+    "list": "ls", "remove": "rm", "copy": "cp",
+    "usai-replace-key": "usai-rotate-api-key", "github-limit-access": "github-scope",
+}
 
 
 # The command handlers live in ``acq_py.commands`` (see that package); this module
@@ -461,14 +465,14 @@ def build_parser() -> _Parser:
     # github-scope: per-sandbox GitHub token scoping (ADR-0013). The token is on
     # stdin only and backend-bound; the scope is recorded host-side.
     github_scope_parser = sub.add_parser(
-        "github-scope", help="scope a GitHub token to a workspace's sandbox (least-privilege)"
+        "github-scope", help="scope a GitHub token to a workspace's sandbox (least-privilege; also: github-limit-access)"
     )
     github_scope_parser.add_argument("sandbox", help="sandbox name")
     github_scope_parser.add_argument("path", nargs="?", help="workspace path (default: recorded sandbox workspace)")
 
     # usai-rotate-api-key: rotate the stored USAi key (ADR-0012). New key on stdin
     # only; it is stored, then every sandbox that uses it is re-fed.
-    sub.add_parser("usai-rotate-api-key", help="rotate the USAi API key (new key on stdin)")
+    sub.add_parser("usai-rotate-api-key", help="rotate the USAi API key (new key on stdin; also: usai-replace-key)")
 
     return parser
 

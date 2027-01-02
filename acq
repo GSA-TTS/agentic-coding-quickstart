@@ -191,7 +191,8 @@ Subcommands:
   secret ls  [-g|SANDBOX]                  List acq-managed secrets (no values).
   secret import [SERVICE] [-g|SANDBOX]     Import known service tokens from the
                                            host environment into the acq store.
-  github-scope SANDBOX [PATH]              Scope a GitHub token to the workspace's
+  github-limit-access SANDBOX [PATH]       (or github-scope)
+                                           Scope a GitHub token to the workspace's
                                            repos; PATH defaults to the recorded
                                            sandbox workspace when available.
   provider-credential set PROVIDER KEY_ENV --host H[,H]
@@ -202,7 +203,8 @@ Subcommands:
   kit-source add REPO --ref REF            Trust a kit repository at a pinned commit.
   kit-source ls                            Trusted sources + published provider kits.
   kit-source rm REPO                       Stop trusting a kit repository.
-  usai-rotate-api-key                      Rotate the USAi API key.
+  usai-replace-key                         (or usai-rotate-api-key)
+                                           Replace your USAi API key with a new one.
   version                                  Show acq version + backend info.
   doctor [NAME]                            Backend health check, or non-enforcing
                                            image diagnostics for an existing sandbox.
@@ -601,6 +603,7 @@ acq github-scope — scope a GitHub token to a workspace's repos (least-privileg
 
 Usage:
   acq github-scope SANDBOX [WORKSPACE_PATH]
+  acq github-limit-access SANDBOX [WORKSPACE_PATH]
 
 Guides minting a fine-grained PAT scoped to the workspace's repos and stores it
 sandbox-scoped (ADR-0013). When omitted, WORKSPACE_PATH defaults to the recorded
@@ -613,6 +616,7 @@ acq usai-rotate-api-key — rotate the stored USAi API key
 
 Usage:
   acq usai-rotate-api-key
+  acq usai-replace-key
 U
       ;;
     version)
@@ -1008,6 +1012,20 @@ _acq_kit_fetch_cleanup() {
   rm -rf -- "$_ACQ_KIT_FETCH_ROOT" 2>&3
 } 3>&2 2>/dev/null
 
+# Plain names for acq's verbs. Without this they would be forwarded to the
+# backend, so `acq remove` would skip acq's own removal steps. A name that
+# belongs to one provider starts with that provider (usai-, github-).
+_acq_plain_verb() {
+  case "$1" in
+    list)   printf 'ls' ;;
+    remove) printf 'rm' ;;
+    copy)   printf 'cp' ;;
+    usai-replace-key)    printf 'usai-rotate-api-key' ;;
+    github-limit-access) printf 'github-scope' ;;
+    *)      printf '%s' "$1" ;;
+  esac
+}
+
 _acq_kit_fetch_start() {
   _ACQ_KIT_FETCH_ROOT=$(mktemp -d "$(acq_tmp_dir)/acq-kit-fetch.XXXXXX") || exit 1
   export -n _ACQ_KIT_FETCH_ROOT
@@ -1086,7 +1104,7 @@ _acq_early_legacy_target_check() {
     case "$1" in
       --backend|--image) shift 2 ;;
       --backend=*|--image=*) shift ;;
-      *) verb="$1"; shift; break ;;
+      *) verb=$(_acq_plain_verb "$1"); shift; break ;;
     esac
   done
   case "$verb" in
@@ -1193,16 +1211,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# Plain-word names for the short verbs. Without this they would be forwarded to
-# the backend, so `acq remove` would skip acq's own removal steps.
-_acq_plain_verb() {
-  case "$1" in
-    list)   printf 'ls' ;;
-    remove) printf 'rm' ;;
-    copy)   printf 'cp' ;;
-    *)      printf '%s' "$1" ;;
-  esac
-}
 subcommand=$(_acq_plain_verb "${1:-}")
 
 # ---------------------------------------------------------------------------

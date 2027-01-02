@@ -155,8 +155,8 @@
       "vectors": ["cli/historical-attach-missing-sandbox"]
     },
     {
-      "contract": "the plain names list, remove and copy run acq's own ls, rm and cp, including record cleanup, and are never forwarded to the backend",
-      "vectors": ["cli/plain-list", "cli/plain-remove-clears-kit-record", "cli/plain-copy"]
+      "contract": "the plain names list, remove, copy, usai-replace-key and github-limit-access run acq's own ls, rm, cp, usai-rotate-api-key and github-scope, including record cleanup, and are never forwarded to the backend",
+      "vectors": ["cli/plain-list", "cli/plain-remove-clears-kit-record", "cli/plain-copy", "cli/plain-usai-replace-key", "cli/plain-github-limit-access"]
     },
     {
       "contract": "ADR-0056 §4 cp host/guest path types are distinct (direction in/out, never implicit)",
