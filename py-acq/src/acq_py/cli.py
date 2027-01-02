@@ -807,8 +807,12 @@ def _secret_mutation_scope(parsed):
     return scope, service, problem
 
 
-def _legacy_targets_pre_step(parsed, emit_json: bool) -> int | None:
-    """Validate explicit and whole-fanout targets before migration or writes."""
+def _legacy_targets_pre_step(parsed, emit_json: bool, explicit: str | None) -> int | None:
+    """Validate explicit and whole-fanout targets before migration or writes.
+
+    Only the active backend's sandboxes are changed, so another installed backend
+    that cannot be listed (sbx signed out of Docker, say) is named and skipped.
+    """
     names = [getattr(parsed, field, None) for field in ("name", "recreate", "sandbox")]
     cmd = parsed.command
     if cmd == "run" and parsed.target not in KNOWN_AGENTS:
@@ -855,8 +859,13 @@ def _legacy_targets_pre_step(parsed, emit_json: bool) -> int | None:
                     continue
                 targets = common._adapter(status.name).list_names()
                 if targets is None:
+                    if (active := common._resolve_active_backend(explicit)) not in (None, status.name):
+                        print(f"acq: skipping {status.name}: its sandboxes could not be listed; continuing with "
+                              f"{active}. Run '{status.name} ls' to see why.", file=sys.stderr)
+                        continue
                     return common._operational_failure(_command_label(parsed), errors.FAILURE,
-                        "cannot validate the complete global sandbox target set", "restore backend listing before retrying; nothing was changed", emit_json)
+                        f"cannot validate the complete global sandbox target set: could not list {status.name} sandboxes",
+                        "restore backend listing before retrying; nothing was changed", emit_json)
                 for target in targets:
                     lock.legacy_mutation_name_check(target)
     except lock.SandboxLockUnsafe as exc:
@@ -941,7 +950,7 @@ def _mutation_pre_steps(parsed, emit_json: bool, explicit: str | None) -> tuple[
             f"could not read config.yaml at {config.config_path()}; migration was not completed",
             "restore a readable regular config file and valid parent directories, then retry", emit_json,
         )
-    refused = _legacy_targets_pre_step(parsed, emit_json)
+    refused = _legacy_targets_pre_step(parsed, emit_json, explicit)
     if refused is not None:
         return explicit, refused
     names = _authority_targets(parsed)

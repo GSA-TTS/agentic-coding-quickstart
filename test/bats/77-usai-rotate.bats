@@ -165,3 +165,33 @@ msb_rotation_failure_probe() {
   assert_output --partial 'sbx secret rm --placeholder sbx-cs-dupb -f'
   refute_regex "$(cat "$CALLS")" 'sbx secret (rm|set-custom)'
 }
+
+@test "rotate(msb): an installed but signed-out sbx is named and skipped" {
+  printf 'runningbox\n' > "$STUBDIR/.msb_sandbox_list"
+  run env STUB_SBX_LS_FAIL=1 ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" usai-rotate-api-key
+  assert_success
+  assert_output --partial 'acq: skipping sbx: its sandboxes could not be listed'
+  refute_output --partial "propagating 'usai' to existing sbx"
+  assert [ -f "$STUBDIR/secrets/acq.usai" ]
+  local log
+  log=$(cat "$CALLS")
+  assert_regex "$log" 'msb modify runningbox --secret USAI_API_KEY@api\.gsa\.usai\.gov'
+  refute_regex "$log" 'sbx secret'
+}
+
+@test "rotate(sbx): a signed-out active sbx is refused before anything is stored" {
+  run env STUB_SBX_LS_FAIL=1 ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=sbx "$ACQ" usai-rotate-api-key
+  assert_failure
+  assert_output --partial 'could not list the sbx sandboxes this command would update'
+  assert_output --partial 'Nothing was changed'
+  assert [ ! -e "$STUBDIR/secrets/acq.usai" ]
+  refute_regex "$(cat "$CALLS")" 'sbx secret|msb modify'
+}
+
+@test "secret set -g(msb): a signed-out sbx does not block the msb update" {
+  printf 'runningbox\n' > "$STUBDIR/.msb_sandbox_list"
+  run env STUB_SBX_LS_FAIL=1 ACQ_SECRET_TEST_VALUE="new-usai-key" ACQ_BACKEND=msb "$ACQ" secret set -g usai
+  assert_success
+  assert_output --partial 'acq: skipping sbx'
+  assert_regex "$(cat "$CALLS")" 'msb modify runningbox --secret USAI_API_KEY'
+}
